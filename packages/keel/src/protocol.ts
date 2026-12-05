@@ -1,4 +1,6 @@
 import type { NativeCliInheritModel } from "./engine-catalog.js";
+import type { PromptAttachment, QueuedPromptAttachment } from "./protocol-attachments.js";
+export type { PromptAttachment, QueuedImageRef, QueuedPromptAttachment, TextQuote } from "./protocol-attachments.js";
 import type { BgServer } from "./protocol-background.js";
 import type { ModelErrorReport } from "./model-error.js";
 import type { ChatDecorationSpec } from "../../../shared/chat-decorations.js";
@@ -1132,53 +1134,12 @@ export interface SlashCommandInfo {
 	source: "builtin" | "extension" | "prompt" | "skill" | "plugin";
 }
 
-export interface TextQuote {
-	text: string;
-	messageId: string;
-	role: string;
-	sessionId?: string;
-}
-
 /** 随消息上传的内联材料（base64）：**只在线上瞬态存在**，服务端落盘后规格里只留路径。 */
 export interface MaterialBlob {
 	name?: string;
 	mimeType?: string;
 	/** base64 */
 	data: string;
-}
-
-export interface PromptAttachment {
-	path: string;
-	mode?: "inline" | "reference" | "lines" | "page" | "conversation" | "quote" | "canvas" | "terminal";
-	quote?: TextQuote;
-	/**
-	 * `mode: "terminal"`：被引用的终端标签 id（`path` 留空，不是文件路径）。
-	 * 服务端按 id 现场解析出标题 / cwd / 命令 / 输出，不把终端当成一条静态文本。
-	 */
-	terminalId?: string;
-	conversationId?: string;
-	sessionPath?: string;
-	lines?: { start: number; end: number };
-	imageData?: string;
-	fileData?: string;
-	uploadPath?: string;
-	/** 已落盘内联字节的 SHA-256 内容地址。 */
-	attachmentHash?: string;
-	/** 附件 hash 的只读预览地址。 */
-	attachmentUrl?: string;
-	mimeType?: string;
-	name?: string;
-	size?: number;
-}
-
-/** 队列只保存无内联字节的附件引用。 */
-export type QueuedPromptAttachment = Omit<PromptAttachment, "imageData" | "fileData">;
-
-/** 重投时把队列图片引用恢复成 SDK image 块。 */
-export interface QueuedImageRef {
-	attachmentHash: string;
-	mimeType: string;
-	name?: string;
 }
 
 export interface QueuedPromptItem {
