@@ -1,0 +1,106 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { UniversalAgentService } from "../../server/universal/universal-service.js";
+import type { UniversalSession } from "../../server/universal/universal-session.js";
+
+/**
+ * issue #1112（schedule 半截）：外部引擎（agy / claude / codex）里建的定时任务，
+ * 到点要能真的在「那条对话」里起一轮，而不是永远无头执行。
+ *
+ * 边界也要盯住：
+ * - 对话不在内存里就**不接**（返回 undefined），让上层如实转后台执行 —— 不许假装能唤醒；
+ * - 对话正在跑一轮时只排队，**绝不 abort** 用户正在等的回复。
+ */
+
+let dir: string;
+
+beforeEach(() => {
+	dir = mkdtempSync(join(tmpdir(), "pi-universal-wake-"));
+});
+
+afterEach(() => {
+	try {
+		rmSync(dir, { recursive: true, force: true });
+	} catch {}
+});
+
+function makeService(behaviour?: (prompt: string, sink: any) => Promise<void> | void) {
+	const prompts: string[] = [];
+	const aborts = 0;
+	const driver = {
+		id: "agy",
+		name: "Mock Agy",
+		capabilities: {},
+		createSession: async () => "sess-1",
+		resumeSession: async () => {},
+		getActiveSessionId: () => "sess-1",
+		sendPrompt: async (prompt: string, _attachments: unknown, sink: any) => {
+			prompts.push(prompt);
+			if (behaviour) await behaviour(prompt, sink);
+		},
+		abort: async () => {},
+		dispose: () => {},
+	} as any;
+	const service = new UniversalAgentService({
+		cwd: dir,
+		dataDir: dir,
+		agentDir: dir,
+		engine: "agy",
+		driverFactory: () => driver,
+	});
+	return { service, prompts, aborts };
+}
+
+describe("通用引擎的定时任务唤醒（#1112）", () => {
+	it("持有这条对话就能投进去：真的起一轮，回执 ok", async () => {
+		const { service, prompts } = makeService();
+		const session = (await service.attach("u1", () => {})) as UniversalSession;
+		const convId = session.heldConversations()[0]!.id;
+
+		expect(service.getConversation(convId)?.cwd).toBe(dir);
+		const receipt = await service.wakeConversation(convId, "[定时任务 t1] 检查构建");
+		expect(receipt?.ok).toBe(true);
+		expect(prompts).toContain("[定时任务 t1] 检查构建");
+		await service.disposeAll();
+	});
+
+	it("对话不在内存里就不接：返回 undefined，交给上层如实转后台执行", async () => {
+		const { service, prompts } = makeService();
+		await service.attach("u1", () => {});
+		const receipt = await service.wakeConversation("conv-not-here", "[定时任务 t2] 检查构建");
+		expect(receipt).toBeUndefined();
+		expect(prompts).toHaveLength(0);
+		await service.disposeAll();
+	});
+
+	it("回合在跑时只排队：不打断用户正在等的那一轮", async () => {
+		let release!: () => void;
+		const { service, prompts } = makeService((_prompt, _sink) => new Promise<void>((resolve) => (release = resolve)));
+		const session = (await service.attach("u1", () => {})) as UniversalSession;
+		const convId = session.heldConversations()[0]!.id;
+
+		const first = session.prompt("用户的问题");
+		await vi.waitFor(() => expect(prompts).toHaveLength(1));
+
+		const receipt = await service.wakeConversation(convId, "[定时任务 t3] 该汇报了");
+		expect(receipt?.ok).toBe(true);
+		expect(prompts).toHaveLength(1);
+
+		release();
+		await first;
+		await service.disposeAll();
+	});
+
+	it("接线守卫：调度执行器按「谁持有这条对话」路由，桥接按「对话开着才投」声明", () => {
+		const indexPath = join(__dirname, "../..", "server/index.ts");
+		const index = readFileSync(indexPath, "utf8");
+		expect(index).toContain('conversationHolder(String(task.conversationId ?? ""))');
+		expect(index).toContain("holderSvc.wakeConversation");
+		const bridge = readFileSync(join(__dirname, "../..", "server/tool-bridge-host.ts"), "utf8");
+		expect(bridge).toContain("resumable: false");
+		expect(bridge).toContain("executionSource: () => ({");
+		expect(bridge).not.toContain('delivery: "panel"');
+	});
+});

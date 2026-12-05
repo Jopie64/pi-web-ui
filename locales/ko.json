@@ -1270,6 +1270,7 @@
 		"done": "완료",
 		"running": "실행 중…",
 		"toolQueued": "대기 중이에요",
+		"toolInterrupted": "중단됨",
 		"copyArgs": "매개변수 복사",
 		"copyMessage": "메시지 복사",
 		"copied": "복사됨",

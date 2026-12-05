@@ -1270,6 +1270,7 @@
 		"done": "完成",
 		"running": "執行中…",
 		"toolQueued": "排隊中",
+		"toolInterrupted": "已中斷",
 		"copyArgs": "複製參數",
 		"copyMessage": "複製消息",
 		"copied": "已複製",

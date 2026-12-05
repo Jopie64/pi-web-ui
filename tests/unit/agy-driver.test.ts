@@ -145,3 +145,59 @@ if (process.argv.includes("models")) {
 		}
 	});
 });
+
+describe("agy 模型的视觉能力标记（#1114）", () => {
+	const modelsScript = `
+console.log("gemini-4-neon\\t\\tGemini 4 Neon");
+console.log("claude-4-sonnet\\t\\tClaude 4 Sonnet");
+process.exit(0);
+`;
+
+	it("`agy models` 的目录没有 vision 字段时按引擎能力补 image（ACP 已声明 promptCapabilities.image）", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "agy-vision-"));
+		try {
+			const script = createFakeAgyExecutable(dir, modelsScript);
+			const driver = new AgyDriver(dir, { executablePath: script, dataDir: dir });
+			const models = await driver.listModels(true);
+			expect(models.length).toBeGreaterThan(1);
+			for (const m of models) {
+				expect(m.input, m.id).toContain("image");
+				expect(m.vision, m.id).toBe(true);
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+		}
+	});
+
+	it("落盘缓存的条目也带标记（下次探测失败回放时不会退回「不支持识图」）", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "agy-vision-cache-"));
+		try {
+			const script = createFakeAgyExecutable(dir, modelsScript);
+			await new AgyDriver(dir, { executablePath: script, dataDir: dir }).listModels(true);
+			// 同一个 dataDir、CLI 不可用：只能走缓存回放。
+			const replay = await new AgyDriver(dir, { executablePath: join(dir, "missing-agy"), dataDir: dir }).listModels(
+				true,
+			);
+			expect(replay.length).toBeGreaterThan(1);
+			for (const m of replay) {
+				expect(m.input, m.id).toContain("image");
+				expect(m.vision, m.id).toBe(true);
+			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+		}
+	});
+
+	it("内置兜底（无 CLI、无缓存）同样带标记", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "agy-vision-builtin-"));
+		try {
+			const driver = new AgyDriver(dir, { executablePath: join(dir, "missing-agy") });
+			const models = await driver.listModels(true);
+			expect(models).toHaveLength(1);
+			expect(models[0]!.input).toContain("image");
+			expect(models[0]!.vision).toBe(true);
+		} finally {
+			rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+		}
+	});
+});

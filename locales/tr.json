@@ -1270,6 +1270,7 @@
 		"done": "Tamamlandı",
 		"running": "Çalışıyor…",
 		"toolQueued": "Kuyrukta",
+		"toolInterrupted": "Kesildi",
 		"copyArgs": "Parametreleri kopyala",
 		"copyMessage": "Mesajı kopyala",
 		"copied": "Kopyalandı",

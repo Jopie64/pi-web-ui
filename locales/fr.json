@@ -1270,6 +1270,7 @@
 		"done": "Terminé",
 		"running": "En cours d'exécution…",
 		"toolQueued": "En file",
+		"toolInterrupted": "Interrompu",
 		"copyArgs": "Copier les paramètres",
 		"copyMessage": "Copier le message",
 		"copied": "Copié",

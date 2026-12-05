@@ -179,6 +179,38 @@ export abstract class EngineSeatService implements EngineService {
 		);
 	}
 
+	/** 调度 / 宿主要用的对话定位：本引擎内存里没有就返回 `undefined`（不加载、不凭空创建席位）。 */
+	getConversation(id: string): { cwd?: string } | undefined {
+		for (const session of this.sessions.values()) {
+			const conv = session.heldConversations().find((c) => c.id === id);
+			if (conv) return { cwd: conv.cwd ?? this.cwd };
+		}
+		return undefined;
+	}
+
+	/**
+	 * 定时任务把报告投回「当时那条对话」（与 pi 的 `wakeConversation` 同语义：只说「已受理」）。
+	 * 只认本引擎**当前持有**的对话：不在内存里就返回 `undefined` 让上层如实转无头执行——
+	 * 通用引擎没有按转录重建驱动通道的能力，不能假装能唤醒（#1112）。
+	 */
+	async wakeConversation(
+		conversationId: string,
+		text: string,
+	): Promise<{ ok: boolean; conversationId?: string; error?: string } | undefined> {
+		if (!text.trim()) return { ok: false, error: "触发指令为空" };
+		if (this.quiesced) return { ok: false, error: "服务器正忙（quiesced），请稍后重试" };
+		for (const session of this.sessions.values()) {
+			if (!session.heldConversations().some((c) => c.id === conversationId)) continue;
+			try {
+				await session.noteConversation(conversationId, text);
+				return { ok: true, conversationId };
+			} catch (error) {
+				return { ok: false, error: error instanceof Error ? error.message : String(error) };
+			}
+		}
+		return undefined;
+	}
+
 	readConversationForPlugins(opts?: PluginConversationQuery): PluginConversationSnapshot | null {
 		const targetId = opts?.clientId;
 		if (targetId) return this.sessions.get(targetId)?.readConversationForPlugins({ clientId: targetId }) ?? null;

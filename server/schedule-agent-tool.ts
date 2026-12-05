@@ -23,10 +23,15 @@ export interface ScheduleToolHost {
 	botId?: () => string | undefined;
 	conversationInfo?: (id?: string) => { cwd: string; sessionFile: string } | undefined;
 	/**
-	 * 谁能收到报告。非标准引擎（工具桥接）不能唤醒自己的对话，只能无头执行：
-	 * 那种情况必须显式声明 `panel`，否则工具会谎报「触发时投回本对话」。
+	 * 谁能收到报告。只有「本引擎真能唤醒自己的对话」才能用 `conversation`；否则必须显式声明 `panel`，
+	 * 让描述与回执说实话（不再谎报「触发时投回本对话」）。默认 `conversation`。
 	 */
 	delivery?: ScheduleDelivery;
+	/**
+	 * 能不能按转录把对话恢复出来再投（pi 能；通用引擎只能投给「当时还开着」的对话）。
+	 * 默认 `true`：会改变创建回执里「汇报到哪」的措辞，不让模型按不存在的恢复路径做计划（#1112）。
+	 */
+	resumable?: boolean;
 }
 
 export interface ParsedSchedule {
@@ -137,16 +142,24 @@ export function makeScheduleTool(
 				"sched.not.wired",
 			),
 		);
+	/** 报告落到哪：决定模型看到的说明（描述里绝不能承诺实现做不到的事，#1112）。 */
+	const panelDelivery = (host.delivery ?? "conversation") === "panel";
+	const resumable = host.resumable !== false;
 
 	return defineTool({
 		name: SCHEDULE_TOOL_NAME,
 		label: "Manage scheduled tasks",
-		description:
-			"Schedule persistent tasks that fire later or on a cron: a turn in this conversation, or a run of an existing canvas graph. " +
-			"Minimum delay 60s.",
+		description: panelDelivery
+			? "Schedule persistent headless tasks that fire later or on a cron: each fire runs headless and reports into the background-tasks panel (this engine cannot wake this conversation), or runs an existing canvas graph. Minimum delay 60s."
+			: "Schedule persistent tasks that fire later or on a cron: a turn in this conversation, or a run of an existing canvas graph. Minimum delay 60s.",
 		promptSnippet: "Create, list, or cancel conversation or canvas schedules",
 		promptGuidelines: [
 			"Use action=create for periodic checks, delayed reminders, and scheduled summaries — never sleep loops (they cannot push messages back)",
+			panelDelivery
+				? "Fires run headless here: reports land in the background-tasks panel and never come back into this conversation"
+				: resumable
+					? "Reports are delivered back into the conversation that created the task"
+					: "Reports are delivered back only while that conversation is open; otherwise the fire runs headless",
 			"Use action=list to inspect existing tasks and action=cancel to stop one by id",
 		],
 		parameters: Type.Object({
@@ -171,8 +184,6 @@ export function makeScheduleTool(
 		execute: async (_id, p, signal) => {
 			signal?.throwIfAborted();
 			const source = host.executionSource?.();
-			/** `panel`：本引擎不能唤醒原对话，任务落成无头执行，不绑对话 id（绑了也投不回去）。 */
-			const panelDelivery = (host.delivery ?? "conversation") === "panel";
 			const action = (p.action ?? "").trim().toLowerCase();
 			if (!action) {
 				return text(
@@ -239,10 +250,12 @@ export function makeScheduleTool(
 					}
 					const labelRaw = typeof p.label === "string" ? p.label.trim().slice(0, 80) : "";
 					const name = labelRaw || prompt.split("\n")[0]!.slice(0, 40) || (isCanvas ? `Canvas ${graphId}` : "定时任务");
+					// 空字符串不算地址：`executionSource` 交了 cwd 但没拿到对话时，不能把 `activeConversationId` 的兜底短路掉。
 					const convId = panelDelivery
 						? ""
-						: (source?.conversationId ??
-							((ownerConversationId ?? "").trim() || String(host.activeConversationId() ?? "").trim()));
+						: ([source?.conversationId, ownerConversationId, host.activeConversationId()]
+								.map((v) => String(v ?? "").trim())
+								.find((v) => v) ?? "");
 					let bindCwd = cwd;
 					let bindSessionFile = panelDelivery ? "" : (source?.sessionFile ?? "");
 					try {
@@ -302,9 +315,13 @@ export function makeScheduleTool(
 							? `目标：画布 ${graphId}；${prompt ? "使用提供的触发指令" : "使用图自带输入"}，模型由画布节点配置。`
 							: `Target: canvas ${graphId}; ${prompt ? "uses the supplied instruction" : "uses the graph's input"}, with models configured by canvas nodes.`
 						: convId
-							? L === "zh"
-								? `汇报：触发时投回本对话（按转录寻址：对话没打开会先按记录恢复再投；确实找不回来才转后台执行，绑定不变）。`
-								: `Reports: delivered back into this conversation (addressed by transcript: it is reopened from disk if closed; headless only when the transcript is gone, and the binding never changes).`
+							? resumable
+								? L === "zh"
+									? `汇报：触发时投回本对话（按转录寻址：对话没打开会先按记录恢复再投；确实找不回来才转后台执行，绑定不变）。`
+									: `Reports: delivered back into this conversation (addressed by transcript: it is reopened from disk if closed; headless only when the transcript is gone, and the binding never changes).`
+								: L === "zh"
+									? `汇报：对话开着时触发会投回本对话；没开着则本次转后台执行（绑定不变，报告在后台任务面板）。`
+									: `Reports: delivered back into this conversation while it is open; when it is closed the fire runs headless instead (binding unchanged, report in the background-tasks panel).`
 							: panelDelivery
 								? L === "zh"
 									? "汇报：当前引擎不能唤醒原对话，触发时无头执行，报告进后台任务面板历史。"

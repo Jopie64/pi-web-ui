@@ -153,6 +153,20 @@ export function groupAgyModels(rawRows: ReadonlyArray<{ id: string; name: string
 	};
 }
 
+/**
+ * agy 的**引擎级**识图能力：ACP `initialize` 声明 `promptCapabilities.image: true`，发送侧也按原生
+ * image 块（ACP）/ 图片路径送达；但 `agy models` 的目录只有 id/name。不补标记，状态帧的
+ * `model.vision` 就是 undefined，前端会把能看图的模型误报成「不支持识图，走视觉桥」（#1114）。
+ * 模型条目已自带 `vision` / `input` 时尊重它（自定义目录 / 未来按模型族细分的标注）。
+ */
+function withAgyVision(models: readonly DiscoveredCliModel[]): DiscoveredCliModel[] {
+	return models.map((m) => {
+		if (m.vision || m.input?.includes("image")) return m;
+		const input = [...(m.input ?? []), "image"];
+		return { ...m, input: input.filter((v, i) => input.indexOf(v) === i), vision: true };
+	});
+}
+
 /** Antigravity (`agy`) CLI Universal 驱动，基于 `--output-format stream-json`。 */
 export class AgyDriver extends BaseAgentDriver {
 	readonly id = "agy";
@@ -304,9 +318,9 @@ export class AgyDriver extends BaseAgentDriver {
 		let finalModels: DiscoveredCliModel[];
 		if (rawRows.length > 1) {
 			const grouped = groupAgyModels(rawRows);
-			finalModels = this.discoveryStore
-				? this.discoveryStore.recordSuccess("agy", grouped.models).models
-				: grouped.models;
+			// 先补能力标记再落盘缓存：下次探测失败走缓存时也不会退回无标记（#1114）。
+			const discovered = withAgyVision(grouped.models);
+			finalModels = this.discoveryStore ? this.discoveryStore.recordSuccess("agy", discovered).models : discovered;
 		} else if (this.discoveryStore) {
 			const state = probeError
 				? this.discoveryStore.recordFailure("agy", probeError)
@@ -334,6 +348,9 @@ export class AgyDriver extends BaseAgentDriver {
 				},
 			];
 		}
+
+		// 三条分支（探测 / 缓存 / 内置兜底）汇到这里统一补标记：缓存条目与内置 default 也不例外。
+		finalModels = withAgyVision(finalModels);
 
 		this.indexModels(finalModels);
 		this.cachedModels = finalModels;

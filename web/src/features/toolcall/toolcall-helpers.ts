@@ -65,6 +65,8 @@ export interface ToolStatusState {
 	running: boolean;
 	done: boolean;
 	waitingModel: boolean;
+	/** 没有结果、没有状态、消息也不再流式：这一轮被中断了（#1113）。 */
+	interrupted: boolean;
 	isError: boolean;
 	statusClass: ToolStatusClass;
 	statusLabel: string;
@@ -86,6 +88,9 @@ export function resolveToolStatusState({
 	const running = !view.result && view.streaming && !view.status;
 	const done = view.result !== undefined;
 	const waitingModel = !view.result && !!view.status;
+	// 历史转录里的孤儿 toolCall（回合被 stop / 驱动报错中断，从未落过结果）靠这条自愈：
+	// 没有结果且消息不再流式，就不可能是「运行中 / 排队中」（#1113）。
+	const interrupted = !view.result && !view.status && !view.streaming;
 	const isError = view.result?.isError ?? view.status?.isError ?? false;
 
 	const statusDuration = view.status?.durationMs;
@@ -94,7 +99,15 @@ export function resolveToolStatusState({
 	const durationMs = typeof resultDuration === "number" ? resultDuration : fallbackStatusDuration;
 	const timeRange = resolveToolTimeRange(view.result?.timestamp, resultDuration, fallbackStatusDuration);
 
-	const statusClass: ToolStatusClass = isError ? "err" : done ? "ok" : running || waitingModel ? "run" : "idle";
+	const statusClass: ToolStatusClass = isError
+		? "err"
+		: done
+			? "ok"
+			: running || waitingModel
+				? "run"
+				: interrupted
+					? "err"
+					: "idle";
 	let statusLabel = isError
 		? t("error")
 		: done
@@ -103,7 +116,9 @@ export function resolveToolStatusState({
 				? t("running")
 				: waitingModel
 					? t("toolDoneWaitingModel")
-					: t("toolQueued");
+					: interrupted
+						? t("toolInterrupted")
+						: t("toolQueued");
 	const duration = (waitingModel || done) && durationMs !== undefined ? formatDuration(durationMs) : "";
 	if ((waitingModel || done) && duration) statusLabel = `${statusLabel} · ${duration}`;
 
@@ -113,6 +128,7 @@ export function resolveToolStatusState({
 		running,
 		done,
 		waitingModel,
+		interrupted,
 		isError,
 		statusClass,
 		statusLabel,

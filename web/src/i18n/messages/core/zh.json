@@ -1266,6 +1266,7 @@
 	"done": "完成",
 	"running": "执行中…",
 	"toolQueued": "排队中",
+	"toolInterrupted": "已中断",
 	"copyArgs": "复制参数",
 	"copyMessage": "复制消息",
 	"copied": "已复制",

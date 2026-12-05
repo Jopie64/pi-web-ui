@@ -2,17 +2,18 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildKeelHostTools } from "../../server/tool-bridge-host.js";
+import { bridgeToolContext, buildKeelHostTools } from "../../server/tool-bridge-host.js";
 import { SchedulerStore } from "../../server/scheduler-tasks.js";
 
 /**
  * 工具桥接（Claude/Codex/DSH/Agy/Durable）装哪些宿主工具。
  *
- * 盯住两件事：
+ * 盯住三件事：
  * - **定时任务可被 AI 发现**：`schedule` 必须真的注册进桥接清单，`list` 看到的是调度器里
  *   已经存在的那批任务（面板建的、别的引擎建的，都是同一份存储）；
- * - **不许谎报投递**：这些引擎不能唤醒自己的对话，所以创建出来的任务必须落成无头执行
- *   （`conversationId` 为空、报告进面板历史），不能声称「触发时投回本对话」。
+ * - **不许谎报投递**：任务绑定创建它的对话（引擎开着就能唤醒）；关掉时会转后台执行，
+ *   描述与回执必须这么说——不能承诺按转录恢复，也不能说“永远只会无头执行”；
+ * - **执行上下文不能丢**：桥调工具必须给 cwd，否则 `conversation` 派单在外部引擎上直接崩（#1111）。
  */
 
 const store = (dir: string): SchedulerStore => new SchedulerStore(dir);
@@ -189,7 +190,7 @@ describe("桥接里的 schedule 工具", () => {
 	);
 
 	it(
-		"create 落成无头执行，并如实说明报告进面板（不谎报投回对话）",
+		"create 绑定创建它的对话，并如实说明「对话关着就转后台」（不谎报按转录恢复）",
 		withStore(async (storeDir, s) => {
 			const schedule = tools(storeDir, s).find((t) => t.name === "schedule")!;
 			const res = (await schedule.execute(
@@ -201,12 +202,38 @@ describe("桥接里的 schedule 工具", () => {
 			)) as { content: Array<{ type: string; text?: string }> };
 			const text = res.content.map((c) => c.text ?? "").join("\n");
 			const created = s.list()[0]!;
-			expect(created.conversationId).toBe("");
+			expect(created.conversationId).toBe("conv-1");
 			expect(created.sessionFile).toBe("");
 			expect(created.cwd).toBe(storeDir);
 			expect(text).toContain(created.id);
-			expect(text).toContain("面板");
-			expect(text).not.toContain("投回本对话");
+			expect(text).toContain("对话开着时");
+			expect(text).not.toContain("按转录寻址");
+		}),
+	);
+
+	it(
+		"引擎真不能唤醒对话时（delivery=panel）不绑对话，描述也不承诺投回（+守卫）",
+		withStore(async (storeDir) => {
+			const { makeScheduleTool } = await import("../../server/schedule-agent-tool.js");
+			const tool = makeScheduleTool(
+				{
+					store: () => undefined,
+					cwd: () => storeDir,
+					activeConversationId: () => "conv-1",
+					delivery: "panel",
+				},
+				undefined,
+				() => "zh",
+			);
+			expect(tool.description).toContain("background-tasks panel");
+			expect(tool.description).not.toContain("a turn in this conversation");
+			// 对照组：默认（conversation）描述说的就是实话。
+			const convTool = makeScheduleTool(
+				{ store: () => undefined, cwd: () => storeDir, activeConversationId: () => "conv-1" },
+				undefined,
+				() => "zh",
+			);
+			expect(convTool.description).toContain("a turn in this conversation");
 		}),
 	);
 
@@ -231,4 +258,83 @@ describe("桥接里的 schedule 工具", () => {
 			expect(s.list()).toHaveLength(0);
 		}),
 	);
+});
+
+describe("桥接工具的执行上下文（#1111）", () => {
+	it("bridgeToolContext 给得出 cwd（桥后面没有 pi 会话，这是唯一真值）", () => {
+		expect(bridgeToolContext("/proj").cwd).toBe("/proj");
+	});
+
+	const spawnHost = (spawned: { cwd: string }[]) => ({
+		spawnSubagent: async (_prompt: string, _type: string, cwd: string) => {
+			spawned.push({ cwd });
+			return "subconv-1";
+		},
+		getSubagent: () => undefined,
+		listTemplates: () => [],
+		isTemplateUsable: () => true,
+		getActiveConversationId: () => "conv-1",
+		listSubagents: () => [],
+		waitForSubagentSettle: async () => ({ settled: [], timedOut: [] }),
+		stopSubagent: async () => {},
+		steerSubagent: async () => ({ state: "queued" }),
+		markSubagentsConsumed: () => {},
+		lang: () => "zh" as const,
+	});
+
+	const spawnTool = (dir: string, spawned: { cwd: string }[]) =>
+		buildKeelHostTools({
+			cwd: dir,
+			ownerId: "client-1",
+			conversationId: "conv-1",
+			getLang: () => "zh",
+			pageCall: async () => ({ ok: false, error: "no page" }),
+			subagents: spawnHost(spawned) as never,
+		}).find((t) => t.name === "conversation")!;
+
+	it("conversation 派单在桥接上下文里能跑：cwd 送达 host.spawnSubagent", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "piweb-bridge-ctx-"));
+		try {
+			const spawned: { cwd: string }[] = [];
+			const tool = spawnTool(dir, spawned);
+			const res = (await tool.execute(
+				"call-ctx",
+				{ action: "spawn", prompt: "只回答 ok", type: "general" } as never,
+				undefined,
+				undefined,
+				bridgeToolContext(dir),
+			)) as { content: Array<{ text?: string }> };
+			expect(spawned).toHaveLength(1);
+			expect(spawned[0]!.cwd).toBe(dir);
+			expect(res.content.map((c) => c.text ?? "").join("\n")).toContain("subconv-1");
+		} finally {
+			rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+		}
+	});
+
+	it("回归标记：丢 ctx 的旧写法当场报错（就是 #1111 那句 reading 'cwd'）", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "piweb-bridge-noctx-"));
+		try {
+			const spawned: { cwd: string }[] = [];
+			const tool = spawnTool(dir, spawned);
+			const res = (await tool.execute(
+				"call-noctx",
+				{ action: "spawn", prompt: "只回答 ok", type: "general" } as never,
+				undefined,
+				undefined,
+				undefined as never,
+			)) as { content: Array<{ text?: string }> };
+			// 派单失败会以工具回执（而不是抛错）回到模型：回执里必须看得到那句 cwd 崩溃。
+			expect(res.content.map((c) => c.text ?? "").join("\n")).toContain("cwd");
+			expect(spawned).toHaveLength(0);
+		} finally {
+			rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+		}
+	});
+
+	it("通用引擎的两条桥调用点都走 bridgeToolContext（守卫：不许传回 undefined）", () => {
+		const src = readFileSync(join(__dirname, "../..", "server/universal/universal-session.ts"), "utf8");
+		expect(src.match(/bridgeToolContext\(/g)?.length).toBe(2);
+		expect(src).not.toMatch(/signal(?: as any)?,\s*undefined as any,\s*undefined as any/);
+	});
 });

@@ -2032,6 +2032,20 @@ function activeEngines(): EngineService[] {
 }
 
 /**
+ * 定时任务的路由：这条对话现在归哪个引擎的席位（没人开着 = `undefined`）。
+ * 走 `engineHolders()` 这一份清单，不另建引擎表（否则引擎路由会漂）。
+ */
+function conversationHolder(conversationId: string): EngineHolder | undefined {
+	const id = String(conversationId ?? "").trim();
+	if (!id) return undefined;
+	for (const holder of engineHolders()) {
+		const svc = holder.service as unknown as SchedulerWakeEngine;
+		if (svc.getConversation?.(id)) return holder;
+	}
+	return undefined;
+}
+
+/**
  * 技能目录（单源：磁盘发现 `server/skill-discovery.ts`）减去该客户端设置里禁用的那些。
  * 只有 `skill` 工具用它；SDK 自己注入的 `<available_skills>` 走 resourceLoader，两处互不覆盖。
  */
@@ -2902,7 +2916,7 @@ interface SchedulerWakeEngine {
 		id: string,
 		text: string,
 		opts?: { sessionFile?: string; cwd?: string; taskId?: string },
-	) => Promise<SchedulerWakeReceipt>;
+	) => Promise<SchedulerWakeReceipt | undefined>;
 	chatFromScheduler?: (t: {
 		id: string;
 		name?: string;
@@ -2925,22 +2939,34 @@ const scheduler = new SchedulerStore(DATA_DIR, {
 		if (typeof svc.chatFromScheduler !== "function" && typeof svc.wakeConversation !== "function") {
 			return { ok: false, error: "当前引擎不支持定时任务（仅标准 pi 引擎）" };
 		}
+		/** 报告回投：先找「这条对话现在归谁」（通用引擎也能唤醒自己开着的那条，#1112）；
+		 *  没人持有才回退到 pi——只有它能按转录恢复一条已关闭的对话。 */
+		const holder = conversationHolder(String(task.conversationId ?? ""));
+		const holderSvc = (holder?.service ?? null) as unknown as SchedulerWakeEngine | null;
 		const result = await deliverScheduledRun(task, {
 			// R7：执行侧真实 cwd（会话可能被切到别的工作区/工作树）
 			runCwd: (t) => {
 				const id = String(t.conversationId ?? "").trim();
 				if (!id) return undefined;
-				const cwd = svc.getConversation?.(id)?.cwd;
+				const cwd = holderSvc?.getConversation?.(id)?.cwd ?? svc.getConversation?.(id)?.cwd;
 				return String(cwd ?? "").trim() || undefined;
 			},
-			wake: (o) =>
-				svc.wakeConversation
-					? svc.wakeConversation(o.conversationId, o.text, {
-							...(o.sessionFile ? { sessionFile: o.sessionFile } : {}),
-							cwd: o.cwd,
-							taskId: o.taskId,
-						})
-					: Promise.resolve({ ok: false, error: "当前引擎不支持唤醒对话（仅标准 pi 引擎）" }),
+			wake: async (o) => {
+				const opts = {
+					...(o.sessionFile ? { sessionFile: o.sessionFile } : {}),
+					cwd: o.cwd,
+					taskId: o.taskId,
+				};
+				if (holderSvc?.wakeConversation) {
+					const receipt = await holderSvc.wakeConversation(o.conversationId, o.text, opts);
+					if (receipt) return receipt;
+				}
+				if ((!holder || holder.engine === "pi") && svc.wakeConversation) {
+					const receipt = await svc.wakeConversation(o.conversationId, o.text, opts);
+					if (receipt) return receipt;
+				}
+				return { ok: false, error: "原对话已不在运行中（通用引擎不能按转录恢复）" };
+			},
 			headless: (t) =>
 				svc.chatFromScheduler
 					? svc.chatFromScheduler({

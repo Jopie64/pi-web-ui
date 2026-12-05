@@ -207,9 +207,17 @@ describe("Universal multi-step stream / snapshot consistency (#801)", () => {
 			expect(ui.messages.some((m) => m.role === "assistant" || m.role === "toolResult")).toBe(false);
 			await store.flush();
 			const saved = store.loadConversation(dir, owner)!;
-			expect(saved.messages.filter((m) => m.role === "toolResult").map((m) => m.toolCallId)).toEqual(["owned"]);
+			// `late` 的结果属于「当时的活动对话」，不能漂到 owner；而 owner 那轮里发出过但没收到结果的
+			// `background` 调用必须由收尾补一条终态（#1113）——否则它会以「无 result」落盘，前端永远显示运行中。
+			const savedResults = saved.messages.filter((m) => m.role === "toolResult");
+			expect(savedResults.map((m) => m.toolCallId)).toEqual(["owned", "background"]);
+			expect(savedResults.find((m) => m.toolCallId === "background")?.isError).toBe(true);
+			expect(JSON.stringify(savedResults)).not.toContain("late output");
 			await session.switchConversation(owner);
-			expect(ui.messages.filter((m) => m.role === "toolResult").map((m) => m.toolCallId)).toEqual(["owned"]);
+			expect(ui.messages.filter((m) => m.role === "toolResult").map((m) => m.toolCallId)).toEqual([
+				"owned",
+				"background",
+			]);
 			expect(JSON.stringify(ui.messages)).not.toContain("late thinking");
 		},
 	);

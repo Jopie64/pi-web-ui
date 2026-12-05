@@ -1270,6 +1270,7 @@
 		"done": "Completado",
 		"running": "En ejecución…",
 		"toolQueued": "En cola",
+		"toolInterrupted": "Interrumpido",
 		"copyArgs": "Copiar parámetros",
 		"copyMessage": "Copiar mensaje",
 		"copied": "Copiado",

@@ -93,7 +93,7 @@ import { stripMarkers } from "../markers/index.js";
 import type { PageCallRequest, PageCallResult } from "../../packages/keel/src/browser-page-tool.js";
 import type { PhoneCallRequest, PhoneCallResult } from "../../packages/keel/src/contracts/phone.js";
 import { normalizePhoneBridgeTimeoutMs } from "../../packages/keel/src/domains/ui-bridge/timeout.js";
-import { buildKeelHostTools } from "../tool-bridge-host.js";
+import { bridgeToolContext, buildKeelHostTools } from "../tool-bridge-host.js";
 import type { AskUserPort } from "../../packages/keel/src/adapters/tools/ask-question.js";
 import {
 	InteractionInbox,
@@ -1872,6 +1872,45 @@ export class UniversalSession implements DispatchSession {
 		}
 	}
 
+	/**
+	 * 回合被中断（stop / 驱动报错 / ACP 超时）时，已经发出去的 toolCall 拿不到结果。
+	 * 转录里留一条没有 `toolResult` 的调用，前端就会永远显示「运行中」，与左栏「已完成」矛盾（#1113）；
+	 * 这里补一条终态结果，保证落盘数据自洽。正常收尾的回合已有配对结果，是纯 no-op。
+	 */
+	private closeOrphanToolCalls(conv: UniversalConversation): number {
+		const answered = new Set<string>();
+		for (const msg of conv.messages) {
+			if (msg.role === "toolResult" && msg.toolCallId) answered.add(msg.toolCallId);
+		}
+		// 文案不能只写「中断」：回合正常收尾但结果没回来（完成/取消/报错三条路径都经过这里）同样要能读懂。
+		const text = pick(
+			this.lang as ServerLang,
+			"该工具调用没有返回结果（回合已结束）",
+			"This tool call returned no result (the turn ended)",
+			"universal.tool.no.result",
+		);
+		const orphans: UiMessage[] = [];
+		for (const msg of conv.messages) {
+			if (msg.role !== "assistant") continue;
+			for (const block of msg.content) {
+				if (block.type !== "toolCall") continue;
+				const callId = typeof (block as { id?: unknown }).id === "string" ? (block as { id: string }).id : "";
+				if (!callId || answered.has(callId)) continue;
+				answered.add(callId);
+				orphans.push({
+					id: `t-${callId}`,
+					role: "toolResult",
+					toolCallId: callId,
+					content: [{ type: "text", text }],
+					isError: true,
+					timestamp: Date.now(),
+				});
+			}
+		}
+		if (orphans.length > 0) conv.messages.push(...orphans);
+		return orphans.length;
+	}
+
 	private emitDelta(turn: ActiveUniversalTurn, assistantMessageEvent: { type: string; delta?: string }): void {
 		if (!turn.streamingMessage) return;
 		const seq = (this.deltaSeqByConversation.get(turn.conv.id) ?? 0) + 1;
@@ -1923,6 +1962,7 @@ export class UniversalSession implements DispatchSession {
 			conv.messages.push(...turn.pendingToolResults);
 			turn.pendingToolResults = [];
 		}
+		this.closeOrphanToolCalls(conv);
 
 		const stats = this.ensureStats(conv);
 
@@ -3406,7 +3446,7 @@ export class UniversalSession implements DispatchSession {
 							args as never,
 							signal,
 							undefined as any,
-							undefined as any,
+							bridgeToolContext(cwd),
 						)) as { content?: Array<{ type: string; text?: string }> };
 						const text = (res.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("\n");
 						return { output: text };
@@ -3438,7 +3478,7 @@ export class UniversalSession implements DispatchSession {
 			args as never,
 			signal as any,
 			undefined as any,
-			undefined as any,
+			bridgeToolContext(this.cwd),
 		)) as { content?: Array<{ type: string; text?: string }>; details?: unknown };
 		const text = (res.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("\n");
 		return { output: text, details: res.details };
@@ -4738,7 +4778,8 @@ export class UniversalSession implements DispatchSession {
 	/**
 	 * 子代理完成通知的外投口（与 pi 引擎 `ClientRuntime.noteConversation` 同语义、同一个调用契约）：
 	 * 回合在跑 → 排队等本轮收尾（**绝不 abort 用户正在看的那一轮**）；空闲 → 开新一轮。
-	 * 投不进去（对话没了 / 只读 / 已释放）就抛错，让投递方记「未通知」而不是谎报已通知。
+	 * 投不进去（对话没了 / 只读 / 已释放）就抛错，让投递方记「未通知」而不是谎报已通知；
+	 * **只等「受理」**：一轮可能跑几分钟，不把通知簿记 / 调度执行器挂在整轮上（与 pi 的 `wakeConversation` 同口径）。
 	 */
 	async noteConversation(conversationId: string, text: string): Promise<void> {
 		if (this.disposed) throw new Error("session is disposed");
@@ -4753,7 +4794,18 @@ export class UniversalSession implements DispatchSession {
 			this.flushSnapshot();
 			return;
 		}
-		await this.prompt(text, undefined, false, conv);
+		// 起一轮可能要跑几分钟：只等「受理」，不把投递方（子代理通知簿记 / 定时任务执行器）挂在整轮上；
+		// 与 pi 的 `wakeConversation` 同一口径（`Promise.race([pending, 1.5s])`）。
+		const pending = this.prompt(text, undefined, false, conv);
+		pending.catch(() => {});
+		const rejection = await Promise.race([
+			pending.then(
+				() => null,
+				(error: unknown) => (error instanceof Error ? error.message : String(error)),
+			),
+			new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+		]);
+		if (rejection) throw new Error(rejection);
 	}
 
 	/**
@@ -5077,6 +5129,8 @@ export class UniversalSession implements DispatchSession {
 					conv.stats.tokens.total = conv.stats.tokens.input + conv.stats.tokens.output;
 					conv.stats.cost += this.settleTurnCost(conv, subDriver, meta);
 				}
+				// 落盘前先把中断留下的孤儿 toolCall 补成终态（#1113）：左栏与工卡不能对不上。
+				this.closeOrphanToolCalls(conv);
 				if (!conv.isEphemeral) {
 					this.store.queueWrite(cwd, conv);
 				}
@@ -5095,6 +5149,7 @@ export class UniversalSession implements DispatchSession {
 				conv.subagentStreaming = false;
 				conv.subagentState = "done";
 				conv.updatedAt = Date.now();
+				this.closeOrphanToolCalls(conv);
 				if (!conv.isEphemeral) {
 					this.store.queueWrite(cwd, conv);
 				}

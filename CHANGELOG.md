@@ -10,6 +10,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **外部引擎的定时任务能在原对话里汇报（#1112）**：桥接的 `schedule` 绑定创建它的对话，触发时由 `EngineSeatService.wakeConversation` 投回（回合在跑就排队、绝不打断当前回复）；对话关着时如实转后台执行（`resumable: false`），工具描述与创建回执按可达性说实话，不再承诺做不到的「按转录恢复」或「永远无头执行」。
+- **中断回合的工具卡片不再永远「运行中」（#1113）**：通用引擎的回合收尾（用户 stop / 驱动报错 / ACP 超时）会给已发出但没返回的 `toolCall` 补一条终态结果；前端把「无结果、无状态、消息也不再流式」判成「已中断」，历史转录里的孤儿也能自愈。
+
+### Fixed
+
+- **外部引擎（agy / claude / codex）派单必崩（#1111）**：内部 MCP 桥不再把工具执行上下文传成 `undefined`，统一走 `bridgeToolContext(cwd)`；`conversation(action="spawn")` 在外部引擎会话里能正常派单，不再报 `Cannot read properties of undefined (reading 'cwd')`。
+- **agy 模型被误标成不支持识图（#1114）**：`AgyDriver.listModels()` 按引擎级能力给模型条目补 `input: ["image"]` / `vision: true`（探测、缓存回放、内置兜底三条路径都覆盖）；agy 会话粘贴图片不再误报「走视觉桥」，模型下拉也恢复视觉图标。
+
 ## [0.130.1] - 2026-12-04
 
 ### Changed

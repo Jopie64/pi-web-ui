@@ -1,4 +1,4 @@
-import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ExtensionToolContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { BackgroundPort } from "../packages/keel/src/contracts/background.js";
 import type { ServerLang } from "./i18n.js";
 import { createAskQuestionTool, type AskUserPort } from "../packages/keel/src/adapters/tools/ask-question.js";
@@ -128,8 +128,8 @@ export function buildKeelHostTools(options: KeelHostToolsOptions): ToolDefinitio
 		...(options.phoneCall ? [makePhoneTool({ phoneCall: options.phoneCall }, options.conversationId)] : []),
 		/**
 		 * 定时任务：调度器只有一个（宿主 `SchedulerStore`），所以 `list` / `cancel` 与标准引擎看到的是
-		 * 同一批任务；但这些引擎**不能唤醒自己的对话**，创建出来的任务只能无头执行，
-		 * 因此 `delivery: "panel"`（报告进面板历史，不谎报投回本对话）。
+		 * 同一批任务。报告投回「建任务的那条对话」：对话开着时本引擎能唤醒它（`EngineSeatService.wakeConversation`）；
+		 * 关掉就只能如实转无头执行（没有按转录恢复驱动通道的能力），所以 `resumable: false`。
 		 */
 		...(options.schedule
 			? [
@@ -137,8 +137,14 @@ export function buildKeelHostTools(options: KeelHostToolsOptions): ToolDefinitio
 						{
 							store: options.schedule.store,
 							cwd: () => options.cwd,
-							activeConversationId: () => "",
-							delivery: "panel",
+							activeConversationId: () => options.conversationId ?? "",
+							executionSource: () => ({
+								cwd: options.cwd,
+								conversationId: options.conversationId ?? "",
+								sessionFile: "",
+							}),
+							delivery: "conversation",
+							resumable: false,
 						},
 						undefined,
 						options.getLang,
@@ -146,4 +152,17 @@ export function buildKeelHostTools(options: KeelHostToolsOptions): ToolDefinitio
 				]
 			: []),
 	];
+}
+
+/**
+ * 外部引擎（内部 MCP 桥）调工具时没有 pi 会话上下文：没有 run、没有 UI、也没有 `executeTool`。
+ * 桥能真给出来的只有 cwd，但**必须给**——`conversation` 派单直接读 `ctx.cwd`
+ *（`packages/keel/src/subagents.ts` 的 spawn），传 `undefined` 会在运行期炸成
+ * `Cannot read properties of undefined (reading 'cwd')`（#1111，这坑从前挂在 `delegate_task` 上）。
+ *
+ * 边界：将来若要更多字段，应当改在**构造期**注入（如同 `makePresentFilesTool(options.cwd)`），
+ * 别往这里补——桥后面没有那活会话。
+ */
+export function bridgeToolContext(cwd: string): ExtensionToolContext {
+	return { cwd } as unknown as ExtensionToolContext;
 }

@@ -41,9 +41,20 @@ export const ToolCallCapsule = memo(function ToolCallCapsule({
 	const t = useT();
 	const isBash = block.name === "bash";
 	const status = resolveToolStatusState({ view, t });
-	const { running, done, waitingModel, isError, statusClass, statusLabel, duration, durationMs, timeRange, exitHint } =
-		status;
-	const isBashRunning = isBash && (running || !view.result);
+	const {
+		running,
+		done,
+		waitingModel,
+		interrupted,
+		isError,
+		statusClass,
+		statusLabel,
+		duration,
+		durationMs,
+		timeRange,
+		exitHint,
+	} = status;
+	const isBashRunning = isBash && (running || (!view.result && !interrupted));
 
 	const hints = toolArgHints(block.argumentsText);
 	const headline = resolveToolHeadline({ name: block.name, argumentsText: block.argumentsText, hints });

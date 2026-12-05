@@ -1270,6 +1270,7 @@
 		"done": "完了",
 		"running": "実行中…",
 		"toolQueued": "キュー待ち",
+		"toolInterrupted": "中断",
 		"copyArgs": "引数をコピー",
 		"copyMessage": "メッセージをコピー",
 		"copied": "コピー済み",

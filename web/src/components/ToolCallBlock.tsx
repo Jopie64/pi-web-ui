@@ -175,9 +175,20 @@ const ToolCallCard = memo(function ToolCallCard({
 		t,
 		persistedDurationMs: durationMsRef.current,
 	});
-	const { running, done, waitingModel, isError, statusClass, statusLabel, duration, durationMs, timeRange, exitHint } =
-		status;
-	const isBashRunning = isBash && (running || !view.result);
+	const {
+		running,
+		done,
+		waitingModel,
+		interrupted,
+		isError,
+		statusClass,
+		statusLabel,
+		duration,
+		durationMs,
+		timeRange,
+		exitHint,
+	} = status;
+	const isBashRunning = isBash && (running || (!view.result && !interrupted));
 
 	const output = useMemo(() => {
 		if (!shown) return "";

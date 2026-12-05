@@ -1266,6 +1266,7 @@
 	"done": "Done",
 	"running": "Running…",
 	"toolQueued": "Queued",
+	"toolInterrupted": "Interrupted",
 	"copyArgs": "Copy args",
 	"copyMessage": "Copy message",
 	"copied": "Copied",
