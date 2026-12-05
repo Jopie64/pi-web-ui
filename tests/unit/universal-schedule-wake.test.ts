@@ -93,6 +93,22 @@ describe("通用引擎的定时任务唤醒（#1112）", () => {
 		await service.disposeAll();
 	});
 
+	it("唤醒只等「受理」：整轮还在跑时调度执行器不被挂住（子代理通知仍等整轮）", async () => {
+		let release!: () => void;
+		const { service, prompts } = makeService((_prompt, _sink) => new Promise<void>((resolve) => (release = resolve)));
+		const session = (await service.attach("u1", () => {})) as UniversalSession;
+		const convId = session.heldConversations()[0]!.id;
+
+		const winner = await Promise.race([
+			service.wakeConversation(convId, "[定时任务 t4] 该汇报了").then((r) => (r?.ok ? "wake" : "rejected")),
+			new Promise<string>((resolve) => setTimeout(() => resolve("hung"), 2500)),
+		]);
+		expect(winner).toBe("wake");
+		expect(prompts).toHaveLength(1);
+		release();
+		await service.disposeAll();
+	});
+
 	it("接线守卫：调度执行器按「谁持有这条对话」路由，桥接按「对话开着才投」声明", () => {
 		const indexPath = join(__dirname, "../..", "server/index.ts");
 		const index = readFileSync(indexPath, "utf8");

@@ -2961,6 +2961,10 @@ const scheduler = new SchedulerStore(DATA_DIR, {
 					const receipt = await holderSvc.wakeConversation(o.conversationId, o.text, opts);
 					if (receipt) return receipt;
 				}
+				// 通用引擎的对话关掉后没有转录可恢复：别让 pi 去认领一条不属于它的对话，直接说实话。
+				if (!holder && !String(o.sessionFile ?? "").trim()) {
+					return { ok: false, error: "原对话已关闭，且没有可恢复的转录地址" };
+				}
 				if ((!holder || holder.engine === "pi") && svc.wakeConversation) {
 					const receipt = await svc.wakeConversation(o.conversationId, o.text, opts);
 					if (receipt) return receipt;

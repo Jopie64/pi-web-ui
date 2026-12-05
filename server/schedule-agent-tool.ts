@@ -151,7 +151,9 @@ export function makeScheduleTool(
 		label: "Manage scheduled tasks",
 		description: panelDelivery
 			? "Schedule persistent headless tasks that fire later or on a cron: each fire runs headless and reports into the background-tasks panel (this engine cannot wake this conversation), or runs an existing canvas graph. Minimum delay 60s."
-			: "Schedule persistent tasks that fire later or on a cron: a turn in this conversation, or a run of an existing canvas graph. Minimum delay 60s.",
+			: resumable
+				? "Schedule persistent tasks that fire later or on a cron: a turn in this conversation, or a run of an existing canvas graph. Minimum delay 60s."
+				: "Schedule persistent tasks that fire later or on a cron: a turn in this conversation while it is open (headless if it is closed by then), or a run of an existing canvas graph. Minimum delay 60s.",
 		promptSnippet: "Create, list, or cancel conversation or canvas schedules",
 		promptGuidelines: [
 			"Use action=create for periodic checks, delayed reminders, and scheduled summaries — never sleep loops (they cannot push messages back)",

@@ -10,6 +10,7 @@ import { StreamMarkdown } from "../../../components/StreamMarkdown";
 import { ThinkingBlock } from "../../../components/ThinkingBlock";
 import { ToolCallBlock, type ToolView } from "../../../components/ToolCallBlock";
 import { useT } from "../../../i18n";
+import { useTurnStreaming } from "../../../turn-streaming";
 import { openImageLightbox } from "../../../image-lightbox-bridge";
 import { resolvePresentArgs } from "../../../present-items";
 import type { ToolStatus, UiContentBlock, UiMessage } from "../../../types";
@@ -76,6 +77,8 @@ export function Block({
 	parentId?: string;
 	blockIndex?: number;
 }) {
+	// 回合级 streaming：判「已中断」必须看整轮，不看消息级（#1113）。
+	const turnStreaming = useTurnStreaming();
 	const t = useT();
 	const { copied, copy } = useCopyFeedback({ duration: 1200 });
 	const isTrailing = isTrailingBlock ?? true;
@@ -237,6 +240,7 @@ export function Block({
 			result,
 			liveOutput: live?.text,
 			streaming,
+			turnStreaming,
 			status: toolStatuses.get(toolCall.id),
 		};
 		return (

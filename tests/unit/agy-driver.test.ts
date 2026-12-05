@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgyDriver, toAgyMcpSettings } from "../../server/universal/drivers/agy.js";
+import { CliModelDiscoveryStore } from "../../server/universal/cli-model-discovery.js";
 import type { AgentEventSink } from "../../server/universal/driver-base.js";
 
 function createFakeAgyExecutable(dir: string, scriptBody: string): string {
@@ -183,6 +184,36 @@ process.exit(0);
 				expect(m.input, m.id).toContain("image");
 				expect(m.vision, m.id).toBe(true);
 			}
+		} finally {
+			rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+		}
+	});
+
+	it("显式声明过 input 的条目（models.json override）不被强行加回 image", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "agy-vision-override-"));
+		try {
+			const script = createFakeAgyExecutable(dir, modelsScript);
+			const store = new CliModelDiscoveryStore(dir);
+			store.setOverride("agy", "gemini-4-neon", { input: ["text"] });
+			const models = await new AgyDriver(dir, { executablePath: script, dataDir: dir }).listModels(true);
+			const overridden = models.find((m) => m.id === "gemini-4-neon")!;
+			expect(overridden.input).toEqual(["text"]);
+			expect(overridden.vision).toBe(false);
+			// 没表态的条目照旧按引擎能力补。
+			expect(models.find((m) => m.id === "claude-4-sonnet")?.vision).toBe(true);
+		} finally {
+			rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+		}
+	});
+
+	it("引擎级假设不写进 discovery 缓存（缓存只存「发现到的事实」）", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "agy-vision-cache-pure-"));
+		try {
+			const script = createFakeAgyExecutable(dir, modelsScript);
+			await new AgyDriver(dir, { executablePath: script, dataDir: dir }).listModels(true);
+			const cached = new CliModelDiscoveryStore(dir).getState("agy").models;
+			expect(cached.length).toBeGreaterThan(0);
+			for (const m of cached) expect(m.vision, m.id).toBeUndefined();
 		} finally {
 			rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 		}

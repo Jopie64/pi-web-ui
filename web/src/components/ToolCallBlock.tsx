@@ -367,7 +367,15 @@ const ToolCallCard = memo(function ToolCallCard({
 							title={exitHint ? `${statusLabel} · ${exitHint}` : statusLabel}
 							aria-label={exitHint ? `${statusLabel} · ${exitHint}` : statusLabel}
 						>
-							{isError ? <FiX /> : done ? <FiCheck /> : running || waitingModel ? <HalfRingSpinner /> : <FiMinus />}
+							{isError || interrupted ? (
+								<FiX />
+							) : done ? (
+								<FiCheck />
+							) : running || waitingModel ? (
+								<HalfRingSpinner />
+							) : (
+								<FiMinus />
+							)}
 						</span>
 						{hasImages && (
 							<span className="toolcall-out-badge img" title={t("toolImageZoom")} aria-label="image output">

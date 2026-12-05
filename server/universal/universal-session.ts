@@ -134,6 +134,7 @@ import type {
 import { PluginTurnTimer } from "../../packages/keel/src/plugin-run-timing.js";
 import { generateScmCommitMessageWithInference } from "../scm-commitmsg.js";
 import { toWireModel } from "../../packages/keel/src/domains/models/catalog.js";
+import { danglingToolResultText, findDanglingToolCalls } from "../../packages/keel/src/dangling-tools.js";
 import { commitSettingsPatch, type SettingsCommitInput } from "../settings-commit.js";
 import { getAppVersion } from "../pkg-info.js";
 import { createUpdateChecker, type UpdateChecker } from "../update-service.js";
@@ -1876,39 +1877,29 @@ export class UniversalSession implements DispatchSession {
 	 * 回合被中断（stop / 驱动报错 / ACP 超时）时，已经发出去的 toolCall 拿不到结果。
 	 * 转录里留一条没有 `toolResult` 的调用，前端就会永远显示「运行中」，与左栏「已完成」矛盾（#1113）；
 	 * 这里补一条终态结果，保证落盘数据自洽。正常收尾的回合已有配对结果，是纯 no-op。
+	 * 判据与文案单源在 `packages/keel/src/dangling-tools.ts`（pi 侧修转录文件用的是同一套），
+	 * 本层只负责把合成结果当场落进会话，不另写第二套「哪些调用没结果」的规则。
 	 */
-	private closeOrphanToolCalls(conv: UniversalConversation): number {
-		const answered = new Set<string>();
-		for (const msg of conv.messages) {
-			if (msg.role === "toolResult" && msg.toolCallId) answered.add(msg.toolCallId);
+	private closeOrphanToolCalls(conv: UniversalConversation, turnStartId?: string): number {
+		// 只扫**本回合**（从本轮 assistant 消息到转录末尾）：历史回合的孤儿不在每次收尾时重扫——
+		// 把陈年结果补在转录末尾会破坏「调用后面紧跟结果」的配对语义（重建上下文尤其敏感），
+		// 历史数据交给前端判 `interrupted` 兜底（#1113）。
+		const start = turnStartId ? conv.messages.findIndex((m) => m.id === turnStartId) : -1;
+		if (start < 0) return 0;
+		const dangling = findDanglingToolCalls(conv.messages.slice(start));
+		if (dangling.length === 0) return 0;
+		const text = danglingToolResultText("interrupted");
+		for (const call of dangling) {
+			conv.messages.push({
+				id: `t-${call.toolCallId}`,
+				role: "toolResult",
+				toolCallId: call.toolCallId,
+				content: [{ type: "text", text }],
+				isError: true,
+				timestamp: Date.now(),
+			});
 		}
-		// 文案不能只写「中断」：回合正常收尾但结果没回来（完成/取消/报错三条路径都经过这里）同样要能读懂。
-		const text = pick(
-			this.lang as ServerLang,
-			"该工具调用没有返回结果（回合已结束）",
-			"This tool call returned no result (the turn ended)",
-			"universal.tool.no.result",
-		);
-		const orphans: UiMessage[] = [];
-		for (const msg of conv.messages) {
-			if (msg.role !== "assistant") continue;
-			for (const block of msg.content) {
-				if (block.type !== "toolCall") continue;
-				const callId = typeof (block as { id?: unknown }).id === "string" ? (block as { id: string }).id : "";
-				if (!callId || answered.has(callId)) continue;
-				answered.add(callId);
-				orphans.push({
-					id: `t-${callId}`,
-					role: "toolResult",
-					toolCallId: callId,
-					content: [{ type: "text", text }],
-					isError: true,
-					timestamp: Date.now(),
-				});
-			}
-		}
-		if (orphans.length > 0) conv.messages.push(...orphans);
-		return orphans.length;
+		return dangling.length;
 	}
 
 	private emitDelta(turn: ActiveUniversalTurn, assistantMessageEvent: { type: string; delta?: string }): void {
@@ -1946,6 +1937,9 @@ export class UniversalSession implements DispatchSession {
 		}
 
 		const conv = turn.conv;
+		// 先记下本轮 assistant 消息 id：下面 push 完会把 `turn.streamingMessage` 置空，
+		// 而收口孤儿调用要从这条消息往后扫（只收本回合，不重扫历史）。
+		const turnMessageId = turn.streamingMessage?.id;
 		if (turn.streamingMessage) {
 			if (turn.streamingText.includes("[[")) {
 				for (const block of turn.streamingMessage.content) {
@@ -1962,7 +1956,7 @@ export class UniversalSession implements DispatchSession {
 			conv.messages.push(...turn.pendingToolResults);
 			turn.pendingToolResults = [];
 		}
-		this.closeOrphanToolCalls(conv);
+		this.closeOrphanToolCalls(conv, turnMessageId);
 
 		const stats = this.ensureStats(conv);
 
@@ -4779,7 +4773,7 @@ export class UniversalSession implements DispatchSession {
 	 * 子代理完成通知的外投口（与 pi 引擎 `ClientRuntime.noteConversation` 同语义、同一个调用契约）：
 	 * 回合在跑 → 排队等本轮收尾（**绝不 abort 用户正在看的那一轮**）；空闲 → 开新一轮。
 	 * 投不进去（对话没了 / 只读 / 已释放）就抛错，让投递方记「未通知」而不是谎报已通知；
-	 * **只等「受理」**：一轮可能跑几分钟，不把通知簿记 / 调度执行器挂在整轮上（与 pi 的 `wakeConversation` 同口径）。
+	 * 与 pi 的 `ClientRuntime.noteConversation` 一致：**等整轮**（通知簿记要等它真跑完）；
 	 */
 	async noteConversation(conversationId: string, text: string): Promise<void> {
 		if (this.disposed) throw new Error("session is disposed");
@@ -4794,9 +4788,16 @@ export class UniversalSession implements DispatchSession {
 			this.flushSnapshot();
 			return;
 		}
-		// 起一轮可能要跑几分钟：只等「受理」，不把投递方（子代理通知簿记 / 定时任务执行器）挂在整轮上；
-		// 与 pi 的 `wakeConversation` 同一口径（`Promise.race([pending, 1.5s])`）。
-		const pending = this.prompt(text, undefined, false, conv);
+		await this.prompt(text, undefined, false, conv);
+	}
+
+	/**
+	 * 定时任务唤醒（与 pi 的 `wakeConversation` 同口径：只说「已受理」）。
+	 * 投递规则与 `noteConversation` **完全一致**（忙则排队、空闲起一轮、绝不 abort），差别只在等待语义：
+	 * 一轮可能跑几分钟，调度执行器不能挂在整轮上。子代理完成通知仍走 `noteConversation`（与 pi 同语义）。
+	 */
+	async wakeConversation(conversationId: string, text: string): Promise<void> {
+		const pending = this.noteConversation(conversationId, text);
 		pending.catch(() => {});
 		const rejection = await Promise.race([
 			pending.then(
@@ -5130,7 +5131,7 @@ export class UniversalSession implements DispatchSession {
 					conv.stats.cost += this.settleTurnCost(conv, subDriver, meta);
 				}
 				// 落盘前先把中断留下的孤儿 toolCall 补成终态（#1113）：左栏与工卡不能对不上。
-				this.closeOrphanToolCalls(conv);
+				this.closeOrphanToolCalls(conv, assistantMsg.id);
 				if (!conv.isEphemeral) {
 					this.store.queueWrite(cwd, conv);
 				}
@@ -5149,7 +5150,7 @@ export class UniversalSession implements DispatchSession {
 				conv.subagentStreaming = false;
 				conv.subagentState = "done";
 				conv.updatedAt = Date.now();
-				this.closeOrphanToolCalls(conv);
+				this.closeOrphanToolCalls(conv, assistantMsg.id);
 				if (!conv.isEphemeral) {
 					this.store.queueWrite(cwd, conv);
 				}

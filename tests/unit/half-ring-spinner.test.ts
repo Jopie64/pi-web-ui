@@ -62,7 +62,8 @@ describe("半圆环转动等待指示器 (HalfRingSpinner)", () => {
 		expect(toolcallSrc).toContain("HalfRingSpinner");
 		expect(toolcallSrc).not.toContain("FiLoader");
 		expect(toolcallSrc).not.toContain("waitingModel ? <FiClock />");
-		expect(toolcallSrc).toContain("running || waitingModel ? <HalfRingSpinner />");
+		// 允许 prettier 把三元拆行（JSX 一长就会换行），但等待态只能用半圆环。
+		expect(toolcallSrc).toMatch(/running \|\| waitingModel \?\s*\(?\s*<HalfRingSpinner \/>/);
 	});
 
 	it("LeftPanel 切换加载接入 HalfRingSpinner", () => {

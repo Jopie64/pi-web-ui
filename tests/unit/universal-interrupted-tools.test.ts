@@ -6,6 +6,7 @@ import { UniversalSession } from "../../server/universal/universal-session.js";
 import type { UniversalConversation } from "../../server/universal/universal-types.js";
 import { UniversalSessionStore } from "../../server/universal/session-store.js";
 import type { ServerMessage } from "../../server/protocol.js";
+import { danglingToolResultText } from "../../packages/keel/src/dangling-tools.js";
 
 /**
  * issue #1113：外部引擎（universal/ACP）的回合被 stop / 驱动报错 / ACP 超时打断后，
@@ -73,7 +74,8 @@ describe("中断回合的孤儿 toolCall（#1113）", () => {
 		const results = resultOf(conv, "call-1");
 		expect(results).toHaveLength(1);
 		expect(results[0]!.isError).toBe(true);
-		expect(textOf(conv, "call-1")).toContain("没有返回结果");
+		// 文案与 pi 侧修转录文件同一份（dangling-tools.ts），不再另写一套措辞。
+		expect(textOf(conv, "call-1")).toBe(danglingToolResultText("interrupted"));
 	});
 
 	it("正常收尾的回合不动：工具已有结果时不补第二份", async () => {
@@ -106,6 +108,25 @@ describe("中断回合的孤儿 toolCall（#1113）", () => {
 		expect(textOf(conv, "call-3")).toBe("file body");
 		expect(resultOf(conv, "call-4")).toHaveLength(1);
 		expect(textOf(conv, "call-4")).toContain("没有返回结果");
+	});
+
+	it("历史孤儿不在新回合收尾时被补到转录末尾（交给前端兜底，不破坏调用/结果配对）", async () => {
+		const { session } = sessionWith((sink) => {
+			sink.onToolStart("call-new", "read", { path: "a.txt" });
+			sink.onToolEnd("call-new", { output: "ok" });
+			sink.onTurnComplete({});
+		});
+		// 造一条「旧回合遗留」的孤儿调用（前端会把它显示成已中断）。
+		const conv = session.heldConversations()[0]!;
+		conv.messages.unshift({
+			id: "a-legacy",
+			role: "assistant",
+			content: [{ type: "toolCall", id: "call-legacy", name: "run_command", argumentsText: "{}" }],
+			timestamp: Date.now() - 60_000,
+		});
+		await session.prompt("新的一轮");
+		expect(resultOf(conv, "call-legacy")).toHaveLength(0);
+		expect(resultOf(conv, "call-new")).toHaveLength(1);
 	});
 
 	it("落盘里也是自洽的：重新加载后不会又变回孤儿", async () => {

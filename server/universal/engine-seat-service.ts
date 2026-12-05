@@ -189,7 +189,8 @@ export abstract class EngineSeatService implements EngineService {
 	}
 
 	/**
-	 * 定时任务把报告投回「当时那条对话」（与 pi 的 `wakeConversation` 同语义：只说「已受理」）。
+	 * 定时任务把报告投回「当时那条对话」（与 pi 的 `wakeConversation` 同语义：只说「已受理」；
+	 * 等整轮的 `noteConversation` 留给子代理完成通知）。
 	 * 只认本引擎**当前持有**的对话：不在内存里就返回 `undefined` 让上层如实转无头执行——
 	 * 通用引擎没有按转录重建驱动通道的能力，不能假装能唤醒（#1112）。
 	 */
@@ -202,7 +203,8 @@ export abstract class EngineSeatService implements EngineService {
 		for (const session of this.sessions.values()) {
 			if (!session.heldConversations().some((c) => c.id === conversationId)) continue;
 			try {
-				await session.noteConversation(conversationId, text);
+				// 只等「受理」：调度执行器不能挂在整轮上（`noteConversation` 与 pi 一样等整轮）。
+				await session.wakeConversation(conversationId, text);
 				return { ok: true, conversationId };
 			} catch (error) {
 				return { ok: false, error: error instanceof Error ? error.message : String(error) };

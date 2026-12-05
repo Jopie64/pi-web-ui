@@ -39,6 +39,7 @@ import { ToolApprovalDialog } from "../components/ToolApprovalDialog";
 import { TopBar } from "../components/TopBar";
 import { WorktreeModal } from "../components/WorktreeBanner";
 import { useT } from "../i18n";
+import { TurnStreamingProvider } from "../turn-streaming";
 import { isRasterImage } from "../image-paste";
 import { recordModelUsage } from "../model-usage";
 import type { LoadedPluginView } from "../plugin-loader";
@@ -834,46 +835,47 @@ export function WorkspaceShell({
 																isPaneActive: boolean,
 																isPreview: boolean,
 															) => (
-																<MessageList
-																	key={paneKey}
-																	active={isPaneActive}
-																	preview={isPreview}
-																	quickAskTranslateEnabled={chat.settings?.quickAskTranslateEnabled !== false}
-																	uiMessageActions={uiSlots["message.actions"]}
-																	uiContextMessage={uiSlots["contextmenu.message"]}
-																	uiContextToolCall={uiSlots["contextmenu.toolcall"]}
-																	uiToolCardFooter={uiSlots["tool.card.footer"]}
-																	uiChatEmpty={uiChatEmpty}
-																	onUiAction={onUiAction}
-																	state={paneState}
-																	liveOutputs={chat.liveOutputs}
-																	toolStatuses={chat.toolStatuses}
-																	onEdit={onEditMessage}
-																	onKillBash={onKillBash}
-																	onRetry={onRetry}
-																	onRemoveQueued={onRemoveQueued}
-																	onRecallQueued={onRecallQueued}
-																	thinkingWrap={chat.settings?.thinkingWrap ?? true}
-																	toolsWrap={chat.settings?.toolsWrap ?? true}
-																	toolImages={chat.settings?.toolImagesEnabled ?? true}
-																	keepRecent={chat.settings?.keepRecentMessages}
-																	reversePagination={chat.settings?.reversePagination ?? false}
-																	minimalNewChat={chat.settings?.minimalNewChat ?? false}
-																	reasking={
-																		!isPreview &&
-																		!!chat.reaskConversationId &&
-																		chat.reaskConversationId === paneState.conversationId
-																	}
-																	jumpTarget={isPaneActive ? searchJump : null}
-																	onJumpDone={onJumpDone}
-																	urlJumpMessageId={
-																		isPaneActive && urlJump && urlJump.sessionId === paneState.sessionId
-																			? urlJump.messageId
-																			: null
-																	}
-																	onUrlJumpDone={onUrlJumpDone}
-																	userPromptNonce={userPromptNonce}
-																/>
+																<TurnStreamingProvider key={paneKey} streaming={paneState.isStreaming}>
+																	<MessageList
+																		active={isPaneActive}
+																		preview={isPreview}
+																		quickAskTranslateEnabled={chat.settings?.quickAskTranslateEnabled !== false}
+																		uiMessageActions={uiSlots["message.actions"]}
+																		uiContextMessage={uiSlots["contextmenu.message"]}
+																		uiContextToolCall={uiSlots["contextmenu.toolcall"]}
+																		uiToolCardFooter={uiSlots["tool.card.footer"]}
+																		uiChatEmpty={uiChatEmpty}
+																		onUiAction={onUiAction}
+																		state={paneState}
+																		liveOutputs={chat.liveOutputs}
+																		toolStatuses={chat.toolStatuses}
+																		onEdit={onEditMessage}
+																		onKillBash={onKillBash}
+																		onRetry={onRetry}
+																		onRemoveQueued={onRemoveQueued}
+																		onRecallQueued={onRecallQueued}
+																		thinkingWrap={chat.settings?.thinkingWrap ?? true}
+																		toolsWrap={chat.settings?.toolsWrap ?? true}
+																		toolImages={chat.settings?.toolImagesEnabled ?? true}
+																		keepRecent={chat.settings?.keepRecentMessages}
+																		reversePagination={chat.settings?.reversePagination ?? false}
+																		minimalNewChat={chat.settings?.minimalNewChat ?? false}
+																		reasking={
+																			!isPreview &&
+																			!!chat.reaskConversationId &&
+																			chat.reaskConversationId === paneState.conversationId
+																		}
+																		jumpTarget={isPaneActive ? searchJump : null}
+																		onJumpDone={onJumpDone}
+																		urlJumpMessageId={
+																			isPaneActive && urlJump && urlJump.sessionId === paneState.sessionId
+																				? urlJump.messageId
+																				: null
+																		}
+																		onUrlJumpDone={onUrlJumpDone}
+																		userPromptNonce={userPromptNonce}
+																	/>
+																</TurnStreamingProvider>
 															);
 															return (
 																<>

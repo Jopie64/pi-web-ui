@@ -1,12 +1,17 @@
 import { appendFileSync, existsSync, readFileSync, statSync, promises as fsPromises } from "node:fs";
 import { randomUUID } from "node:crypto";
 
-export type DanglingCause = "restart" | "generic";
+export type DanglingCause = "restart" | "generic" | "interrupted";
 
 const DANGLING_TEXT: Record<DanglingCause, { zh: string; en: string }> = {
 	generic: {
 		zh: "（系统：上一次运行未正常结束（可能是工具执行超时、模型流卡死或服务中断），该工具调用没有返回结果。为避免对话记录损坏，已自动填入一条合成结果。该命令可能已部分或全部执行，若需重跑请先确认是否会产生重复副作用。）",
 		en: "(System: the previous run did not finish cleanly (possibly a tool timeout, a hung model stream, or a service interruption) and this tool call never returned. A synthetic result was inserted automatically to keep the transcript valid. The command may have partly or fully run; confirm before re-running anything with side effects.)",
+	},
+	/** 回合当场收口（stop / 驱动报错 / ACP 超时）：记录要当场自洽，不是事后修文件。 */
+	interrupted: {
+		zh: "（系统：该工具调用没有返回结果——回合已结束（用户停止 / 引擎报错 / 请求超时）。已填入合成结果以保证记录一致；命令可能已部分执行，重跑前请先确认副作用。）",
+		en: "(System: this tool call returned no result because the turn ended (stopped by the user, an engine error, or a request timeout). A synthetic result was inserted to keep the transcript consistent; the command may have partly run — confirm before re-running anything with side effects.)",
 	},
 	restart: {
 		zh: "（系统：上一次运行因服务重启被中断，该工具调用没有返回结果——它可能已经执行过。为避免对话记录损坏，已自动填入一条合成结果。重跑前请先确认是否会产生重复副作用（如删除、部署、推送）。）",
