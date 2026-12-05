@@ -36,7 +36,7 @@ describe("上下文统计与工具门控同步", () => {
 	});
 
 	it("applyAgentToolsGating 能够禁用核心内置工具并正确复原", () => {
-		const fullToolSet = ["bash", "read", "edit", "write", "powershell", "ls", "grep", "find", "delegate_task"];
+		const fullToolSet = ["bash", "read", "edit", "write", "powershell", "ls", "grep", "find", "conversation"];
 		let active = [...fullToolSet];
 		const fakeSession = {
 			getActiveToolNames: () => active,
@@ -64,7 +64,7 @@ describe("上下文统计与工具门控同步", () => {
 	});
 
 	it("预设模式正确裁减内置工具与扩展工具", () => {
-		const allTools = ["bash", "read", "edit", "write", "patch", "delegate_task", "plugin_foo"];
+		const allTools = ["bash", "read", "edit", "write", "patch", "conversation", "plugin_foo"];
 
 		expect(filterToolsByPreset(allTools, "ask")).toEqual([]);
 
@@ -74,7 +74,7 @@ describe("上下文统计与工具门控同步", () => {
 
 		const readerTools = filterToolsByPreset(allTools, "reader");
 		expect(readerTools).toContain("read");
-		expect(readerTools).toContain("delegate_task");
+		expect(readerTools).toContain("conversation");
 		expect(readerTools).toContain("plugin_foo");
 		expect(readerTools).not.toContain("write");
 		expect(readerTools).not.toContain("edit");

@@ -11,7 +11,6 @@ import { makeBrowserPageTool } from "../../server/browser-page-tool.js";
 import { makeCanvasTool } from "../../server/canvas/canvas-agent-tool.js";
 import { makeClaimFilesTool } from "../../server/claim-files-tool.js";
 import { makeCompactContextTool } from "../../server/compact-context-tool.js";
-import { makeDelegateTaskTool } from "../../server/delegate-task.js";
 import { makeEditToolDefinition } from "../../server/edit-tool.js";
 import { makeEvalTool } from "../../server/eval-tool.js";
 import { makeLspTool } from "../../server/lsp-tool.js";
@@ -197,10 +196,6 @@ const tools = {
 		const tool = makePersistentTerminalTools(host, process.cwd(), en)[0] as any;
 		return { description: tool.description as string, parameters: tool.parameters };
 	})(),
-	delegate_task: (() => {
-		const tool = makeDelegateTaskTool(host, en) as any;
-		return { description: tool.description as string, parameters: tool.parameters };
-	})(),
 } as const;
 
 describe("工具 schema 脱水（只留字段名与类型，说明归唯一归属处）", () => {
@@ -249,12 +244,6 @@ describe("工具 schema 脱水（只留字段名与类型，说明归唯一归�
 			} as never,
 			canvas: { action: expect.any(String), cwd: expect.any(String) } as never,
 			terminal: { action: expect.any(String), data: "Include newline to submit" } as never,
-			delegate_task: {
-				agent: "Template name from conversation(action='templates')",
-				required_tools: "Free text; 'read-only' switches the subagent to a readonly whitelist",
-				model: "provider/id; omit to inherit the template and panel model",
-				persist: "Keep the session in history",
-			} as never,
 		};
 		for (const [name, tool] of Object.entries(tools)) {
 			expect(fieldDescriptions(tool.parameters), name).toEqual(expected[name]);

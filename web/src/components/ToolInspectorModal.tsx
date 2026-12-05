@@ -18,7 +18,7 @@ import {
 	FiZap,
 } from "react-icons/fi";
 import { closeToolInspector, useToolInspectorState, type ToolInspectorState } from "../tool-inspector-state";
-import { isShellToolName } from "../tool-args";
+import { isShellToolInvocation, toolArgHints } from "../tool-args";
 import { useOverlayZIndex } from "../overlay-stack";
 import { resolveInspectorStatus } from "../features/inspector/inspector-shared";
 import { ThinkingInspectorDialog } from "../features/inspector/ThinkingInspectorDialog";
@@ -96,7 +96,7 @@ function ToolInspectorRouter({ state }: { state: ToolInspectorState }) {
 		return <FileDiffInspectorDialog state={state} isMaximized={isMaximized} onToggleMaximize={onToggleMaximize} />;
 	}
 
-	if (isShellToolName(name)) {
+	if (isShellToolInvocation(name, state.args, state.hints ?? toolArgHints(state.args))) {
 		return <BashInspectorDialog state={state} isMaximized={isMaximized} onToggleMaximize={onToggleMaximize} />;
 	}
 

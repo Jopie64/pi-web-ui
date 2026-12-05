@@ -18,7 +18,7 @@ describe("delegationDenial", () => {
 	});
 
 	it("派发类工具拒：派活是服务端的活", () => {
-		for (const name of ["conversation", "delegate_task", "schedule"]) {
+		for (const name of ["conversation", "communicate", "schedule"]) {
 			const d = delegationDenial(name, {});
 			expect(d, name).toBeDefined();
 			expect(d!.kind).toBe("dispatch-tool");

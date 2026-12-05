@@ -14,11 +14,47 @@ const QUERY_RE = /"(query|q|search|pattern)"\s*:\s*"((?:[^"\\\n]|\\.){0,400})"/;
 
 const TIMEOUT_MAX = 1e9;
 
-const SHELL_TOOL_NAMES = new Set(["bash", "exec_command", "commandExecution", "shell", "shell_command", "run_command"]);
+const SHELL_TOOL_NAMES = new Set([
+	"bash",
+	"bashexecute",
+	"commandexecution",
+	"execcommand",
+	"exec",
+	"localshell",
+	"powershell",
+	"runcommand",
+	"shell",
+	"shellcommand",
+	"terminalbash",
+	"terminalexec",
+]);
+
+function normalizeToolName(name: string): string {
+	return name
+		.trim()
+		.toLowerCase()
+		.replace(/[\s_-]+/g, "");
+}
 
 /** Whether `name` is a shell/command execution tool (Pi `bash` or Codex/ACP equivalents). */
 export function isShellToolName(name: string): boolean {
-	return SHELL_TOOL_NAMES.has(name);
+	return SHELL_TOOL_NAMES.has(normalizeToolName(name));
+}
+
+/**
+ * Codex/ACP adapters sometimes leave name empty and promote the command title into the tool name.
+ * Treat that shape as a shell invocation when the title is exactly the parsed command, so it uses the
+ * compact terminal renderer instead of dumping the full argument JSON into chat.
+ */
+export function isShellToolInvocation(name: string, argumentsText?: string, hints?: ToolArgHints): boolean {
+	if (isShellToolName(name)) return true;
+	const command = (hints ?? toolArgHints(argumentsText)).command?.trim();
+	return Boolean(command && name.trim() === command);
+}
+
+/** Keeps malformed adapter titles out of the compact tool header while preserving the raw name for routing. */
+export function resolveToolDisplayName(name: string, argumentsText?: string, hints?: ToolArgHints): string {
+	return isShellToolInvocation(name, argumentsText, hints) && !isShellToolName(name) ? "exec_command" : name;
 }
 
 export interface ToolArgHints {
@@ -58,40 +94,38 @@ export function resolveToolHeadline(args: {
 	const { name, argumentsText, isCollapsed = false } = args;
 	const hints = args.hints ?? toolArgHints(argumentsText);
 
-	switch (name) {
-		case "bash":
-		case "exec_command":
-		case "commandExecution":
-		case "shell":
-		case "shell_command":
-		case "run_command": {
-			if (hints.command) {
-				if (!isCollapsed) return null;
-				const preview = formatCollapsedBashCommand(hints.command);
-				if (!preview) return null;
-				return {
-					text: preview,
-					title: hints.command,
-					prefix: "$ ",
-					className: "toolcall-cmd",
-				};
-			}
-			if (hints.path) {
-				return {
-					text: shortenPath(hints.path),
-					title: hints.path,
-					className: "toolcall-path",
-				};
-			}
-			if (hints.title) {
-				return {
-					text: hints.title,
-					title: hints.title,
-					className: "toolcall-query",
-				};
-			}
-			return null;
+	const shellInvocation = isShellToolInvocation(name, argumentsText, hints);
+
+	if (shellInvocation) {
+		if (hints.command) {
+			if (!isCollapsed) return null;
+			const preview = formatCollapsedBashCommand(hints.command);
+			if (!preview) return null;
+			return {
+				text: preview,
+				title: hints.command,
+				prefix: "$ ",
+				className: "toolcall-cmd",
+			};
 		}
+		if (hints.path) {
+			return {
+				text: shortenPath(hints.path),
+				title: hints.path,
+				className: "toolcall-path",
+			};
+		}
+		if (hints.title) {
+			return {
+				text: hints.title,
+				title: hints.title,
+				className: "toolcall-query",
+			};
+		}
+		return null;
+	}
+
+	switch (name) {
 		case "write_stdin": {
 			const stdinHint = parseWriteStdinHeadline(argumentsText);
 			if (!stdinHint) return null;
@@ -117,6 +151,7 @@ export function resolveToolHeadline(args: {
 				className: "toolcall-skill",
 			};
 		}
+		// 已下线的派单工具：只为渲染历史转录里已有的卡片保留（新对话不会再有这个工具）。
 		case "delegate_task": {
 			if (!hints.agent) return null;
 			return {

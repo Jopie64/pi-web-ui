@@ -22,7 +22,6 @@
 			"patch",
 			"lsp",
 			"eval",
-			"delegate_task",
 			"ask_user_question",
 			"browser_page",
 			"conversation",

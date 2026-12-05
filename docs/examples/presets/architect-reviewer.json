@@ -22,7 +22,6 @@
 			"write",
 			"edit",
 			"eval",
-			"delegate_task",
 			"browser_page",
 			"conversation",
 			"skill",

@@ -140,7 +140,6 @@ describe("subagent-security-gate", () => {
 			});
 
 			it("blocks subagent dispatch tools", () => {
-				expect(subagentSecurityDenial("readonly", "delegate_task", {})?.kind).toBe("dispatch-tool");
 				expect(subagentSecurityDenial("readonly", "conversation", { action: "spawn" })?.kind).toBe("dispatch-tool");
 				expect(subagentSecurityDenial("readonly", "conversation", { action: "steer" })?.kind).toBe("dispatch-tool");
 			});

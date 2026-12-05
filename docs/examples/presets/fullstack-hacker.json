@@ -32,7 +32,6 @@
 			"soul": "务实、敏捷、技术视野开阔。不讲废话，直接给出可执行的生产级解决方案。"
 		},
 		"disabledAgentTools": [
-			"delegate_task",
 			"ask_user_question",
 			"browser_page",
 			"conversation",

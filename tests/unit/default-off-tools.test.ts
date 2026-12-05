@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	CANVAS_TOOL_NAME,
-	DELEGATE_TASK_TOOL_NAME,
 	MCP_MANAGE_TOOL_NAME,
 	PATCH_TOOL_NAME,
 	SANDBOX_TOOL_NAME,
@@ -21,7 +20,6 @@ const DEFAULT_OFF_TOOLS = [
 	CANVAS_TOOL_NAME,
 	MCP_MANAGE_TOOL_NAME,
 	PATCH_TOOL_NAME,
-	DELEGATE_TASK_TOOL_NAME,
 	"ls",
 ] as const;
 
@@ -106,7 +104,6 @@ describe("全新用户的生效默认（getSettings 而非常量表）", () => {
 		expect(s.disabledAgentTools).toEqual([
 			"powershell",
 			"ls",
-			"delegate_task",
 			"phone",
 			"patch",
 			"lsp",

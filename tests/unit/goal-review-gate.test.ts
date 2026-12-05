@@ -65,7 +65,7 @@ describe("目标审查闸门 goalReviewDenial", () => {
 	it("派发类工具一律拒（D6：轮次由服务端控制）", () => {
 		expect(goalReviewDenial("conversation", { action: "spawn" })?.kind).toBe("dispatch-tool");
 		expect(goalReviewDenial("conversation", { action: "wait_all" })?.kind).toBe("dispatch-tool");
-		for (const name of ["delegate_task", "schedule"]) {
+		for (const name of ["communicate", "schedule"]) {
 			const d = goalReviewDenial(name, {});
 			expect(d?.kind, name).toBe("dispatch-tool");
 		}

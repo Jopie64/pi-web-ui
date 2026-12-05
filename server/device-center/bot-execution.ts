@@ -60,7 +60,6 @@ const highPrivilegeTools = new Set([
 	"codemode",
 	"load_tools",
 	"browser_page",
-	"delegate_task",
 	"schedule",
 	"mcp_manage",
 	"sandbox",

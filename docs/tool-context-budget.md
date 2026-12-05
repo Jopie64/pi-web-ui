@@ -190,6 +190,10 @@ SDK 没有自动压缩指令及权限前别名解析的公开接口，分别用 
 `sandbox` / `worktree` / `plan_update` / `compact_context` / `schedule` / `canvas`）**14.5k → 9.7k
 （−33%，约省 1.3k tokens/轮）**。
 
+> 工具已下线（后续变更）：`delegate_task` 不再存在，结构化派单并入 `conversation` 的 `brief`
+> 参数（六段仍在服务端校验，`packages/keel/src/delegation-brief.ts`），所以下文凡是把
+> `delegate_task` 当作在册工具的行，只反映当时的测量口径。
+
 > 后续产品决定（见 `server/tool-manager.ts` 目录）：`ls` / `patch` / `delegate_task` / `sandbox` /
 > `worktree` / `canvas` 均改为 `defaultOn: false`。出厂默认常驻的只剩 `plan_update` /
 > `compact_context` / `schedule` 三个，上表的「出厂默认常驻」口径按此收窄；`ls` / `patch` 等工具

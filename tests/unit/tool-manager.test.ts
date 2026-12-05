@@ -17,7 +17,6 @@ import {
 	CANVAS_TOOL_NAME,
 	CORE_BUILTIN_TOOL_NAMES,
 	CORE_TOOL_CATALOG,
-	DELEGATE_TASK_TOOL_NAME,
 	WORKTREE_TOOL_NAME,
 	getAgentToolEntry,
 	isToolSupportedOnPlatform,
@@ -120,7 +119,7 @@ describe("catalog", () => {
 		).toEqual(["communicate", "conversation"]);
 	});
 
-	it("默认：终端组 / ls / patch / delegate_task / sandbox / worktree / canvas / eval / lsp / codemode 关，其余开", () => {
+	it("默认：终端组 / ls / patch / sandbox / worktree / canvas / eval / lsp / codemode 关，其余开", () => {
 		const off = new Set(defaultDisabledAgentTools());
 		for (const n of TERMINAL_TOOL_NAMES) expect(off.has(n)).toBe(true);
 		expect(off.has(EVAL_TOOL_NAME)).toBe(true);
@@ -134,7 +133,6 @@ describe("catalog", () => {
 		expect(off.has(SANDBOX_TOOL_NAME)).toBe(true);
 		expect(off.has(WORKTREE_TOOL_NAME)).toBe(true);
 		expect(off.has(CANVAS_TOOL_NAME)).toBe(true);
-		expect(off.has(DELEGATE_TASK_TOOL_NAME)).toBe(true);
 		expect(off.has("conversation")).toBe(false);
 		expect(off.has(ASK_USER_QUESTION_TOOL_NAME)).toBe(false);
 		expect(off.has(CONVERSATION_READ_TOOL_NAME)).toBe(false);

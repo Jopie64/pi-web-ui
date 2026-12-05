@@ -4,6 +4,14 @@ import type { QuestionAnswer, UiQuestion } from "./protocol.js";
 import { pick, type ServerLang } from "./i18n.js";
 import { type SubagentSpawnExtra, resolveSecurityMode } from "./subagent-security-gate.js";
 import { THINKING_LEVELS } from "./subagent-templates.js";
+import { delegationBriefSchema } from "./delegation-brief.js";
+import {
+	createSpawnRequestNormalizer,
+	type NormalizedSpawnSpec,
+	type SubagentSpawnRequest,
+} from "./subagent-spawn-request.js";
+
+export type { NormalizedSpawnSpec, SubagentSpawnRequest } from "./subagent-spawn-request.js";
 import {
 	evidenceVerdictLabel,
 	formatEvidenceSummary,
@@ -25,34 +33,6 @@ export type SubagentState = "running" | "queued" | "done" | "canceled" | "unknow
 
 /** 单次派发的扇出上限：超过就分多次调用，避免一次调用把并发预算挤爆。 */
 export const SUBAGENT_FANOUT_MAX = 16;
-
-/** 运行键长度与形状：模型给的短名，映射到真实运行身份。 */
-export const SUBAGENT_KEY_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,39}$/;
-
-/** 一次派发请求（单发与 `tasks[]` 扇出共用同一份归一化结果）。 */
-export interface SubagentSpawnRequest {
-	key?: string;
-	prompt?: string;
-	type?: string;
-	template?: string;
-	model?: string;
-	thinking?: string;
-	isolation?: string;
-	persist?: boolean;
-	notifyOnDone?: boolean | "manual";
-}
-
-export interface NormalizedSpawnSpec {
-	key?: string;
-	prompt: string;
-	type: string;
-	templateName?: string;
-	model?: string;
-	thinking?: string;
-	isolationMode?: "worktree" | "none";
-	persist?: boolean;
-	notifyOnDone?: boolean | "manual";
-}
 
 /** 运行中改指令的回执：告诉父代理这次 steer 到底落在哪里。 */
 export type SubagentSteerState = "delivered" | "queued" | "restarted" | "missed";
@@ -316,10 +296,16 @@ function evidenceCorrection(lang: ServerLang, problem: { error: EvidenceErrorCod
 	);
 }
 
+export interface SubagentToolOptions {
+	/** 外部引擎桥接：它们自带子代理，说明里必须点明「宿主侧模板 / keel 侧模型」（issue #1079）。 */
+	hostBridge?: boolean;
+}
+
 export function makeSubagentTool(
 	host: SubagentToolHost,
 	lang?: () => ServerLang,
 	selfConvId?: string | (() => string | undefined),
+	options: SubagentToolOptions = {},
 ): ToolDefinition {
 	const selfIdOf = (): string | undefined => (typeof selfConvId === "function" ? selfConvId() : selfConvId);
 	const executionOf = (snapshot: SubagentSnapshot): string => snapshot.executionId ?? snapshot.convId;
@@ -352,101 +338,10 @@ export function makeSubagentTool(
 	/** `key` 与真实 id 都接受：命中键表就换成运行身份，否则原样返回。 */
 	const resolveRunRef = (ref: string): string => runKeys.get(ref.trim()) ?? ref;
 
-	const normalizeSpawnRequest = (
-		request: SubagentSpawnRequest,
-		ordinal: number,
-	): { spec: NormalizedSpawnSpec } | { error: string } => {
-		const lang = getLang();
-		const zh = lang === "zh";
-		const rawKey = typeof request.key === "string" ? request.key.trim() : "";
-		const label = rawKey ? `[${rawKey}]` : zh ? `[第 ${ordinal} 项]` : `[task ${ordinal}]`;
-		const prompt = typeof request.prompt === "string" ? request.prompt : "";
-		if (!prompt.trim()) {
-			return {
-				error: pick(
-					lang,
-					`${label} 缺少 prompt。`,
-					`${label} is missing a prompt.`,
-					"subagents.spawn.task.missing.prompt",
-					{ label },
-				),
-			};
-		}
-		if (rawKey && !SUBAGENT_KEY_PATTERN.test(rawKey)) {
-			return {
-				error: pick(
-					lang,
-					`${label} 的 key 不合法：只用字母/数字/下划线/点/横线，最长 40 字符。`,
-					`${label} has an invalid key: use letters/digits/\`_.-\`, max 40 chars.`,
-					"subagents.spawn.task.bad.key",
-					{ label },
-				),
-			};
-		}
-		const type = typeof request.type === "string" && request.type.trim() ? request.type.trim() : "general";
-		const requestedTemplate =
-			typeof request.template === "string" && request.template.trim() ? request.template.trim() : undefined;
-		let templateName: string | undefined;
-		if (requestedTemplate) {
-			if (!host.isTemplateUsable(requestedTemplate)) {
-				return {
-					error: pick(
-						lang,
-						`${label} 的子代理模板不可用：${requestedTemplate}（不存在或已停用）。用 conversation(action="templates") 看清单。`,
-						`${label} requests an unavailable template: ${requestedTemplate} (missing or disabled). Use conversation(action="templates") to list them.`,
-						"subagents.spawn.template.unavailable",
-						{ label, "p.template": requestedTemplate },
-					),
-				};
-			}
-			templateName = requestedTemplate;
-		} else if (host.isTemplateUsable(type)) {
-			templateName = type;
-		}
-		const thinking =
-			typeof request.thinking === "string" && request.thinking.trim() ? request.thinking.trim() : undefined;
-		if (thinking && !THINKING_LEVELS.includes(thinking as (typeof THINKING_LEVELS)[number])) {
-			return {
-				error: pick(
-					lang,
-					`${label} 非法思考强度：${thinking}。可选档位：${THINKING_LEVELS.join(", ")}。`,
-					`${label} has an invalid thinking level: ${thinking}. Allowed levels: ${THINKING_LEVELS.join(", ")}.`,
-					"subagents.spawn.thinking.invalid",
-					{ label, thinking, levels: THINKING_LEVELS.join(", ") },
-				),
-			};
-		}
-		const rawIsolation = typeof request.isolation === "string" ? request.isolation.trim().toLowerCase() : "";
-		if (rawIsolation && rawIsolation !== "worktree" && rawIsolation !== "none") {
-			return {
-				error: pick(
-					lang,
-					`${label} 不支持的隔离模式：${rawIsolation}（可选 worktree / none）。`,
-					`${label} uses an unsupported isolation mode: ${rawIsolation} (worktree / none).`,
-					"subagents.spawn.isolation.invalid",
-					{ label, isolation: rawIsolation },
-				),
-			};
-		}
-		const model = typeof request.model === "string" && request.model.trim() ? request.model.trim() : undefined;
-		// schema 里不再给 notifyOnDone 写 enum（联合类型 + enum 会被 Moonshot 等供应商判成非法 schema，
-		// 整轮请求 400），约束落到这里：只有 false / "manual" 有意义，其余一律按默认（通知）处理。
-		const rawNotify: unknown = request.notifyOnDone;
-		const notifyOnDone = typeof rawNotify === "boolean" ? rawNotify : rawNotify === "manual" ? "manual" : undefined;
-		return {
-			spec: {
-				key: rawKey || undefined,
-				prompt,
-				type,
-				templateName,
-				model,
-				thinking,
-				isolationMode: rawIsolation === "worktree" || rawIsolation === "none" ? rawIsolation : undefined,
-				persist: request.persist,
-				notifyOnDone,
-			},
-		};
-	};
+	const normalizeSpawnRequest = createSpawnRequestNormalizer({
+		isTemplateUsable: host.isTemplateUsable,
+		getLang,
+	});
 
 	/** 单次启动：校验完的 spec → 真实子代理。错误以结果返回，不抛（扇出时其它项照常跑）。 */
 	const spawnSpec = async (
@@ -575,9 +470,16 @@ export function makeSubagentTool(
 		name: CONVERSATION_TOOL_NAME,
 		label: "Conversation collaboration",
 		description:
-			"Create and manage collaborative conversations, including temporary subagents and persistent sessions, for delegation, research, and execution.",
+			"Create and manage collaborative conversations, including temporary subagents and persistent sessions, for delegation, research, and execution." +
+			" Pass `brief` instead of `prompt` for a six-section dispatch (template required)." +
+			(options.hostBridge
+				? " Spawns HOST-side subagents (keel templates, keel models), not this engine's native subagent: never dispatch the same task on both sides."
+				: ""),
 		promptSnippet: "Delegate tasks, inspect results, or request task completion.",
-		promptGuidelines: ["Prefer communicate; consult/answer/escalate/handoff stay supported as legacy routes."],
+		promptGuidelines: [
+			...(options.hostBridge ? ["Subagents here run on the host; never dispatch the same task twice"] : []),
+			"Prefer communicate; consult/answer/escalate/handoff stay supported as legacy routes.",
+		],
 		parameters: Type.Object({
 			action: Type.Unsafe<SubagentAction>({
 				type: "string",
@@ -601,6 +503,7 @@ export function makeSubagentTool(
 					}),
 				),
 			),
+			brief: Type.Optional(delegationBriefSchema),
 			message: Type.Optional(Type.String({ description: "Steer instruction, consult question, or answer text." })),
 			summary: Type.Optional(Type.String()),
 			evidence: Type.Optional(
@@ -617,6 +520,7 @@ export function makeSubagentTool(
 			toRunId: Type.Optional(Type.String()),
 			requestId: Type.Optional(Type.String()),
 			type: Type.Optional(Type.String({ description: "Role/template (explore, implement, review, general)." })),
+			template: Type.Optional(Type.String()),
 			model: Type.Optional(Type.String()),
 			thinking: Type.Optional(Type.String({ enum: [...THINKING_LEVELS] })),
 			notifyOnDone: Type.Optional(Type.Unsafe<boolean | "manual">({ type: ["boolean", "string"] })),
@@ -774,12 +678,23 @@ export function makeSubagentTool(
 				}
 				case "spawn": {
 					const batchTasks = Array.isArray(p.tasks) && p.tasks.length > 0 ? p.tasks : undefined;
-					if (!batchTasks && (!p.prompt || typeof p.prompt !== "string" || !p.prompt.trim())) {
+					const brief = p.brief ?? undefined;
+					if (brief && batchTasks) {
 						return text(
 							pick(
 								getLang(),
-								'conversation(action="spawn") 缺少 prompt 参数（也可用 tasks[] 一次派多个）。',
-								'conversation(action="spawn") requires prompt (or tasks[] for a fan-out).',
+								"brief 只能用于单次派单：扇出请给每个任务各自的 prompt。",
+								"brief is for a single dispatch: give each task in a fan-out its own prompt.",
+								"subagents.spawn.brief.batch",
+							),
+						);
+					}
+					if (!batchTasks && !brief && (!p.prompt || typeof p.prompt !== "string" || !p.prompt.trim())) {
+						return text(
+							pick(
+								getLang(),
+								'conversation(action="spawn") 缺少 prompt 参数（也可用 tasks[] 一次派多个，或用 brief 做六段派单）。',
+								'conversation(action="spawn") requires prompt (or tasks[] for a fan-out, or brief for a six-section dispatch).',
 								"subagents.spawn.missing.prompt",
 							),
 						);
@@ -790,8 +705,9 @@ export function makeSubagentTool(
 								{
 									key: p.key,
 									prompt: p.prompt,
+									brief,
 									type: p.type,
-									template: legacy.template,
+									template: p.template ?? legacy.template,
 									model: p.model,
 									thinking: p.thinking,
 									isolation: p.isolation,

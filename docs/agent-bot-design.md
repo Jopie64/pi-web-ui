@@ -305,7 +305,7 @@ interface BotDraft {
 
 ### 6.3 权限护栏（三条硬规则）
 
-1. **AI 只能起草，不能授权**：`tools` 中凡 `isBotToolHighPrivilege()`（bash / terminal / conversation / delegate_task / mcp / canvas / sandbox / team…）为真者，确认卡上默认不勾，且**必须人工点击**才生效；服务端在创建/修订时再校验一次"高权限项是否来自人工确认"（`identity.authoredBy`）。
+1. **AI 只能起草，不能授权**：`tools` 中凡 `isBotToolHighPrivilege()`（bash / terminal / conversation / mcp / canvas / sandbox / team…）为真者，确认卡上默认不勾，且**必须人工点击**才生效；服务端在创建/修订时再校验一次"高权限项是否来自人工确认"（`identity.authoredBy`）。
 2. **自写提示词从属于平台规则**：`systemPrompt` 只描述性格/专长/风格，不允许声明权限或覆盖执行规则；组装顺序固定为 `execution-instructions`（平台）→ `execution-system-prompt`（Bot 层）→ 本轮上下文。Bot 自述永不进入平台规则层。
 3. **身份变更留痕 + 限速**：身份改动写 `identity/changes.jsonl`（旧 hash、新 hash、来源、时间），**每天最多 10 条**（`IDENTITY_CHANGES_PER_DAY = 10`，`server/device-center/bot-identity.ts`）；超限只跳过记账，**不阻断人工编辑**。模型目前没有自改身份的路由入口；高权限工具仍只由人在确认卡上授予。
 

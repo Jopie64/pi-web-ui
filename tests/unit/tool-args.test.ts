@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { parseDelegateArgs, resolveToolHeadline, shortenPath, toolArgHints } from "../../web/src/tool-args.js";
+import {
+	isShellToolInvocation,
+	isShellToolName,
+	parseDelegateArgs,
+	resolveToolHeadline,
+	shortenPath,
+	toolArgHints,
+} from "../../web/src/tool-args.js";
 
 describe("toolArgHints — 脏输入不抛错", () => {
 	it("undefined / 空串 / 纯空白 → 全空", () => {
@@ -374,5 +381,36 @@ describe("resolveToolHeadline — 元数据驱动关键信息统一提取", () =
 			isCollapsed: true,
 		});
 		expect(stdinHl?.text).toBe("y");
+	});
+
+	it("Codex command-title aliases render as shell calls", () => {
+		const command = 'powershell.exe -Command "rg -n spawn docs"';
+		const argumentsText = JSON.stringify({ command, cwd: "D:\\pi-web-ui" });
+
+		expect(isShellToolName("Bash")).toBe(true);
+		expect(isShellToolName("COMMAND_EXECUTION")).toBe(true);
+		expect(isShellToolName("power-shell")).toBe(true);
+		expect(isShellToolInvocation(command, argumentsText)).toBe(true);
+		expect(isShellToolInvocation("other_tool", argumentsText)).toBe(false);
+
+		const collapsed = resolveToolHeadline({
+			name: command,
+			argumentsText,
+			isCollapsed: true,
+		});
+		expect(collapsed).toEqual({
+			text: command,
+			title: command,
+			prefix: "$ ",
+			className: "toolcall-cmd",
+		});
+
+		expect(
+			resolveToolHeadline({
+				name: command,
+				argumentsText,
+				isCollapsed: false,
+			}),
+		).toBeNull();
 	});
 });

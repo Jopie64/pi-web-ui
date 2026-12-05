@@ -199,7 +199,7 @@ describe("planModeDenial", () => {
 	});
 
 	it("拒绝旁路工具（会在别的会话实施）", () => {
-		expect(planModeDenial("delegate_task", {})?.kind).toBe("bypass-tool");
+		expect(planModeDenial("communicate", {})?.kind).toBe("bypass-tool");
 		expect(planModeDenial("schedule", {})?.kind).toBe("bypass-tool");
 	});
 
@@ -261,7 +261,7 @@ describe("PLAN_MODE_BLOCKED_TOOL_NAMES（活跃集剥离名单）", () => {
 		]) {
 			expect(PLAN_MODE_BLOCKED_TOOL_NAMES.has(ghost), ghost).toBe(false);
 		}
-		expect(PLAN_MODE_BLOCKED_TOOL_NAMES.has("delegate_task")).toBe(true);
+		expect(PLAN_MODE_BLOCKED_TOOL_NAMES.has("communicate")).toBe(true);
 		expect(PLAN_MODE_BLOCKED_TOOL_NAMES.has("schedule")).toBe(true);
 	});
 });

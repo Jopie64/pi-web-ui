@@ -594,6 +594,8 @@ describe("CodexAcpDriver", () => {
 		const initCall = child.messages.find((m) => m.method === "initialize");
 		expect(initCall?.params?.clientCapabilities?.elicitation?.form).toEqual({});
 		expect(initCall?.params?.clientCapabilities?.plan).toEqual({});
+		// 没有这个对象，codex-acp 会退到 legacy 协议：原生子代理只剩工具卡片，宿主不会建子会话行
+		expect(initCall?.params?.clientCapabilities?.subagents).toEqual({});
 	});
 
 	it("accumulates Codex _meta.terminal_output_delta chunks and preserves initial tool_call diff content on completion", async () => {

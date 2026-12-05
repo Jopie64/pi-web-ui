@@ -345,10 +345,9 @@ describe("通用底座 Marker 注入与内置 MCP Bridge", () => {
 		expect(listedToolNames).not.toContain("bash");
 		expect(isInternalMcpToolEligible("read")).toBe(false);
 		expect(isInternalMcpToolEligible("compact_context")).toBe(false);
-		// 外部引擎没有 SDK 的 `conversation`：派单只能靠宿主这份 `delegate_task`（issue #1079）。
-		expect(isInternalMcpToolEligible("conversation")).toBe(false);
-		expect(isInternalMcpToolEligible("delegate_task")).toBe(true);
-		expect(listedToolNames).toContain("delegate_task");
+		// 派单走统一的 `conversation`（宿主侧模板/模型），不再有外部引擎专属的第二个派单工具。
+		expect(isInternalMcpToolEligible("conversation")).toBe(true);
+		expect(listedToolNames).toContain("conversation");
 		expect(isInternalMcpToolEligible("future_custom_tool")).toBe(true);
 		expect(blockedCallStatus).toBe(200);
 		expect(blockedCallErrorCode).toBe(-32602);

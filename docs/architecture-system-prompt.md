@@ -263,11 +263,11 @@
 ## 九、结构化派单与 skill 全文注入（oh-my-pi 精髓的原生移植）
 
     设置（client-state.json / 协议 UiSettingsState）：
-        delegate_task: 结构化派单工具（server/delegate-task.ts），六段必填 + 服务端校验
+        （派单不再有独立开关：结构化派单是 conversation 的 `brief` 参数，六段必填 + 服务端校验）
         skillsFullText: string[]        skill 全文注入名单（默认空 = 名录模式）
     生效点（server/agent-service.ts）：
         before_agent_start 主会话分支 — SDK 拼好的提示词（或组合模板渲染结果）
-        delegate 六段拼装 + 校验打回（见 server/delegate-task.ts 的 validateDelegation）。
+        派单六段拼装 + 校验打回（见 packages/keel/src/delegation-brief.ts 的 validateDelegationBrief）。
         composeInputs — skillsFullText 名单非空时 fillSkillContents() 最好努力读名单里
             技能的 SKILL.md 正文（单文件 skillsMaxFileBytes、总量 skillsFullTextMaxBytes
             封顶，默认 8KB / 32KB，按 UTF-8 字节计，GBK 回退经 decodeText），

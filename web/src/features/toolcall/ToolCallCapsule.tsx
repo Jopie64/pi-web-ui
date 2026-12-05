@@ -19,6 +19,7 @@ export const ToolCallCapsule = memo(function ToolCallCapsule({
 	block,
 	view,
 	isPresent,
+	displayName,
 	icon,
 	iconClassName,
 	onKillBash,
@@ -29,6 +30,7 @@ export const ToolCallCapsule = memo(function ToolCallCapsule({
 	block: UiToolCallBlock;
 	view: ToolView;
 	isPresent: boolean;
+	displayName: string;
 	icon: ReactNode;
 	iconClassName: string;
 	onKillBash?: KillBashHandler;
@@ -45,7 +47,7 @@ export const ToolCallCapsule = memo(function ToolCallCapsule({
 
 	const hints = toolArgHints(block.argumentsText);
 	const headline = resolveToolHeadline({ name: block.name, argumentsText: block.argumentsText, hints });
-	const inspectorTitle = headline ? `${block.name}(${headline.text})` : `${block.name}()`;
+	const inspectorTitle = headline ? `${displayName}(${headline.text})` : `${displayName}()`;
 
 	useToolInspectorLiveSync({
 		blockId: block.id,
@@ -121,11 +123,11 @@ export const ToolCallCapsule = memo(function ToolCallCapsule({
 			}}
 			role="button"
 			tabIndex={0}
-			title={`${block.name}(${headline ? headline.text : ""}) · ${statusLabel}`}
+			title={`${displayName}(${headline ? headline.text : ""}) · ${statusLabel}`}
 		>
 			<div className="toolcall-head chead">
 				<span className={`toolcall-icon chead-icon ${iconClassName}`}>{icon}</span>
-				<span className="toolcall-name chead-title">{block.name}</span>
+				<span className="toolcall-name chead-title">{displayName}</span>
 				<span
 					className="toolcall-status"
 					title={exitHint ? `${statusLabel} · ${exitHint}` : statusLabel}

@@ -4,10 +4,12 @@ import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { act } from "react-dom/test-utils";
 import { ToolCallBlock } from "../../web/src/components/ToolCallBlock.js";
+import { ToolInspectorModal } from "../../web/src/components/ToolInspectorModal.js";
 import { LanguageProvider } from "../../web/src/i18n.js";
-import { getToolInspectorState, closeToolInspector } from "../../web/src/tool-inspector-state.js";
+import { getToolInspectorState, closeToolInspector, openToolInspector } from "../../web/src/tool-inspector-state.js";
 import { registerFilePreviewHost, resetFilePreviewHost } from "../../web/src/file-preview-bridge.js";
 import type { UiToolCallBlock, UiMessage } from "../../web/src/types.js";
+import { toolArgHints } from "../../web/src/tool-args.js";
 
 let root: Root | null = null;
 
@@ -293,5 +295,55 @@ describe("工具微胶囊纯净轻量化与按需检查机制 (ToolCallCapsule)"
 		const state = getToolInspectorState();
 		expect(state).not.toBeNull();
 		expect(state!.name).toBe("present_files");
+	});
+
+	it("Codex command-title tool renders compact terminal output instead of argument JSON", () => {
+		const command = 'powershell.exe -Command "rg -n spawn docs"';
+		const block: UiToolCallBlock = {
+			type: "toolCall",
+			id: "tc_codex_command",
+			name: command,
+			argumentsText: JSON.stringify({ command, cwd: "D:\\pi-web-ui" }),
+		};
+		const view = {
+			streaming: false,
+			result: {
+				id: "tr_codex_command",
+				role: "toolResult",
+				toolCallId: "tc_codex_command",
+				content: [{ type: "text", text: "docs/task.md:12:spawn" }],
+			} as unknown as UiMessage,
+		};
+
+		const container = mountTool(block, view, true);
+
+		expect(container.querySelector(".toolcall-name")?.textContent).toBe("exec_command");
+		expect(container.querySelector(".termline code")?.textContent).toBe(command);
+		expect(container.querySelector(".toolcall-args pre")).toBeNull();
+	});
+
+	it("Codex command-title tool opens the terminal inspector instead of raw argument JSON", () => {
+		const command = 'powershell.exe -Command "rg -n spawn docs"';
+		const args = JSON.stringify({ command, cwd: "D:\\pi-web-ui" });
+		openToolInspector({
+			isThinking: false,
+			name: command,
+			args,
+			hints: toolArgHints(args),
+			status: "done",
+			statusClass: "ok",
+			output: "docs/task.md:12:spawn",
+		});
+
+		const container = document.createElement("div");
+		document.body.appendChild(container);
+		root = createRoot(container);
+		act(() => {
+			root!.render(createElement(LanguageProvider, null, createElement(ToolInspectorModal)));
+		});
+
+		expect(document.body.querySelector(".bash-terminal-viewport")).not.toBeNull();
+		expect(document.body.querySelector(".file-diff-raw-body")).toBeNull();
+		expect(document.body.querySelector(".bash-terminal-viewport .termline code")?.textContent).toBe(command);
 	});
 });

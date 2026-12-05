@@ -169,8 +169,6 @@ export const SUBAGENT_TERMINAL_INPUT_TOOLS = new Set<string>([
 	"terminal_close",
 ]);
 
-export const SUBAGENT_DISPATCH_TOOLS = new Set<string>(["delegate_task"]);
-
 const BASH_TOOL_NAMES = new Set(["bash", "bash_execute", "run_command", "shell", "terminal_exec"]);
 
 function commandOf(params: unknown): string {
@@ -229,13 +227,6 @@ export function subagentSecurityDenial(
 		return undefined;
 	}
 
-	if (SUBAGENT_DISPATCH_TOOLS.has(name)) {
-		return {
-			kind: "dispatch-tool",
-			reason: `受限子代理（${mode}）：禁止调用派发工具 "${name}"。请在当前会话内独立完成分析与核实并返回结论。`,
-			reasonEn: `Restricted subagent (${mode}): dispatch tool "${name}" is blocked. Complete inspection and return findings within this session.`,
-		};
-	}
 	if (name === "communicate") {
 		const action = params && typeof params === "object" ? (params as Record<string, unknown>).action : undefined;
 		if (typeof action !== "string" || !["read", "send", "request", "reply", "escalate"].includes(action)) {

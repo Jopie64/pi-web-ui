@@ -30,13 +30,12 @@ const MCP_PROTOCOL_VERSION = "2024-11-05";
  * Explicit exclusion list for the host internal MCP bridge:
  * - Native CLI core tools (`read`, `write`, `edit`, `bash`) already provided by external engines.
  * - Pi SDK kernel-only tools (`compact_context`, `load_tools`, `tool_search`, `codemode`).
- * - Engine-native session/subagent orchestration (`conversation`, `communicate`) and `mcp_manage`
- *   (external CLIs receive pi-web-ui MCP servers directly via `engine-mcp.ts`).
+ * - `communicate` / `mcp_manage`: external CLIs receive pi-web-ui MCP servers directly via
+ *   `engine-mcp.ts`, and the communication port has no implementation on this side.
  *
- * `delegate_task` 不在这份名单里：外部引擎没有 SDK 的 `conversation`，它们自己那份子代理入口
- * 又只能派给同一个引擎，于是「agy 会话 → keel 侧模型」两侧都到不了（issue #1079）。宿主现在
- * 用 `server/delegate-task.ts` 的实现顶上（`tool-bridge-host.ts` 的 `subagents` 端口），
- * 派的就是宿主自己的子代理会话。
+ * `conversation` **不在这份名单里**：它是所有引擎唯一的子代理入口（派单 + 运行管理）。
+ * 挂上 `hostBridge` 让说明写明「宿主侧模板 / keel 侧模型」，避免模型把引擎原生子代理
+ * 和它各派一次（issue #1079）；从前那个只给外部引擎用的 `delegate_task` 已下线。
  */
 export const INTERNAL_MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
 	"read",
@@ -47,7 +46,6 @@ export const INTERNAL_MCP_EXCLUDED_TOOLS: ReadonlySet<string> = new Set([
 	"load_tools",
 	"tool_search",
 	"codemode",
-	"conversation",
 	"communicate",
 	"mcp_manage",
 ]);

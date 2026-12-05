@@ -45,7 +45,8 @@ import {
 	isConversationTool,
 } from "./conversation-tool-names.js";
 
-export const SESSION_DISPATCH_TOOLS = new Set<string>(["delegate_task", "schedule", "communicate"]);
+/** 派发类（会跑到别的会话里执行）：三道门一律封；`conversation` 按 action 判，见 CONVERSATION_TOOL_NAMES。 */
+export const SESSION_DISPATCH_TOOLS = new Set<string>(["schedule", "communicate"]);
 
 const BYPASS_TOOLS = SESSION_DISPATCH_TOOLS;
 
