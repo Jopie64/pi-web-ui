@@ -344,12 +344,6 @@
 			"reason": "data"
 		},
 		{
-			"file": "web/src/features/messages/message-helpers.tsx",
-			"text": "[子代理执行完成通知]",
-			"count": 1,
-			"reason": "data"
-		},
-		{
 			"file": "web/src/features/models/model-config-presets.ts",
 			"text": "本地",
 			"count": 3,

@@ -13,12 +13,14 @@ import {
 } from "react-icons/fi";
 import { presetShowsSkillCatalog } from "../../../../server/tool-manager.js";
 import { appSend } from "../../app-globals";
+import { copyText } from "../../clipboard";
 import { isZhLocale, useI18n, useT } from "../../i18n";
 import { HostIcon } from "../../host-icon";
 import { useEscapeKey } from "../../shortcut-stack";
 import { SKILL_MARKETS, type SkillMarketCategory } from "../../skill-catalog";
 import type { UiSettingsState, UiSkillInfo } from "../../types";
 import { HintTip } from "../HintTip";
+import { useOverlayZIndex } from "../../overlay-stack";
 import { Markdown } from "../Markdown";
 import { FieldRow } from "./FieldRow";
 import { ToggleRow } from "./ToggleRow";
@@ -59,6 +61,7 @@ export function SkillsTab({
 	const [copiedMarketId, setCopiedMarketId] = useState<string | null>(null);
 
 	const [inspectingSkill, setInspectingSkill] = useState<{ name: string; content?: string } | null>(null);
+	const overlayZIndex = useOverlayZIndex(!!inspectingSkill);
 	const [inspectLoading, setInspectLoading] = useState(false);
 	const [inspectCopied, setInspectCopied] = useState(false);
 
@@ -112,13 +115,11 @@ export function SkillsTab({
 	};
 
 	const handleCopyMarketUrl = (id: string, url: string) => {
-		navigator.clipboard.writeText(url).then(
-			() => {
-				setCopiedMarketId(id);
-				setTimeout(() => setCopiedMarketId(null), 1500);
-			},
-			() => {},
-		);
+		void copyText(url).then((ok) => {
+			if (!ok) return;
+			setCopiedMarketId(id);
+			setTimeout(() => setCopiedMarketId(null), 1500);
+		});
 	};
 
 	const filteredSkillMarkets = useMemo(() => {
@@ -464,7 +465,7 @@ export function SkillsTab({
 			)}
 
 			{inspectingSkill && (
-				<div className="modal-backdrop" onClick={() => setInspectingSkill(null)} style={{ zIndex: 1200 }}>
+				<div className="modal-backdrop" onClick={() => setInspectingSkill(null)} style={{ zIndex: overlayZIndex }}>
 					<div className="modal-dialog skill-inspect-dialog" onClick={(e) => e.stopPropagation()}>
 						<div className="modal-header">
 							<div className="modal-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -506,7 +507,8 @@ export function SkillsTab({
 										type="button"
 										className="btn small"
 										onClick={() => {
-											navigator.clipboard.writeText(inspectingSkill.content || "").then(() => {
+											void copyText(inspectingSkill.content || "").then((ok) => {
+												if (!ok) return;
 												setInspectCopied(true);
 												setTimeout(() => setInspectCopied(false), 1500);
 											});

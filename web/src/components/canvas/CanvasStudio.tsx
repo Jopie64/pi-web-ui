@@ -26,6 +26,7 @@ import type {
 } from "../../types";
 import { CanvasSvgEdges } from "./CanvasSvgEdges";
 import { CanvasDraftState, graphRuntimeStatus, mergeGraphRuntime, nodeLogKey, parseGraphImport } from "./canvas-state";
+import { canvasExportColorVars } from "./canvas-colors";
 import { composeToComposer, focusComposer } from "../../composer-bridge";
 import { randomUuid } from "../../uuid";
 import { CanvasAiBar } from "./CanvasAiBar";
@@ -870,15 +871,30 @@ export function CanvasStudio({
 		setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 	}, [graph]);
 	const handleExportPNG = useCallback(async () => {
-		if (!exportRef.current) return;
+		const target = exportRef.current;
+		if (!target) return;
+		// html-to-image 把节点克隆进 <foreignObject>：克隆树里没有 `:root` 的自定义属性，
+		// `var(--accent)` 可能解析不出来。导出前把画布主题令牌解析成显式值挂到导出根节点，
+		// 导出后原样还原；取不到令牌时退回 canvas-colors 的兜底单源（与 styles.css 同值）。
+		const overrides = canvasExportColorVars(target);
+		const restore = new Map<string, string>();
+		for (const [name, value] of Object.entries(overrides)) {
+			restore.set(name, target.style.getPropertyValue(name));
+			target.style.setProperty(name, value);
+		}
 		try {
-			const url = await toPng(exportRef.current, { pixelRatio: 2, cacheBust: true });
+			const url = await toPng(target, { pixelRatio: 2, cacheBust: true });
 			const a = document.createElement("a");
 			a.href = url;
 			a.download = `${graph.name || "canvas"}.png`;
 			a.click();
 		} catch (e) {
 			console.error("export png failed", e);
+		} finally {
+			for (const [name, value] of restore) {
+				if (value) target.style.setProperty(name, value);
+				else target.style.removeProperty(name);
+			}
 		}
 	}, [graph.name]);
 	const handleImportJSON = useCallback(() => {

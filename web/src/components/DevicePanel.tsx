@@ -10,6 +10,7 @@ import {
 	FiRefreshCw,
 	FiX,
 } from "react-icons/fi";
+import { copyText } from "../clipboard";
 import { useT } from "../i18n";
 import { useOverlayZIndex } from "../overlay-stack";
 import { useEscapeKey } from "../shortcut-stack";
@@ -42,31 +43,6 @@ function displayNameOf(device: Device): string {
 
 function shortId(id: string): string {
 	return id.length > 12 ? id.slice(0, 8) : id;
-}
-
-async function copyText(text: string): Promise<boolean> {
-	try {
-		if (navigator.clipboard?.writeText) {
-			await navigator.clipboard.writeText(text);
-			return true;
-		}
-	} catch {
-		/* 继续走兜底 */
-	}
-	try {
-		const area = document.createElement("textarea");
-		area.value = text;
-		area.setAttribute("readonly", "");
-		area.style.position = "fixed";
-		area.style.opacity = "0";
-		document.body.append(area);
-		area.select();
-		const ok = document.execCommand("copy");
-		area.remove();
-		return ok;
-	} catch {
-		return false;
-	}
 }
 
 /**

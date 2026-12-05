@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { apiFetch, requestJson } from "../api-client";
+import { requestJson } from "../api-client";
 import { useCopyFeedback } from "../use-copy-feedback";
 import { useT } from "../i18n";
 import { useEscapeKey } from "../shortcut-stack";
@@ -50,16 +50,7 @@ export function useBotOptions(enabled: boolean) {
 		const controller = new AbortController();
 		setLoading(true);
 		setError("");
-		void apiFetch("/api/device-center/local-bot-options", {
-			method: "GET",
-			credentials: "same-origin",
-			signal: controller.signal,
-		})
-			.then(async (res) => {
-				const data = await res.json();
-				if (!res.ok) throw new Error(data.error || String(res.status));
-				return data as BotOptions;
-			})
+		void requestJson<BotOptions>("/api/device-center/local-bot-options", { signal: controller.signal })
 			.then((data) => {
 				if (controller.signal.aborted) return;
 				setOptions(data);

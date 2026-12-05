@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { appSend } from "../../app-globals";
+import { copyText } from "../../clipboard";
 import { createMcpDraft, serializeMcpDraft, type McpDraft } from "../../mcp-server-draft";
 import type { McpScope, ServerMessage, UiMcpServer, UiSettingsState } from "../../types";
 import { randomUuid } from "../../uuid";
@@ -109,13 +110,11 @@ export function useMcpPanel({ settings, chat }: McpServersPanelProps) {
 	const projectCount = useMemo(() => servers.filter((s) => s.scope === "project").length, [servers]);
 
 	const handleCopyMarketUrl = (id: string, url: string) => {
-		navigator.clipboard.writeText(url).then(
-			() => {
-				setCopiedMarketId(id);
-				setTimeout(() => setCopiedMarketId(null), 1500);
-			},
-			() => {},
-		);
+		void copyText(url).then((ok) => {
+			if (!ok) return;
+			setCopiedMarketId(id);
+			setTimeout(() => setCopiedMarketId(null), 1500);
+		});
 	};
 
 	const handleReload = () => {

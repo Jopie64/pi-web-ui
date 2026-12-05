@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { FiTerminal } from "react-icons/fi";
 import type { NativeCliConfig, NativeCliDiscoveryResult } from "../types";
+import { readApiFailure } from "../api-client";
 import { appUrl } from "../base-url";
 import { parseRemoteWorkspaceUri } from "../remote-ssh-client";
 import { useT } from "../i18n";
@@ -58,9 +59,9 @@ function NativeCliCreateForm({ cwd, onClose, onCreate, disabled = false }: Nativ
 				const response = await fetch(appUrl(`/api/native-cli/discovery?cwd=${encodeURIComponent(cwd)}`), {
 					signal: controller.signal,
 				});
-				const result = await response.json();
 				if (controller.signal.aborted) return;
-				if (!response.ok) throw new Error(result.error || "");
+				if (!response.ok) throw new Error((await readApiFailure(response)).error);
+				const result = await response.json();
 				if (result.cwd !== cwd || result.target !== "ssh") throw new Error();
 				setPersistence(result.persistence);
 				setProbed(true);

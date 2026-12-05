@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { FiDownload, FiGlobe, FiRefreshCw, FiTrash2, FiX } from "react-icons/fi";
 import { unregisterLocale, useI18n, useT, type LocalePackStatus } from "../i18n";
-import { appUrl } from "../base-url";
-import { withToken } from "../auth-token";
+import { requestJson } from "../api-client";
 
 export function LocaleModal({ onClose }: { onClose: () => void }) {
 	const t = useT();
@@ -13,9 +12,7 @@ export function LocaleModal({ onClose }: { onClose: () => void }) {
 
 	async function load() {
 		try {
-			const res = await fetch(withToken(appUrl("/api/locales")));
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			const data = (await res.json()) as { packs: LocalePackStatus[] };
+			const data = await requestJson<{ packs: LocalePackStatus[] }>("/api/locales");
 			setPacks(data.packs ?? []);
 			setError("");
 		} catch (e) {
@@ -32,14 +29,7 @@ export function LocaleModal({ onClose }: { onClose: () => void }) {
 		setBusy(code);
 		setError("");
 		try {
-			const res = await fetch(withToken(appUrl(`/api/locales/${code}/install`)), { method: "POST" });
-			if (!res.ok) {
-				let msg = `HTTP ${res.status}`;
-				try {
-					msg = ((await res.json()) as { error?: string }).error ?? msg;
-				} catch {}
-				throw new Error(msg);
-			}
+			await requestJson(`/api/locales/${code}/install`, { method: "POST" });
 			await reloadPacks();
 			await load();
 		} catch (e) {
@@ -53,8 +43,7 @@ export function LocaleModal({ onClose }: { onClose: () => void }) {
 		setBusy(code);
 		setError("");
 		try {
-			const res = await fetch(withToken(appUrl(`/api/locales/${code}`)), { method: "DELETE" });
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			await requestJson(`/api/locales/${code}`, { method: "DELETE" });
 			unregisterLocale(code);
 			if (locale === code) setLocale("zh");
 			await reloadPacks();

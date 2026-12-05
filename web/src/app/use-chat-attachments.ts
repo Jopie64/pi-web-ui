@@ -8,6 +8,7 @@ import {
 	type SetStateAction,
 } from "react";
 import { splitQuotedPrompt } from "../../../server/text-quote.js";
+import { MAX_INLINE_IMAGE_BYTES } from "../../../shared/payload-limits.js";
 import { useAppField, type AppSendContext } from "../app-globals";
 import {
 	composeToComposer,
@@ -374,7 +375,7 @@ export function useChatAttachments({
 			const blob = await (await fetch(dataUrl)).blob();
 			const name = `${target.name.replace(/\.[^.]+$/, "").replace(/-annotated$/, "")}-annotated`;
 			const processed = await fileToProcessedImage(new File([blob], `${name}.png`, { type: "image/png" }));
-			if (!processed || processed.size > 2 * 1024 * 1024)
+			if (!processed || processed.size > MAX_INLINE_IMAGE_BYTES)
 				throw new Error("Annotated image exceeds the attachment limit");
 			const ext = processed.mimeType === "image/jpeg" ? "jpg" : processed.mimeType === "image/webp" ? "webp" : "png";
 			const replacement: PendingAttachment = {

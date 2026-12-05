@@ -24,6 +24,7 @@ import {
 	FiTrash2,
 	FiX,
 } from "react-icons/fi";
+import { copyText } from "../clipboard";
 import type { ChatState, TerminalMeta } from "../use-chat";
 import type { CommandDef } from "../types";
 import { TermXterm, type TermContextRequest } from "./TermXterm";
@@ -363,7 +364,7 @@ export function TerminalPanel({
 	};
 
 	const copyTerminalText = (text: string) => {
-		void navigator.clipboard?.writeText(text).catch(() => {});
+		void copyText(text);
 	};
 
 	const termMenuEntries: TerminalMenuEntry[] = !termMenu

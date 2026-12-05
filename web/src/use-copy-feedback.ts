@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { copyText } from "./clipboard";
 
 interface UseCopyFeedbackOptions {
 	duration?: number;
@@ -12,36 +13,13 @@ interface UseCopyFeedbackResult {
 	reset: () => void;
 }
 
-export function fallbackCopyText(text: string): boolean {
-	if (typeof document === "undefined") return false;
-	try {
-		const ta = document.createElement("textarea");
-		ta.value = text;
-		ta.style.position = "fixed";
-		ta.style.left = "-9999px";
-		ta.style.top = "-9999px";
-		ta.setAttribute("readonly", "");
-		document.body.appendChild(ta);
-		ta.select();
-		const ok = document.execCommand("copy");
-		document.body.removeChild(ta);
-		return ok;
-	} catch {
-		return false;
-	}
-}
+export { fallbackCopyText } from "./clipboard";
 
-export async function copyTextToClipboard(text: string): Promise<boolean> {
-	if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-		try {
-			await navigator.clipboard.writeText(text);
-			return true;
-		} catch {
-			return fallbackCopyText(text);
-		}
-	}
-	return fallbackCopyText(text);
-}
+/**
+ * 兼容旧名：实现只有 `web/src/clipboard.ts` 的 `copyText` 一处（这里不再自带兜底）。
+ * 新代码直接 `import { copyText } from "../clipboard"`。
+ */
+export const copyTextToClipboard = copyText;
 
 export function useCopyFeedback(options: UseCopyFeedbackOptions = {}): UseCopyFeedbackResult {
 	const { duration = 2000, onSuccess, onError } = options;
@@ -70,7 +48,7 @@ export function useCopyFeedback(options: UseCopyFeedbackOptions = {}): UseCopyFe
 		async (text: string): Promise<boolean> => {
 			let ok = false;
 			try {
-				ok = await copyTextToClipboard(text);
+				ok = await copyText(text);
 			} catch (err) {
 				ok = false;
 				if (onError) onError(err);

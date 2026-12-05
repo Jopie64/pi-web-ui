@@ -3,7 +3,7 @@ import { FiChevronDown, FiMessageSquare, FiRotateCcw } from "react-icons/fi";
 import { useT } from "../i18n";
 import { THINKING_VALUES } from "../thinking-levels";
 import type { UiSettingsState } from "../types";
-import { appUrl } from "../base-url";
+import { requestJson } from "../api-client";
 
 export type QuickAskPatch = Partial<
 	Pick<
@@ -140,9 +140,9 @@ export function QuickAskSettings({
 		const controller = new AbortController();
 		void (async () => {
 			try {
-				const response = await fetch(appUrl("/api/quick-ask/models"), { signal: controller.signal });
-				const result = (await response.json()) as { models?: UiSettingsState["subagentModels"]; error?: string };
-				if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+				const result = await requestJson<{ models?: UiSettingsState["subagentModels"] }>("/api/quick-ask/models", {
+					signal: controller.signal,
+				});
 				if (!Array.isArray(result.models)) throw new Error("Invalid model catalog");
 				if (!controller.signal.aborted) setAvailableModels(result.models);
 			} catch (error) {

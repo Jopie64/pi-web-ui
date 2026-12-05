@@ -1,4 +1,4 @@
-import { appUrl } from "./base-url";
+import { requestJson } from "./api-client";
 import type { QuickAskAttachment, QuickAskMessage } from "./quick-ask";
 import type { QuickAskContextRequest, QuickAskContextSource } from "./types";
 export type { QuickAskContextSource } from "./types";
@@ -42,18 +42,14 @@ export async function loadQuickAskReference(
 	else options.signal.addEventListener("abort", abort, { once: true });
 	const timer = setTimeout(() => controller.abort(new Error("Loading reference timed out")), 45_000);
 	try {
-		const response = await fetch(appUrl("/api/quick-ask/context"), {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ source, scope: options.scope, clientId: options.clientId }),
+		const result = await requestJson<{ attachment?: QuickAskAttachment }>("/api/quick-ask/context", {
 			signal: controller.signal,
+			body: { source, scope: options.scope, clientId: options.clientId },
+			errorFor: (failure) =>
+				failure.status === 415 || /unsupported|binary file/i.test(failure.serverError)
+					? new QuickAskAttachmentError("quickAskUnsupportedFile")
+					: new Error(failure.error),
 		});
-		const result = (await response.json()) as { attachment?: QuickAskAttachment; error?: string };
-		if (!response.ok) {
-			if (response.status === 415 || /unsupported|binary file/i.test(result.error || ""))
-				throw new QuickAskAttachmentError("quickAskUnsupportedFile");
-			throw new Error(result.error || `HTTP ${response.status}`);
-		}
 		const attachment = result.attachment;
 		if (
 			!attachment ||

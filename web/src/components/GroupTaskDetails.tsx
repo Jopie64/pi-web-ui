@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { requestJson } from "../api-client";
+import { copyText } from "../clipboard";
 import { useT } from "../i18n";
 import { HostIcon } from "../host-icon";
 import type {
@@ -165,19 +166,18 @@ export function GroupTaskDetails({ roomId, taskId, onClose }: GroupTaskDetailsPr
 
 	function copyReport() {
 		if (!fullReportText) return;
-		navigator.clipboard
-			.writeText(fullReportText)
-			.then(() => {
-				setCopied(true);
-				if (copyTimeoutRef.current !== null) clearTimeout(copyTimeoutRef.current);
-				copyTimeoutRef.current = window.setTimeout(() => {
-					setCopied(false);
-					copyTimeoutRef.current = null;
-				}, 2000);
-			})
-			.catch(() => {
+		void copyText(fullReportText).then((ok) => {
+			if (!ok) {
 				setError(t("groupTaskDetails.copyFailed"));
-			});
+				return;
+			}
+			setCopied(true);
+			if (copyTimeoutRef.current !== null) clearTimeout(copyTimeoutRef.current);
+			copyTimeoutRef.current = window.setTimeout(() => {
+				setCopied(false);
+				copyTimeoutRef.current = null;
+			}, 2000);
+		});
 	}
 
 	const toolEntries = journal.filter(

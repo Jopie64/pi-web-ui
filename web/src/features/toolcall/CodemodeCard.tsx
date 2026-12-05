@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { FiCopy, FiImage } from "react-icons/fi";
+import { copyText } from "../../clipboard";
 import { useT } from "../../i18n";
-import { formatDuration } from "./toolcall-helpers";
+import { formatDuration } from "../../tool-time";
 
 interface CodemodeCallItem {
 	id: string;
@@ -98,7 +99,7 @@ export function CodemodeCard({
 									title={t("copy")}
 									onClick={(e) => {
 										e.stopPropagation();
-										void navigator.clipboard.writeText(img.path);
+										void copyText(img.path);
 									}}
 								>
 									<FiCopy />

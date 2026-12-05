@@ -1,3 +1,5 @@
+import { MAX_INLINE_IMAGE_BYTES } from "../../shared/payload-limits.js";
+
 export interface ProcessedImage {
 	data: string;
 	mimeType: string;
@@ -6,7 +8,6 @@ export interface ProcessedImage {
 }
 
 const MAX_DIMENSION = 1568;
-const MAX_BYTES = 2 * 1024 * 1024;
 
 export function isRasterImage(mime: string): boolean {
 	return mime.startsWith("image/") && mime !== "image/svg+xml" && mime !== "image/svg";
@@ -56,7 +57,7 @@ export async function fileToProcessedImage(file: File): Promise<ProcessedImage |
 			const data = dataUrl.replace(/^data:[^;]*;base64,/, "");
 			const size = Math.floor((data.length * 3) / 4);
 			last = { data, mimeType: actualMime, name: file.name, size };
-			if (size <= MAX_BYTES) return last;
+			if (size <= MAX_INLINE_IMAGE_BYTES) return last;
 		}
 		return last;
 	} finally {

@@ -43,7 +43,8 @@ import { isFlowMode } from "../tool-inspector-state";
 import { CollapsibleHead } from "./CollapsibleHead";
 import { HalfRingSpinner } from "./HalfRingSpinner";
 import {
-	isShellToolName,
+	isShellToolInvocation,
+	resolveToolDisplayName,
 	parseCodemodeArgs,
 	parseDelegateArgs,
 	parseQuestionnaireArgs,
@@ -72,7 +73,6 @@ import type { ToolCallBlockProps } from "../features/toolcall/toolcall-types";
 
 export { CodemodeCard } from "../features/toolcall/CodemodeCard";
 export { DelegateBrief, TerminalCommand, ToolSearchDetails } from "../features/toolcall/ToolCallSubcards";
-export { formatDuration } from "../features/toolcall/toolcall-helpers";
 export type { ToolCallBlockProps, ToolView } from "../features/toolcall/toolcall-types";
 
 const TOOL_ICONS: Record<string, ReactNode> = {
@@ -238,14 +238,16 @@ const ToolCallCard = memo(function ToolCallCard({
 	}, [isDelegate, detailsConv, view.result?.content]);
 
 	const hints = toolArgHints(block.argumentsText);
-	const bashCommand = isShellToolName(block.name) ? hints.command : undefined;
+	const shellInvocation = isShellToolInvocation(block.name, block.argumentsText, hints);
+	const bashCommand = shellInvocation ? hints.command : undefined;
+	const displayName = resolveToolDisplayName(block.name, block.argumentsText, hints);
 	const headline = resolveToolHeadline({
 		name: block.name,
 		argumentsText: block.argumentsText,
 		hints,
 		isCollapsed: !shown,
 	});
-	const inspectorTitle = headline ? `${block.name}(${headline.text})` : `${block.name}()`;
+	const inspectorTitle = headline ? `${displayName}(${headline.text})` : `${displayName}()`;
 
 	useToolInspectorLiveSync({
 		blockId: block.id,
@@ -344,8 +346,8 @@ const ToolCallCard = memo(function ToolCallCard({
 				titleText={shown ? t("collapseMsg") : t("expandMsg")}
 				onToggle={handleToggle}
 				onHeadContextMenu={onHeadContextMenu}
-				icon={toolIcon(block.name)}
-				iconClassName={toolIconClass(block.name)}
+				icon={shellInvocation ? <FiTerminal /> : toolIcon(block.name)}
+				iconClassName={shellInvocation ? `toolcall-icon tc-tone-exec` : toolIconClass(block.name)}
 				titleClassName="toolcall-name"
 				after={
 					<>
@@ -441,7 +443,7 @@ const ToolCallCard = memo(function ToolCallCard({
 					</>
 				}
 			>
-				{block.name}
+				{displayName}
 			</CollapsibleHead>
 			<ToolCallImages images={resultImages} />
 			{!isFlow && shown && (
@@ -475,13 +477,18 @@ export const ToolCallBlock = memo(function ToolCallBlock(props: ToolCallBlockPro
 	const isFlow = isFlowMode(rootRef.current);
 
 	if (isFlow) {
+		const hints = toolArgHints(props.block.argumentsText);
+		const shellInvocation = isShellToolInvocation(props.block.name, props.block.argumentsText, hints);
+		const displayName = resolveToolDisplayName(props.block.name, props.block.argumentsText, hints);
+
 		return (
 			<ToolCallCapsule
 				block={props.block}
 				view={props.view}
 				isPresent={props.block.name === PRESENT_FILES_TOOL_NAME}
-				icon={toolIcon(props.block.name)}
-				iconClassName={toolIconClass(props.block.name)}
+				displayName={displayName}
+				icon={shellInvocation ? <FiTerminal /> : toolIcon(props.block.name)}
+				iconClassName={shellInvocation ? `toolcall-icon tc-tone-exec` : toolIconClass(props.block.name)}
 				onKillBash={props.onKillBash}
 				uiContextToolCall={props.uiContextToolCall}
 				onUiAction={props.onUiAction}

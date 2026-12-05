@@ -1,20 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { LocalBot } from "../../../server/device-center/bots";
 import type { GroupDevice } from "../device-group-messages";
-import { appUrl } from "../base-url";
-import { withToken } from "../auth-token";
+import { requestJson } from "../api-client";
 import { useT } from "../i18n";
 
-async function localRequest(path: string, signal: AbortSignal, body?: object) {
-	const response = await fetch(withToken(appUrl(`/api/device-center/${path}`)), {
-		method: body ? "POST" : "GET",
-		signal,
-		headers: body ? { "Content-Type": "application/json" } : undefined,
-		body: body ? JSON.stringify(body) : undefined,
-	});
-	const data = await response.json();
-	if (!response.ok) throw new Error(data.error ?? `HTTP ${response.status}`);
-	return data;
+function localRequest<T>(path: string, signal: AbortSignal, body?: object): Promise<T> {
+	return requestJson<T>(`/api/device-center/${path}`, { method: body ? "POST" : "GET", body, signal });
 }
 
 export function GroupBotPresets({
@@ -47,11 +38,14 @@ export function GroupBotPresets({
 		setBot(null);
 		setStatus("");
 		void (async () => {
-			const identity = await localRequest("chat-status", controller.signal);
+			const identity = await localRequest<{ deviceId?: string }>("chat-status", controller.signal);
 			setDeviceId(identity.deviceId ?? "");
 			if (!selected) return;
 			if (target?.deviceId && identity.deviceId !== target.deviceId) return;
-			const data = await localRequest(`local-bots/${encodeURIComponent(selected)}`, controller.signal);
+			const data = await localRequest<{ bot: LocalBot }>(
+				`local-bots/${encodeURIComponent(selected)}`,
+				controller.signal,
+			);
 			if (!controller.signal.aborted) setBot(data.bot);
 		})().catch((error) => {
 			if (!controller.signal.aborted) setStatus(error.message);
@@ -64,10 +58,14 @@ export function GroupBotPresets({
 		setBusy(true);
 		setStatus("");
 		try {
-			const data = await localRequest(`local-bots/${encodeURIComponent(bot.id)}/preset`, controller.signal, {
-				revision: bot.revision,
-				preset: JSON.parse(preset),
-			});
+			const data = await localRequest<{ bot: LocalBot; synced?: boolean }>(
+				`local-bots/${encodeURIComponent(bot.id)}/preset`,
+				controller.signal,
+				{
+					revision: bot.revision,
+					preset: JSON.parse(preset),
+				},
+			);
 			if (controller.signal.aborted) return;
 			setBot(data.bot);
 			onSaved();

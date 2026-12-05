@@ -14,6 +14,7 @@ import {
 	FiSliders,
 } from "react-icons/fi";
 import { apiFetch, readApiFailure, requestJson } from "../api-client";
+import { copyText } from "../clipboard";
 import { useT } from "../i18n";
 import { HostIcon } from "../host-icon";
 import type { MessageKey } from "../i18n/catalog";
@@ -121,8 +122,9 @@ export function GroupWebhooks({ roomId, disabled = false }: GroupWebhooksProps) 
 		}
 	};
 
-	const copyText = (text: string, key: string) => {
-		void navigator.clipboard.writeText(text);
+	/** 复制 + 「已复制」计时反馈（计时/文案属于本页 UI，复制本身走单源）。 */
+	const copyWithFeedback = (text: string, key: string) => {
+		void copyText(text);
 		setCopiedKey(key);
 		setTimeout(() => setCopiedKey(null), 2000);
 	};
@@ -407,7 +409,7 @@ export function GroupWebhooks({ roomId, disabled = false }: GroupWebhooksProps) 
 														type="button"
 														className="btn secondary sm"
 														title={t("groupWebhooksCopyUrlHint")}
-														onClick={() => copyText(hookUrl, `url-${hook.id}`)}
+														onClick={() => copyWithFeedback(hookUrl, `url-${hook.id}`)}
 													>
 														{copiedKey === `url-${hook.id}` ? <FiCheck /> : <FiCopy />}
 														<span>
@@ -434,7 +436,7 @@ export function GroupWebhooks({ roomId, disabled = false }: GroupWebhooksProps) 
 														type="button"
 														className="btn-icon-subtle"
 														title={t("groupWebhooksCopyCurlHint")}
-														onClick={() => copyText(curlSnippet, `curl-${hook.id}`)}
+														onClick={() => copyWithFeedback(curlSnippet, `curl-${hook.id}`)}
 													>
 														{copiedKey === `curl-${hook.id}` ? <FiCheck /> : <FiCopy />}
 													</button>

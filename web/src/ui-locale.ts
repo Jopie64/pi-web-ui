@@ -2,7 +2,8 @@ import { pickLocale } from "./pick-locale.js";
 
 export const UI_LOCALE_EVENT = "pi-web-ui:locale";
 
-const STORAGE_KEY = "pi-web-ui:lang";
+/** 界面语言在 localStorage 里的键（口令页与主界面必须同一个，别在别处再写一遍）。 */
+export const LANG_STORAGE_KEY = "pi-web-ui:lang";
 
 /**
  * 语言 cookie：未登录时的口令页（服务端渲染）读不到 localStorage，只能读 cookie。
@@ -64,10 +65,16 @@ export function announceUiLocale(locale: string): void {
 	} catch {}
 }
 
-function readSavedLocale(): string | null {
+export function readSavedLocale(): string | null {
 	try {
-		return localStorage.getItem(STORAGE_KEY);
+		return localStorage.getItem(LANG_STORAGE_KEY);
 	} catch {
 		return null;
 	}
+}
+
+export function saveLocale(locale: string): void {
+	try {
+		localStorage.setItem(LANG_STORAGE_KEY, locale);
+	} catch {}
 }

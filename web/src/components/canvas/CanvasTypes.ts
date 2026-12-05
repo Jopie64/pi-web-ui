@@ -19,8 +19,8 @@ export function getEngineMetas(t: Translate): Record<CanvasEngineId, EngineMeta>
 			id: "pi",
 			name: t("canvas.metadata.engine.pi.name"),
 			badge: t("canvas.metadata.engine.pi.badge"),
-			color: "var(--accent, #a855f7)",
-			bgColor: "color-mix(in srgb, var(--accent, #a855f7) 15%, transparent)",
+			color: "var(--accent)",
+			bgColor: "color-mix(in srgb, var(--accent) 15%, transparent)",
 			desc: t("canvas.metadata.engine.pi.desc"),
 		},
 		codex: {

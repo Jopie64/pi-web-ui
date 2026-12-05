@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppSendContext } from "../app-globals";
 import type { ViewName } from "../components/BarItem";
+import { copyText } from "../clipboard";
 import { PluginPage } from "../components/PluginPage";
 import { contextMenuItems, openContextMenu } from "../context-menu-state";
 import { canOpenInEditor } from "../editor-open-guard";
@@ -530,17 +531,17 @@ export function usePluginHostBridge({
 									if (tg.kind === "file") openInVscodeEditor(tg.id);
 									break;
 								case "host:file-copy-name":
-									void navigator.clipboard?.writeText(tg.label ?? tg.id);
+									void copyText(tg.label ?? tg.id);
 									pushNotice("info", t("copied"));
 									break;
 								case "host:file-copy-rel":
-									void navigator.clipboard?.writeText(tg.id);
+									void copyText(tg.id);
 									pushNotice("info", t("copied"));
 									break;
 								case "host:file-copy-path": {
 									const cwd = chatRefForPlugins.current.state?.cwd ?? "";
 									const full = cwd ? `${cwd.replace(/\\/g, "/").replace(/\/+$/, "")}/${tg.id}` : tg.id;
-									void navigator.clipboard?.writeText(full);
+									void copyText(full);
 									pushNotice("info", t("copied"));
 									break;
 								}

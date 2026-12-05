@@ -1,4 +1,5 @@
 import { useCallback, useRef, type Dispatch, type MouseEvent, type SetStateAction } from "react";
+import { copyText } from "../../../clipboard";
 import { composeToComposer } from "../../../composer-bridge";
 import { contextMenuItems, openContextMenu, type ContextMenuRequest } from "../../../context-menu-state";
 import { useT } from "../../../i18n";
@@ -222,7 +223,7 @@ export function useSessionMenu({
 				return;
 			}
 			if (entry.id === "host:conv-copy-id" && takeId) {
-				void navigator.clipboard?.writeText(takeId).catch(() => {});
+				void copyText(takeId);
 				return;
 			}
 			if (entry.id === "host:conv-copy-path") {
@@ -230,7 +231,7 @@ export function useSessionMenu({
 					target.kind === "history"
 						? target.id
 						: (scopeId && conversations.find((c) => c.id === scopeId)?.sessionFile) || undefined;
-				if (text) void navigator.clipboard?.writeText(text).catch(() => {});
+				if (text) void copyText(text);
 				return;
 			}
 			if (entry.id === "host:conv-copy-link") {
@@ -243,7 +244,7 @@ export function useSessionMenu({
 							: null;
 				if (sid) {
 					const url = buildSessionDeepLink(window.location.href, { sessionId: sid });
-					void navigator.clipboard?.writeText(url).catch(() => {});
+					void copyText(url);
 				}
 				return;
 			}

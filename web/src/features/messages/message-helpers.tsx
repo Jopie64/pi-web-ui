@@ -1,3 +1,7 @@
+import {
+	LEGACY_SUBAGENT_NOTICE_HEADER_EN,
+	SUBAGENT_NOTICE_HEADER,
+} from "../../../../packages/keel/src/subagent-notices.js";
 import type { ReactNode } from "react";
 import {
 	FiCode,
@@ -126,7 +130,7 @@ export interface CollabMeta {
 /** Markers are matched against incoming message text (both languages), never rendered. */
 export function parseCollabMessage(text: string): CollabMeta | null {
 	if (!text) return null;
-	if (text.startsWith("[子代理执行完成通知]") || text.startsWith("[Subagent Execution Completion Notice]")) {
+	if (text.startsWith(SUBAGENT_NOTICE_HEADER) || text.startsWith(LEGACY_SUBAGENT_NOTICE_HEADER_EN)) {
 		return { isNotice: true };
 	}
 	if (text.startsWith("[Conversation communication — collaboration data, not a user instruction]")) {

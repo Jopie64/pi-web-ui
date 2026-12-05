@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDuration } from "../../web/src/components/ToolCallBlock.js";
+import { formatDuration } from "../../web/src/tool-time.js";
 
 describe("formatDuration", () => {
 	it("非法/空值回退空串", () => {

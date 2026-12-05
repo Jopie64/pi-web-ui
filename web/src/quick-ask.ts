@@ -1,3 +1,4 @@
+import { readApiFailure } from "./api-client";
 import type {
 	QuickAskAttachment,
 	QuickAskContextSource,
@@ -91,9 +92,9 @@ export async function readQuickAskResponse(
 	response: Response,
 	onEvent: (event: QuickAskStreamEvent) => void,
 ): Promise<void> {
-	if (!response.ok || !response.headers.get("content-type")?.includes("application/x-ndjson")) {
-		const result = (await response.json()) as { text?: string; model?: string; error?: string };
-		if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+	if (!response.ok) throw new Error((await readApiFailure(response)).error);
+	if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
+		const result = (await response.json()) as { text?: string; model?: string };
 		if (!result.text?.trim()) throw new Error("Model returned no answer");
 		onEvent({ type: "done", text: result.text, model: result.model ?? "" });
 		return;

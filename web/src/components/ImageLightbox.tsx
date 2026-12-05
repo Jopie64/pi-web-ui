@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { appResourceCrossOrigin } from "../base-url";
+import { MAX_INLINE_IMAGE_BYTES } from "../../../shared/payload-limits.js";
 import { createPortal } from "react-dom";
 import {
 	FiCheck,
@@ -250,7 +251,7 @@ export function ImageLightbox({ src, alt, onClose, onSaveAnnotation, actions, co
 				const file = await loadPreviewImage(previewSrc, previewName, controller.signal);
 				const attachment = await fileToProcessedImage(file);
 				controller.signal.throwIfAborted();
-				if (!attachment || attachment.size > 2 * 1024 * 1024 || session.current !== sessionId)
+				if (!attachment || attachment.size > MAX_INLINE_IMAGE_BYTES || session.current !== sessionId)
 					throw new Error(t("imageAttachFailed"));
 				const accepted = composeToComposer({
 					attachments: [

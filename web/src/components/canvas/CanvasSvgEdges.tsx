@@ -84,7 +84,7 @@ export function CanvasSvgEdges({
 							? "var(--green, #22c55e)"
 							: isCondFalse
 								? "var(--red, #ef4444)"
-								: "var(--accent, #a855f7)";
+								: "var(--accent)";
 
 				const isSourceRunning = source.status === "running";
 
@@ -126,7 +126,7 @@ export function CanvasSvgEdges({
 						<path
 							d={d}
 							fill="none"
-							stroke={isSourceRunning ? "var(--accent-contrast, #fff)" : strokeColor}
+							stroke={isSourceRunning ? "var(--accent-contrast)" : strokeColor}
 							strokeWidth={isSourceRunning ? "3" : "2.5"}
 							strokeLinecap="round"
 							className={`canvas-edge-particles ${isSourceRunning ? "active" : "ambient"} ${isReview ? "review" : ""}`}
@@ -212,7 +212,7 @@ export function CanvasSvgEdges({
 				<path
 					d={`M ${connectingSource.x} ${connectingSource.y} C ${connectingSource.x + 60} ${connectingSource.y}, ${mousePos.x - 60} ${mousePos.y}, ${mousePos.x} ${mousePos.y}`}
 					fill="none"
-					stroke="var(--accent, #a855f7)"
+					stroke="var(--accent)"
 					strokeWidth="2"
 					strokeDasharray="4 4"
 					className="canvas-connecting-line"

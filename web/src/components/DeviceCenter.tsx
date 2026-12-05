@@ -11,10 +11,9 @@ import {
 	FiRefreshCw,
 	FiShield,
 } from "react-icons/fi";
-import { requestJson } from "../api-client";
-import { appUrl } from "../base-url";
+import { apiFetch, readApiFailure, requestJson } from "../api-client";
+import { copyText } from "../clipboard";
 import { waitForHubUpgrade, type HubUpgradeStatus } from "../hub-upgrade";
-import { withToken } from "../auth-token";
 import { useT } from "../i18n";
 import type { UiPluginInfo } from "../types";
 import { DeviceChannels } from "./DeviceChannels";
@@ -79,11 +78,11 @@ function LocalDesktopSettings() {
 		setBusy(true);
 		setError(false);
 		try {
-			const response = await fetch(withToken(appUrl(`/api/device-desktop/local/${path}`)), {
+			const response = await apiFetch(`/api/device-desktop/local/${path}`, {
 				method: body ? "POST" : "GET",
 				credentials: "same-origin",
 				signal: pending.signal,
-				...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+				...(body ? { body } : {}),
 			});
 			if (generation.current !== token || pending.signal.aborted) return;
 			if (response.status === 403) {
@@ -91,7 +90,7 @@ function LocalDesktopSettings() {
 				setStatus(null);
 				return;
 			}
-			if (!response.ok) throw new Error("Request failed");
+			if (!response.ok) throw new Error((await readApiFailure(response)).error);
 			const next = await response.json();
 			if (generation.current !== token || pending.signal.aborted) return;
 			if (path === "permissions") {
@@ -470,12 +469,10 @@ export function DeviceCenter({
 	async function copyCode() {
 		if (!pairing) return;
 		const token = generation.current;
-		try {
-			await navigator.clipboard.writeText(pairing.code);
-			if (valid(token)) setNotice(t("deviceHubCopied"));
-		} catch {
-			if (valid(token)) setError(t("deviceHubCopyFailed"));
-		}
+		const ok = await copyText(pairing.code);
+		if (!valid(token)) return;
+		if (ok) setNotice(t("deviceHubCopied"));
+		else setError(t("deviceHubCopyFailed"));
 	}
 	const bound = !!status?.deviceId;
 	const link = safeHub(bound ? (status?.hubUrl ?? "") : (pairing?.hubUrl ?? ""));

@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { FiChevronDown } from "react-icons/fi";
 import { useClickOutside } from "../use-click-outside";
 import { useEscapeKey } from "../shortcut-stack";
+import { useOverlayZIndex } from "../overlay-stack";
 
 interface DropdownProps {
 	trigger: ReactNode;
@@ -188,6 +189,8 @@ export function Dropdown({
 }: DropdownProps) {
 	const ref = useRef<HTMLDivElement>(null);
 	const internalMenuRef = useRef<HTMLDivElement | null>(null);
+	// 下拉菜单是「能盖在浮层之上」的那种浮层：层级归叠栈，不写死。
+	const overlayZIndex = useOverlayZIndex(open && portal);
 	const [shift, setShift] = useState(0);
 	const [portalPos, setPortalPos] = useState<{ left: number; top: number; maxHeight?: number } | null>(null);
 
@@ -329,7 +332,7 @@ export function Dropdown({
 								width: "100%",
 								height: "100%",
 								pointerEvents: "none",
-								zIndex: 9999,
+								zIndex: overlayZIndex,
 							}}
 						>
 							<div

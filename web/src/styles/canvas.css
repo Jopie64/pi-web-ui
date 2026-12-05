@@ -1755,7 +1755,7 @@
 	font-size: 12.5px;
 }
 .canvas-instruction-title {
-	color: var(--accent, #a855f7);
+	color: var(--accent, #8b5cf6);
 }
 .canvas-drawer-input {
 	background: var(--bg);

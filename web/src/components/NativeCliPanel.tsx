@@ -5,6 +5,7 @@ import type { NativeCliConversation, NativeCliStatus } from "../types";
 import { registerComposerTarget, type ComposerPayload } from "../composer-bridge";
 import { planNativeCliReferences } from "../native-cli-reference";
 import { collectClipboardFiles } from "../clipboard-files";
+import { copyText } from "../clipboard";
 import { randomUuid } from "../uuid";
 import { useT } from "../i18n";
 import { isNativeCliRemoteCwd } from "../native-cli";
@@ -233,12 +234,9 @@ export function NativeCliPanel({
 							title={t("nativeCliSession.copyId")}
 							onClick={() => {
 								void (async () => {
-									try {
-										await navigator.clipboard.writeText(status.sessionId!);
-									} catch (error) {
-										if (currentTarget.current === targetKey)
-											pushNotice("error", t("nativeCliSession.copyFailed", { error: String(error) }));
-									}
+									const ok = await copyText(status.sessionId!);
+									if (!ok && currentTarget.current === targetKey)
+										pushNotice("error", t("nativeCliSession.copyFailed", { error: t("copyFailed") }));
 								})();
 							}}
 						>

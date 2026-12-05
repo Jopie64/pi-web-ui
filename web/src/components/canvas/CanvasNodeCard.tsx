@@ -1,6 +1,6 @@
 import { useState, useMemo, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
 import type { CanvasEngineId, CanvasNode, ModelInfo, ProjectSummary } from "../../types";
-import type { ThinkingValue } from "../../thinking-levels";
+import { THINKING_VALUES, type ThinkingValue } from "../../thinking-levels";
 import {
 	getEngineMetas,
 	getRoleMetas,
@@ -414,9 +414,9 @@ export function CanvasNodeCard({
 					<div
 						className="canvas-engine-badge"
 						style={{
-							color: "var(--accent, #a855f7)",
-							backgroundColor: "color-mix(in srgb, var(--accent, #a855f7) 15%, transparent)",
-							borderColor: "var(--accent, #a855f7)",
+							color: "var(--accent)",
+							backgroundColor: "color-mix(in srgb, var(--accent) 15%, transparent)",
+							borderColor: "var(--accent)",
 							maxWidth: "120px",
 							overflow: "hidden",
 							textOverflow: "ellipsis",
@@ -596,7 +596,7 @@ export function CanvasNodeCard({
 								state={{
 									model: selectedModelObj,
 									thinkingLevel: (node.thinkingLevel as ThinkingValue) || "off",
-									availableThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+									availableThinkingLevels: [...THINKING_VALUES],
 								}}
 								models={models}
 								direction="down"

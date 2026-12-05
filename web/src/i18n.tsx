@@ -2,14 +2,19 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { appUrl } from "./base-url";
 import { withToken } from "./auth-token";
 import { isZhLocale, pickLocale } from "./pick-locale.js";
-import { announceUiLocale, initializeUiLocale, readLocaleCookie, writeLocaleCookie } from "./ui-locale.js";
+import {
+	announceUiLocale,
+	initializeUiLocale,
+	readLocaleCookie,
+	readSavedLocale,
+	saveLocale,
+	writeLocaleCookie,
+} from "./ui-locale.js";
 import { zh, en } from "./i18n/catalog.js";
 
 export { isZhLocale, zh, en };
 
 export type Locale = string;
-
-const STORAGE_KEY = "pi-web-ui:lang";
 
 /* ------------------------------------------------------------------ */
 /* zh (default)                                                        */
@@ -105,11 +110,7 @@ function savedLocale(): string | null {
 	// 「用户刚在口令页选过语言」（登录页写不了 localStorage，见 issue #955）—— 那次选择更新，应当赢。
 	const fromCookie = readLocaleCookie();
 	if (fromCookie && fromCookie.trim()) return fromCookie;
-	try {
-		return localStorage.getItem(STORAGE_KEY);
-	} catch {
-		return null;
-	}
+	return readSavedLocale();
 }
 
 function loadLocale(): Locale {
@@ -125,9 +126,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
 	const setLocale = useCallback((l: Locale) => {
 		setLocaleState(l);
-		try {
-			localStorage.setItem(STORAGE_KEY, l);
-		} catch {}
+		saveLocale(l);
 		// 同步写 cookie：退出/口令失效后重新打开时，服务端渲染的口令页也是这个语言
 		writeLocaleCookie(l);
 		announceUiLocale(l);

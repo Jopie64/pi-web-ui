@@ -4,6 +4,7 @@ import type { ModelInfo, ProviderKeyInfo, ProviderStatus } from "../types";
 import { useT } from "../i18n";
 import { appSend } from "../app-globals";
 import { UniversalModelPicker, matchesModelId, toggleModelDefault } from "./UniversalModelPicker";
+import { useOverlayZIndex } from "../overlay-stack";
 
 export interface ModelPickerModalProps {
 	open?: boolean;
@@ -33,6 +34,7 @@ export const ModelPickerModal = memo(function ModelPickerModal({
 	title,
 }: ModelPickerModalProps) {
 	const t = useT();
+	const overlayZIndex = useOverlayZIndex(open);
 
 	useEffect(() => {
 		if (!open) return;
@@ -51,7 +53,7 @@ export const ModelPickerModal = memo(function ModelPickerModal({
 	return (
 		<div
 			className="modal-backdrop"
-			style={{ zIndex: 1200, display: "flex", alignItems: "center", justifyContent: "center" }}
+			style={{ zIndex: overlayZIndex, display: "flex", alignItems: "center", justifyContent: "center" }}
 			onClick={(e) => {
 				if (e.target === e.currentTarget) onClose();
 			}}

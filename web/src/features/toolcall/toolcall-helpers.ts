@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import type { UiImageBlock, UiMessage, UiToolCallBlock } from "../../types";
-import { formatDuration as formatDurationShared, resolveToolTimeRange } from "../../tool-time";
+import { formatDuration, resolveToolTimeRange } from "../../tool-time";
 import type { useT } from "../../i18n";
 import { openContextMenu } from "../../context-menu-state";
 import { openToolInfo } from "../../tool-info-state";
@@ -10,16 +10,6 @@ import { parsePresentArgs, presentCardItems, previewablePresentKind, primaryPrev
 import { openFilePreviewList } from "../../file-preview-bridge";
 import type { ToolArgHints } from "../../tool-args";
 import type { KillBashHandler, ToolStatusClass, ToolView } from "./toolcall-types";
-
-export function formatDuration(ms?: number): string {
-	if (ms === undefined || ms < 0 || !Number.isFinite(ms)) return "";
-	if (ms < 1000) return `${Math.round(ms)}ms`;
-	const totalSec = ms / 1000;
-	if (totalSec < 60) return `${totalSec.toFixed(1)}s`;
-	const m = Math.floor(totalSec / 60);
-	const s = Math.round(totalSec % 60);
-	return `${m}m ${String(s).padStart(2, "0")}s`;
-}
 
 export function extractToolResultText(
 	view: ToolView,
@@ -114,7 +104,7 @@ export function resolveToolStatusState({
 				: waitingModel
 					? t("toolDoneWaitingModel")
 					: t("toolQueued");
-	const duration = (waitingModel || done) && durationMs !== undefined ? formatDurationShared(durationMs) : "";
+	const duration = (waitingModel || done) && durationMs !== undefined ? formatDuration(durationMs) : "";
 	if ((waitingModel || done) && duration) statusLabel = `${statusLabel} · ${duration}`;
 
 	const exitHint = waitingModel && view.status?.exitCode !== undefined ? `exit ${view.status.exitCode}` : "";

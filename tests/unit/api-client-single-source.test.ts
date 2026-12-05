@@ -18,16 +18,9 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const RAW_FETCH_ALLOWLIST = new Set([
 	"web/src/components/BrandDeviceMenu.tsx",
 	"web/src/components/DesktopDevicePicker.tsx",
-	"web/src/components/DeviceCenter.tsx",
 	"web/src/components/DeviceDirectory.tsx",
 	"web/src/components/DeviceGroupMembers.tsx",
-	"web/src/components/GroupBotPresets.tsx",
-	"web/src/components/GroupCanvasBinding.tsx",
 	"web/src/components/GroupDesktopPreview.tsx",
-	"web/src/components/GroupRouterSettings.tsx",
-	"web/src/components/GroupWorkItems.tsx",
-	"web/src/components/LocalBots.tsx",
-	"web/src/components/LocaleModal.tsx",
 	"web/src/device-access.ts",
 	"web/src/i18n.tsx",
 	"web/src/theme.ts",
@@ -70,5 +63,9 @@ describe("前端 HTTP 单源", () => {
 			.sort();
 		const unexpected = raw.filter((path) => !RAW_FETCH_ALLOWLIST.has(path));
 		expect(unexpected).toEqual([]);
+
+		// 反陈旧：名单里的文件必须**仍**在直接发请求，否则条目本身就是误导（改完忘了删）。
+		const stale = [...RAW_FETCH_ALLOWLIST].filter((path) => !/fetch\(\s*\n?\s*withToken\(/.test(read(path)));
+		expect(stale, `这些文件已经不再直接发请求，请从名单里删掉：\n${stale.join("\n")}`).toEqual([]);
 	});
 });

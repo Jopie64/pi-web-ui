@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useCopyFeedback } from "../../use-copy-feedback";
 import type { CanvasNode, CanvasEdge, CanvasNodeLogEntry, ModelInfo, ProjectSummary, UiMessage } from "../../types";
-import type { ThinkingValue } from "../../thinking-levels";
+import { THINKING_VALUES, type ThinkingValue } from "../../thinking-levels";
 import type { RoleField } from "./CanvasTypes";
 import type { ReactNode } from "react";
 import {
@@ -978,7 +978,7 @@ export function CanvasNodeDrawer({
 									state={{
 										model: selectedModelObj,
 										thinkingLevel: (node.thinkingLevel as ThinkingValue) || "off",
-										availableThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+										availableThinkingLevels: [...THINKING_VALUES],
 									}}
 									models={models}
 									direction="down"

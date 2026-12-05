@@ -1,6 +1,8 @@
 import type { MessageKey } from "./i18n/catalog";
+import { THINKING_LEVELS } from "../../packages/keel/src/thinking-levels.js";
 
-export const THINKING_VALUES = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+/** 档位词表单源在 `packages/keel/src/thinking-levels.ts`（与后端同一份）。 */
+export const THINKING_VALUES = THINKING_LEVELS;
 
 export type ThinkingValue = (typeof THINKING_VALUES)[number];
 
