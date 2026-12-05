@@ -14,6 +14,7 @@ import type {
 import { enrichBatch, type EnrichLang } from "./model-enrich.js";
 import { resolveModelReasoningSpec } from "./reasoning-registry.js";
 import { pick, type ServerLang } from "./i18n.js";
+import { THINKING_LEVELS, type ThinkingLevel } from "../packages/keel/src/thinking-levels.js";
 import { ProviderOAuthFlowManager } from "./provider-oauth-flow.js";
 
 export interface ModelAdminHost {
@@ -205,9 +206,6 @@ export function detectReasoningCapability(id: string, rawMeta?: Record<string, u
 
 	return REASONING_PATTERNS.some((pattern) => pattern.test(lower));
 }
-
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 
 const DEFAULT_THINKING_LEVELS: readonly ThinkingLevel[] = ["off", "minimal", "low", "medium", "high"];
 

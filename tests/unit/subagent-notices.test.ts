@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	createSubagentNotices,
 	renderSubagentNotice,
+	shouldAutoNotify,
 	SUBAGENT_NOTICE_HEADER,
 	type SubagentNoticeItem,
-} from "../../packages/keel/src/app/subagent-notices.js";
+} from "../../packages/keel/src/subagent-notices.js";
 
 /**
  * #1043：子代理完成通知的三条静默丢法（失败被吞、账本先记已通知、熔断直接丢）都要被守卫住。
@@ -72,6 +73,18 @@ afterEach(() => {
 	vi.useRealTimers();
 });
 
+describe("子代理完成通知：开关判据（所有引擎同一份）", () => {
+	it("默认通知：未传 / true 都算开", () => {
+		expect(shouldAutoNotify(undefined)).toBe(true);
+		expect(shouldAutoNotify(true)).toBe(true);
+	});
+
+	it("只有显式 false 与 manual 关掉", () => {
+		expect(shouldAutoNotify(false)).toBe(false);
+		expect(shouldAutoNotify("manual")).toBe(false);
+	});
+});
+
 describe("子代理完成通知：正文", () => {
 	it("带稳定标题、子代理身份与产出摘要", () => {
 		const text = renderSubagentNotice([item("sa-1", { output: "第一行\n第二行" })]);
@@ -89,6 +102,19 @@ describe("子代理完成通知：正文", () => {
 });
 
 describe("子代理完成通知：投递与提交点（#1043）", () => {
+	it("record 是可选口：会话自身已记终态的引擎可以不给", async () => {
+		const delivered: string[] = [];
+		const notices = createSubagentNotices({
+			now: () => 0,
+			deliver: async (parentId) => void delivered.push(parentId),
+			markNotified: () => {},
+			markNotifyFailed: () => {},
+			warn: () => {},
+		});
+		notices.enqueue({ parentId: "parent", cwd: "/work", isDisposed: () => false, item: item("sa-norec") });
+		await vi.advanceTimersByTimeAsync(400);
+		expect(delivered).toEqual(["parent"]);
+	});
 	it("合并窗口内多条只发一次，并且成功后才记 notifiedAt", async () => {
 		const h = harness();
 		enqueue(h, "sa-1");

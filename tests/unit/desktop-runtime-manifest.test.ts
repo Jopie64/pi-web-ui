@@ -157,11 +157,13 @@ describe("版本闸门", () => {
 		expect(selectPayload(parsed, { platform: "win32", arch: "x64", kind: "natives" })).toBeNull();
 	});
 
-	it("版本比较只看主次补丁", () => {
+	it("版本比较走单源：预发布低于同号正式版", () => {
 		expect(compareVersions("0.122.0", "0.121.9")).toBe(1);
 		expect(compareVersions("0.121.0", "0.122.0")).toBe(-1);
 		expect(compareVersions("1.0.0", "1.0.0")).toBe(0);
-		expect(compareVersions("0.122.0-beta.1", "0.122.0")).toBe(0);
+		// 曾经这里丢掉预发布标签而判「相等」，于是已装 rc 的用户永远升不到正式版。
+		expect(compareVersions("0.122.0-beta.1", "0.122.0")).toBe(-1);
+		expect(compareVersions("0.122.0", "0.122.0-beta.1")).toBe(1);
 	});
 });
 

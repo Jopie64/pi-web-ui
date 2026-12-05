@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { compareVersions as compareLoose, parseSemver } from "./version-compare.mjs";
 import { createWriteStream, existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -117,33 +118,12 @@ export async function assertUpgradeDirectory(cwd) {
 }
 
 export function compareVersions(left, right) {
-	const parse = (value) => {
-		const match = VERSION_PATTERN.exec(value);
-		if (!match) throw new CliUpgradeError(`Invalid semantic version: ${value}`);
-		const prerelease = match[4]?.slice(1).split(".") ?? [];
-		return { core: match.slice(1, 4).map(Number), prerelease };
-	};
-	const a = parse(left);
-	const b = parse(right);
-	for (let index = 0; index < 3; index++) {
-		if (a.core[index] !== b.core[index]) return a.core[index] > b.core[index] ? 1 : -1;
+	// 算法在 `shared/version-compare.ts`（镜像件 `./version-compare.mjs`）；这里只保留 CLI 的严格语义：
+	// `keel upgrade` 拿到非法版本串时要立刻报错，而不是当成 0 静默比较。
+	for (const value of [left, right]) {
+		if (!parseSemver(value)) throw new CliUpgradeError(`Invalid semantic version: ${value}`);
 	}
-	if (a.prerelease.length === 0 || b.prerelease.length === 0) {
-		return a.prerelease.length === b.prerelease.length ? 0 : a.prerelease.length ? -1 : 1;
-	}
-	for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index++) {
-		const x = a.prerelease[index];
-		const y = b.prerelease[index];
-		if (x === undefined) return -1;
-		if (y === undefined) return 1;
-		if (x === y) continue;
-		const xNumber = /^\d+$/.test(x);
-		const yNumber = /^\d+$/.test(y);
-		if (xNumber && yNumber) return Number(x) > Number(y) ? 1 : -1;
-		if (xNumber !== yNumber) return xNumber ? -1 : 1;
-		return x > y ? 1 : -1;
-	}
-	return 0;
+	return compareLoose(left, right);
 }
 
 async function fetchMetadata(requestedVersion, fetchImpl, timeoutMs) {

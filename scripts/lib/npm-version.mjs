@@ -3,24 +3,10 @@
 //
 // 口径见 scripts/check-npm-version.mjs 头部注释；这里只做「本地版本 vs registry 文档」的判定。
 
-/** 宽松版本比较：只比数值段；带预发布后缀的一律小于同号正式版。 */
-export function compareVersions(a, b) {
-	const split = (v) =>
-		String(v ?? "")
-			.split("-")[0]
-			.split(".")
-			.map((n) => parseInt(n, 10) || 0);
-	const pa = split(a);
-	const pb = split(b);
-	for (let i = 0; i < 3; i++) {
-		const d = (pa[i] ?? 0) - (pb[i] ?? 0);
-		if (d !== 0) return d;
-	}
-	const preA = String(a).includes("-");
-	const preB = String(b).includes("-");
-	if (preA === preB) return 0;
-	return preA ? -1 : 1;
-}
+/** 版本比较单源：`shared/version-compare.ts`（bin/scripts 走生成镜像件）。 */
+import { compareVersions } from "../../bin/lib/version-compare.mjs";
+
+export { compareVersions };
 
 /**
  * registry 文档 → 结论。

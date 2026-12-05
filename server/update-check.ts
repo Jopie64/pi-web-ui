@@ -11,16 +11,10 @@ export const NPM_DEFAULT_REGISTRY = "https://registry.npmjs.org";
 const FETCH_TIMEOUT_MS = 8_000;
 const CONCURRENCY = 5;
 
-export function compareVersions(a: string, b: string): number {
-	const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
-	const pb = b.split(".").map((n) => parseInt(n, 10) || 0);
-	for (let i = 0; i < 3; i++) {
-		const x = pa[i] ?? 0;
-		const y = pb[i] ?? 0;
-		if (x !== y) return x - y;
-	}
-	return 0;
-}
+/** 版本比较的实现在 `shared/version-compare.ts`（单源）；这里只保留既有的导出面。 */
+import { compareVersions } from "../shared/version-compare.js";
+
+export { compareVersions };
 
 export function parsePiVersionOutput(stdout: string): string | null {
 	const exact = stdout.match(/^\s*v?(\d+\.\d+\.\d+(?:[-+][\w.]+)*)\s*$/m)?.[1];

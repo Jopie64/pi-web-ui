@@ -3,6 +3,7 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import type { RouterAction, RouterJob } from "./group-router.js";
 import { modelSessionId } from "../model-session.js";
+import { isThinkingLevel } from "../../packages/keel/src/thinking-levels.js";
 
 export interface GroupRouterContext {
 	room: { id: string; name?: string };
@@ -118,8 +119,7 @@ export function createGroupRouterRuntime(options: GroupRouterRuntimeOptions) {
 			if (slash <= 0 || !config.model.slice(slash + 1).trim() || config.model.trim() !== config.model)
 				throw new Error("Group router requires an explicit provider/model");
 			const thinking = config.thinkingLevel;
-			if (!["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(thinking))
-				throw new Error(`Invalid router thinking level: ${thinking}`);
+			if (!isThinkingLevel(thinking)) throw new Error(`Invalid router thinking level: ${thinking}`);
 			if (
 				!Array.isArray(config.tools) ||
 				config.tools.some((name) => !Object.hasOwn(toolSchemas, name)) ||

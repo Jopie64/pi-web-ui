@@ -21,6 +21,12 @@ export const MIRRORS = [
 		guard: "tests/unit/bin-mirror.test.ts",
 	},
 	{
+		distPath: "dist/shared/version-compare.js",
+		targetPath: "bin/lib/version-compare.mjs",
+		source: "shared/version-compare.ts",
+		guard: "tests/unit/bin-mirror.test.ts",
+	},
+	{
 		distPath: "dist/shared/env-compat.js",
 		targetPath: "bin/lib/env-compat.mjs",
 		source: "shared/env-compat.ts",

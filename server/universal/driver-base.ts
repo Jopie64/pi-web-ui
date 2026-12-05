@@ -1,6 +1,7 @@
 import type { PromptAttachment, AgentEngineCapabilities, SlashCommandInfo } from "../protocol.js";
 import { DEFAULT_UNIVERSAL_CAPABILITIES } from "../engine-capabilities.js";
 import { turnCostOf, type CostBasis, type TurnCostInput, type TurnCostResult } from "./turn-cost.js";
+import { THINKING_LEVELS } from "../../packages/keel/src/thinking-levels.js";
 
 export interface AgentCapabilities {
 	supportsTreeFork?: boolean;
@@ -229,7 +230,7 @@ export abstract class BaseAgentDriver {
 	setInternalMcp?(_endpoint: InternalMcpEndpoint | null): void {}
 
 	getSupportedThinkingLevels?(_modelId?: string): string[] {
-		return ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+		return [...THINKING_LEVELS];
 	}
 
 	getEngineCapabilities(): AgentEngineCapabilities {

@@ -1,5 +1,6 @@
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import type { ContextCategory, ContextCategoryUsage, UiState } from "../../protocol.js";
+import { contextUsagePercent } from "../../context-usage-percent.js";
 
 /**
  * `AgentSession.getSessionStats()` 的窄面：只声明快照真的用到的字段。
@@ -233,12 +234,12 @@ export function statsOfSession(
 	}
 	const categories = contextTokens === null ? undefined : reconcile(weights, contextTokens);
 	const contextWindow = count(contextUsage?.contextWindow);
-	const percent =
+	// 引擎直接给了读数（且不是我们估的）就用它；否则走单源算法（取整 + 夹 100）。
+	const givenPercent =
 		typeof contextUsage?.percent === "number" && Number.isFinite(contextUsage.percent) && !estimated
 			? contextUsage.percent
-			: contextTokens !== null && contextWindow > 0
-				? (contextTokens / contextWindow) * 100
-				: null;
+			: null;
+	const percent = givenPercent ?? contextUsagePercent(contextTokens, contextWindow);
 	let softCapField: { softCap: number | null } | undefined;
 	if (softCapSettings) {
 		const m = (source as { model?: { provider?: unknown; id?: unknown } }).model;

@@ -12,7 +12,7 @@ import { getSubagentLedger, toLedgerEvidence } from "../subagent-ledger.js";
 import { collectTranscriptFacts, verifyEvidence } from "../subagent-evidence.js";
 import { conversationCommunication } from "../conversation-communication.js";
 import { communicateFrom, type CommunicationHostBundle } from "./communication-host.js";
-import { createSubagentNotices, type SubagentNoticeItem } from "./subagent-notices.js";
+import { createSubagentNotices, shouldAutoNotify, type SubagentNoticeItem } from "../subagent-notices.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { SessionRegistry } from "./session-registry.js";
@@ -261,7 +261,7 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 						bootId: "",
 						persisted: Boolean(spec.persist),
 					});
-					if (spec.notifyOnDone !== false && spec.notifyOnDone !== "manual") {
+					if (shouldAutoNotify(spec.notifyOnDone)) {
 						enqueueParentNotice(ownerRuntime, parentId, {
 							id: child.id,
 							type: spec.type,
@@ -294,7 +294,7 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 						bootId: "",
 						persisted: Boolean(spec.persist),
 					});
-					if (spec.notifyOnDone !== false && spec.notifyOnDone !== "manual") {
+					if (shouldAutoNotify(spec.notifyOnDone)) {
 						enqueueParentNotice(ownerRuntime, parentId, {
 							id: child.id,
 							type: spec.type,

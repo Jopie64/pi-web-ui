@@ -1,0 +1,314 @@
+/**
+ * 引擎席位服务（EngineService 的共享脚手架）：一个客户端一个 `UniversalSession`、Socket 计数、
+ * 静默/恢复、席位接管、插件钩子与引擎状态投影。
+ *
+ * 为什么抽出来：`UniversalAgentService`（claude/codex/agy/opencode）与 `DurableAgentService`
+ * 本来是两个各自 260+ 行、逐行相同的副本，且**已经分叉出真 bug**——
+ * - `detach(clientId, send?)`：universal 在无 `send` 时 dispose + 摘除，durable 永不清理（幽灵席位）；
+ * - `applyPluginMarkers()`：durable 是空实现，插件标记变更后 durable 会话不重推设置；
+ * - `activeConversations()`：universal 数「有活回合的对话」，durable 数「在跑的席位」（同一席多条对话只算 1）；
+ * - `getMessagesOfConversation()` / `getCapabilities()`：durable 干脆没有，history 读取与引擎能力帧拿不到。
+ *
+ * 现在这些只有一份实现，子类只提供两个差异点：引擎 id（决定 store / plans 文件名）与 `createDriver`。
+ *
+ * 边界：本类只管**席位**（谁开着、算不算静默、能不能接管），不碰单条对话的状态机（那在 `UniversalSession`）。
+ */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { PlanStore } from "../../packages/keel/src/domains/goals/plan-store.js";
+import type { DispatchSession, EngineService } from "../engine-service.js";
+import type {
+	AgentEngineCapabilities,
+	ElsewhereRunning,
+	ServerMessage,
+	ToolBridgeEngineId,
+	UiMessage,
+	UiServiceInfo,
+} from "../protocol.js";
+import type { ClientStateStore } from "../client-state.js";
+import type {
+	PluginCommandDef,
+	PluginConversationQuery,
+	PluginConversationSnapshot,
+	PluginRunEvent,
+} from "../plugins.js";
+import type { BackgroundTaskService } from "../background-task-service.js";
+import type { SchedulerStore } from "../scheduler-tasks.js";
+import type { ClaimStore } from "../claim-store.js";
+import { getAppVersion } from "../pkg-info.js";
+import { UniversalSessionStore } from "./session-store.js";
+import {
+	isSeatHeldByOther,
+	listSeatElsewhere,
+	takeOverSeatConversation,
+	type SeatTakeoverDeps,
+} from "./seat-takeover.js";
+import { UniversalSession } from "./universal-session.js";
+import type { BaseAgentDriver } from "./driver-base.js";
+
+export type DriverFactory = (cwd: string) => BaseAgentDriver;
+
+export interface EngineSeatServiceOptions {
+	cwd: string;
+	dataDir: string;
+	agentDir?: string;
+	stateStore?: ClientStateStore;
+	backgroundTasks?: BackgroundTaskService;
+	internalMcpUrl?: () => string | null;
+	/** 引擎 id：决定 store 与 plans 文件名（同一 dataDir 下每个引擎各一份）。 */
+	engine: ToolBridgeEngineId;
+	/** 新建会话用的驱动；`driverFactory` 也用它给子代理/新对话造驱动。 */
+	createDriver: DriverFactory;
+	/** 还没有任何席位时 `getCapabilities()` 的答复（每个引擎自己的默认能力集）。 */
+	capabilities: AgentEngineCapabilities;
+}
+
+export abstract class EngineSeatService implements EngineService {
+	protected readonly cwd: string;
+	protected readonly dataDir: string;
+	protected readonly agentDir?: string;
+	protected readonly stateStore?: ClientStateStore;
+	protected readonly backgroundTasks?: BackgroundTaskService;
+	protected readonly internalMcpUrl?: () => string | null;
+	protected readonly engine: ToolBridgeEngineId;
+	protected readonly driverFactory: DriverFactory;
+	protected readonly store: UniversalSessionStore;
+	protected readonly planStore: PlanStore;
+	protected readonly fallbackCapabilities: AgentEngineCapabilities;
+	protected readonly sessions = new Map<string, UniversalSession>();
+
+	private quiesced = false;
+	private quiescedSince?: number;
+	private socketCount = 0;
+
+	pluginToolsProvider?: (cwd?: string) => unknown[];
+	pluginCommandsProvider?: () => PluginCommandDef[];
+	/** 定时任务调度存储（宿主单源，`wireEngineHooks` 构造后立刻塞进来）：工具桥接据此装 `schedule`。 */
+	schedulerStore?: SchedulerStore;
+	/** 并行认领表（全局单源，`wireEngineHooks` 构造后立刻塞进来）：工具桥接据此装 `claim_files`。 */
+	claimStore?: ClaimStore;
+	onQuit?: () => boolean;
+	onRunEvent?: (event: PluginRunEvent) => void;
+	onConversationChanged?: () => void;
+
+	constructor(opts: EngineSeatServiceOptions) {
+		this.cwd = opts.cwd;
+		this.dataDir = opts.dataDir;
+		this.agentDir = opts.agentDir;
+		this.stateStore = opts.stateStore;
+		this.backgroundTasks = opts.backgroundTasks;
+		this.internalMcpUrl = opts.internalMcpUrl;
+		this.engine = opts.engine;
+		this.driverFactory = opts.createDriver;
+		this.store = new UniversalSessionStore(opts.dataDir, opts.engine);
+		this.planStore = new PlanStore({ file: join(opts.dataDir, `plans-${opts.engine}.json`) });
+		this.fallbackCapabilities = opts.capabilities;
+	}
+
+	async attach(clientId: string, send: (msg: ServerMessage) => void): Promise<DispatchSession> {
+		let session = this.sessions.get(clientId);
+		if (!session) {
+			const effectiveCwd = this.attachCwd(clientId);
+			session = new UniversalSession({
+				clientId,
+				cwd: effectiveCwd,
+				dataDir: this.dataDir,
+				agentDir: this.agentDir,
+				send,
+				store: this.store,
+				planStore: this.planStore,
+				stateStore: this.stateStore,
+				driver: this.driverFactory(effectiveCwd),
+				driverFactory: this.driverFactory,
+				engine: this.engine,
+				backgroundTasks: this.backgroundTasks,
+				internalMcpUrl: this.internalMcpUrl,
+				pluginToolsProvider: (cwd) => this.pluginToolsProvider?.(cwd) ?? [],
+				pluginCommandsProvider: () => this.pluginCommandsProvider?.() ?? [],
+				onQuit: () => this.onQuit?.() ?? false,
+				onRunEvent: (event) => this.onRunEvent?.(event),
+				onConversationChanged: () => this.onConversationChanged?.(),
+				elsewhere: () => listSeatElsewhere(this.sessions, clientId),
+				isHeldElsewhere: (convId) => isSeatHeldByOther(this.sessions, clientId, convId),
+				schedulerStore: () => this.schedulerStore,
+				claimStore: () => this.claimStore,
+			});
+			this.sessions.set(clientId, session);
+		}
+		session.attachSink(send);
+		return session;
+	}
+
+	/** 席位恢复时的 cwd：沿用该客户端上次记住的项目（不存在就回到服务端 cwd）。 */
+	private attachCwd(clientId: string): string {
+		let effectiveCwd = this.cwd;
+		const saved = this.stateStore?.get(clientId);
+		if (saved?.lastCwd && saved.lastCwd !== this.cwd) {
+			try {
+				if (existsSync(saved.lastCwd)) effectiveCwd = saved.lastCwd;
+			} catch {}
+		}
+		if (typeof this.stateStore?.remember === "function") {
+			this.stateStore.remember(clientId, effectiveCwd, { promote: false, clearTombstone: false });
+		}
+		return effectiveCwd;
+	}
+
+	/** 无 `send` = 整个席位下线（不只是摘一个 sink）：两个引擎必须同语义，否则会留幽灵会话。 */
+	detach(clientId: string, send?: (msg: ServerMessage) => void): void {
+		const session = this.sessions.get(clientId);
+		if (!session) return;
+		if (send) {
+			session.detachSink(send);
+			return;
+		}
+		session.dispose();
+		this.sessions.delete(clientId);
+	}
+
+	get(clientId: string): DispatchSession | undefined {
+		return this.sessions.get(clientId);
+	}
+
+	holdsConversation(clientId: string, convId: string): boolean {
+		return Boolean(
+			this.sessions
+				.get(clientId)
+				?.heldConversations()
+				.some((c) => c.id === convId),
+		);
+	}
+
+	readConversationForPlugins(opts?: PluginConversationQuery): PluginConversationSnapshot | null {
+		const targetId = opts?.clientId;
+		if (targetId) return this.sessions.get(targetId)?.readConversationForPlugins({ clientId: targetId }) ?? null;
+		let latest: PluginConversationSnapshot | null = null;
+		for (const session of this.sessions.values()) {
+			const snap = session.readConversationForPlugins();
+			if (snap && !snap.isSubagent && (!latest || snap.at > latest.at)) latest = snap;
+		}
+		return latest;
+	}
+
+	async disposeAll(): Promise<void> {
+		for (const session of this.sessions.values()) session.dispose();
+		this.sessions.clear();
+	}
+
+	recordInterruptedRuns(): void {}
+
+	/** 引擎内部的跨页会话表：本引擎里别的席位还开着的对话（与 pi 的「另一处」行同一份语义）。 */
+	listExternalRunning(excludeClientId: string): ElsewhereRunning[] {
+		return listSeatElsewhere(this.sessions, excludeClientId);
+	}
+
+	async takeOverConversation(targetId: string, ownerId: string, convId: string): Promise<boolean> {
+		return takeOverSeatConversation(this.seatTakeoverDeps(), targetId, ownerId, convId);
+	}
+
+	private seatTakeoverDeps(): SeatTakeoverDeps {
+		return {
+			sessions: this.sessions,
+			notifyChanged: (excludeClientId?: string) => {
+				for (const [clientId, session] of this.sessions) {
+					if (clientId !== excludeClientId) session.republishConversations();
+				}
+			},
+		};
+	}
+
+	noteSocketOpen(): void {
+		this.socketCount++;
+	}
+
+	noteSocketClose(): void {
+		this.socketCount = Math.max(0, this.socketCount - 1);
+	}
+
+	isQuiesced(): boolean {
+		return this.quiesced;
+	}
+
+	quiesce(): void {
+		this.quiesced = true;
+		this.quiescedSince = Date.now();
+	}
+
+	unquiesce(): void {
+		this.quiesced = false;
+		this.quiescedSince = undefined;
+	}
+
+	quiesceInfo(): { quiesced: boolean; quiescedSince?: number } {
+		return { quiesced: this.quiesced, quiescedSince: this.quiescedSince };
+	}
+
+	serviceStatus(): {
+		pid: number;
+		version: string;
+		cwd: string;
+		quiesced: boolean;
+		quiescedSince?: number;
+		connectedClients: number;
+		activeConversations: number;
+		pendingMessages: number;
+		service: UiServiceInfo | null;
+	} {
+		return {
+			pid: process.pid,
+			version: getAppVersion(),
+			cwd: this.cwd,
+			quiesced: this.quiesced,
+			quiescedSince: this.quiescedSince,
+			connectedClients: this.socketCount,
+			activeConversations: this.activeConversations(),
+			pendingMessages: this.pendingMessages(),
+			service: null,
+		};
+	}
+
+	/** 口径只有一个：**有活回合的对话数**（不是「在跑的席位数」——一个席位可以同时跑多条对话）。 */
+	activeConversations(): number {
+		let count = 0;
+		for (const session of this.sessions.values()) count += session.activeConversations();
+		return count;
+	}
+
+	pendingMessages(): number {
+		return 0;
+	}
+
+	applyPluginAgentTools(): void {
+		for (const session of this.sessions.values()) session.pushSettings();
+	}
+
+	applyPluginCommandCatalog(): void {}
+
+	applyPluginMarkers(): void {
+		for (const session of this.sessions.values()) session.pushSettings();
+	}
+
+	refreshBackgroundServers(): void {
+		for (const session of this.sessions.values()) void session.listBgServers();
+	}
+
+	async setLocale(clientId: string, locale: string): Promise<void> {
+		const session = this.sessions.get(clientId);
+		if (session) await session.setLocale(locale);
+	}
+
+	getCapabilities(): AgentEngineCapabilities {
+		const first = this.sessions.values().next().value;
+		return first ? first.getCapabilities() : this.fallbackCapabilities;
+	}
+
+	getMessagesOfConversation(convId: string): UiMessage[] | undefined {
+		if (!convId) return undefined;
+		for (const session of this.sessions.values()) {
+			const messages = session.getMessagesOfConversation(convId);
+			if (messages !== undefined) return messages;
+		}
+		const conv = this.store.loadConversation(this.cwd, convId);
+		return conv ? [...conv.messages] : undefined;
+	}
+}

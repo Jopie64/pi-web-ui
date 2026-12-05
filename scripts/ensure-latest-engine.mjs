@@ -14,6 +14,7 @@
  *   不依赖 shell 的 `||` 语义（cmd / PowerShell 行为不一致）。
  * - `--check-only`：落后时 exit 1（给 CI 用）；`--allow-outdated`：直接跳过。
  */
+import { compareVersions } from "../bin/lib/version-compare.mjs";
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -34,18 +35,6 @@ function parseArgs(argv) {
 		else if (arg === "--allow-outdated") out.allowOutdated = true;
 	}
 	return out;
-}
-
-/** 与 server/sdk-origin.ts compareVersions 同语义的数字分段比较。 */
-export function compareVersions(a, b) {
-	const pa = String(a ?? "").split(".");
-	const pb = String(b ?? "").split(".");
-	for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
-		const na = Number.parseInt(pa[i] ?? "0", 10) || 0;
-		const nb = Number.parseInt(pb[i] ?? "0", 10) || 0;
-		if (na !== nb) return na < nb ? -1 : 1;
-	}
-	return 0;
 }
 
 function readInstalledVersion() {

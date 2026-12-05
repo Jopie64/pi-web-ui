@@ -1,6 +1,7 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { ServerMessage, SlashCommandInfo } from "./protocol.js";
 import type { PluginCommandDef } from "./plugins.js";
+import { THINKING_LEVELS } from "../packages/keel/src/thinking-levels.js";
 
 export interface SlashHost {
 	emit: (msg: ServerMessage) => void;
@@ -407,8 +408,7 @@ export class SlashCommandsService {
 					最大: "max",
 				};
 				const level = ALIAS[args.trim().toLowerCase()];
-				const validList =
-					supported && supported.length > 0 ? supported : ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+				const validList = supported && supported.length > 0 ? supported : [...THINKING_LEVELS];
 				if (!level || !validList.includes(level)) {
 					const avail = validList.join(" / ");
 					this.host.emit({

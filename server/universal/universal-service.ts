@@ -1,70 +1,20 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { PlanStore } from "../../packages/keel/src/domains/goals/plan-store.js";
-import type { EngineService, DispatchSession } from "../engine-service.js";
-import type {
-	ElsewhereRunning,
-	ServerMessage,
-	UiMessage,
-	UiServiceInfo,
-	AgentEngineCapabilities,
-	ToolBridgeEngineId,
-} from "../protocol.js";
-import type { ClientStateStore } from "../client-state.js";
-import type {
-	PluginCommandDef,
-	PluginConversationQuery,
-	PluginConversationSnapshot,
-	PluginRunEvent,
-} from "../plugins.js";
-import { UniversalSessionStore } from "./session-store.js";
-import {
-	isSeatHeldByOther,
-	listSeatElsewhere,
-	takeOverSeatConversation,
-	type SeatTakeoverDeps,
-} from "./seat-takeover.js";
-import { UniversalSession } from "./universal-session.js";
-import type { BaseAgentDriver } from "./driver-base.js";
-import { MockAgentDriver } from "./drivers/mock-driver.js";
+/**
+ * 通用引擎（claude / codex / agy / opencode …）的 EngineService 实现。
+ *
+ * 席位脚手架（attach / detach / 静默 / 接管 / 插件钩子 / 状态投影）全在
+ * `engine-seat-service.ts`（与 durable 共用一份）；这里只声明本引擎的两个差异：
+ * 引擎 id 与「造驱动」的方式（默认给 Mock，供测试与无 CLI 环境）。
+ */
 import { DEFAULT_UNIVERSAL_CAPABILITIES } from "../engine-capabilities.js";
-import { getAppVersion } from "../pkg-info.js";
+import type { ClientStateStore } from "../client-state.js";
 import type { BackgroundTaskService } from "../background-task-service.js";
-import type { SchedulerStore } from "../scheduler-tasks.js";
-import type { ClaimStore } from "../claim-store.js";
+import type { ToolBridgeEngineId } from "../protocol.js";
+import { MockAgentDriver } from "./drivers/mock-driver.js";
+import { EngineSeatService, type DriverFactory } from "./engine-seat-service.js";
 
-export type DriverFactory = (cwd: string) => BaseAgentDriver;
+export type { DriverFactory } from "./engine-seat-service.js";
 
-export class UniversalAgentService implements EngineService {
-	private readonly cwd: string;
-	private readonly dataDir: string;
-	private readonly store: UniversalSessionStore;
-	private readonly planStore: PlanStore;
-	private readonly stateStore?: ClientStateStore;
-	private readonly driverFactory: DriverFactory;
-	private readonly sessions = new Map<string, UniversalSession>();
-	private readonly agentDir?: string;
-	private readonly engine: ToolBridgeEngineId;
-	private readonly backgroundTasks?: BackgroundTaskService;
-	private readonly internalMcpUrl?: () => string | null;
-
-	private quiesced = false;
-	private quiescedSince?: number;
-	private socketCount = 0;
-
-	pluginToolsProvider?: (cwd?: string) => unknown[];
-	pluginCommandsProvider?: () => PluginCommandDef[];
-	/**
-	 * 定时任务调度存储（宿主单源，组合根 `wireEngineHooks` 构造后立刻塞进来）。
-	 * 有它才会给工具桥接装 `schedule`：调度器只有一个，list/cancel 看到的是同一批任务。
-	 */
-	schedulerStore?: SchedulerStore;
-	/** 并行认领表（全局单源，`wireEngineHooks` 构造后立刻塞进来）：工具桥接据此装 `claim_files`。 */
-	claimStore?: ClaimStore;
-	onQuit?: () => boolean;
-	onRunEvent?: (event: PluginRunEvent) => void;
-	onConversationChanged?: () => void;
-
+export class UniversalAgentService extends EngineSeatService {
 	constructor(opts: {
 		cwd: string;
 		dataDir: string;
@@ -75,227 +25,16 @@ export class UniversalAgentService implements EngineService {
 		backgroundTasks?: BackgroundTaskService;
 		internalMcpUrl?: () => string | null;
 	}) {
-		this.cwd = opts.cwd;
-		this.dataDir = opts.dataDir;
-		this.agentDir = opts.agentDir;
-		this.engine = opts.engine ?? "claude";
-		this.backgroundTasks = opts.backgroundTasks;
-		this.internalMcpUrl = opts.internalMcpUrl;
-		this.store = new UniversalSessionStore(opts.dataDir, this.engine);
-		this.planStore = new PlanStore({ file: join(opts.dataDir, `plans-${this.engine}.json`) });
-		this.stateStore = opts.stateStore;
-		this.driverFactory = opts.driverFactory ?? ((cwd: string) => new MockAgentDriver(cwd));
-	}
-
-	async attach(clientId: string, send: (msg: ServerMessage) => void): Promise<DispatchSession> {
-		let session = this.sessions.get(clientId);
-		if (!session) {
-			let effectiveCwd = this.cwd;
-			const saved = this.stateStore?.get(clientId);
-			if (saved?.lastCwd && saved.lastCwd !== this.cwd) {
-				try {
-					if (existsSync(saved.lastCwd)) {
-						effectiveCwd = saved.lastCwd;
-					}
-				} catch {}
-			}
-			if (typeof this.stateStore?.remember === "function") {
-				this.stateStore.remember(clientId, effectiveCwd, { promote: false, clearTombstone: false });
-			}
-
-			const driver = this.driverFactory(effectiveCwd);
-			session = new UniversalSession({
-				clientId,
-				cwd: effectiveCwd,
-				dataDir: this.dataDir,
-				agentDir: this.agentDir,
-				send,
-				store: this.store,
-				planStore: this.planStore,
-				stateStore: this.stateStore,
-				driver,
-				driverFactory: this.driverFactory,
-				engine: this.engine,
-				backgroundTasks: this.backgroundTasks,
-				internalMcpUrl: this.internalMcpUrl,
-				pluginToolsProvider: (cwd) => this.pluginToolsProvider?.(cwd) ?? [],
-				pluginCommandsProvider: () => this.pluginCommandsProvider?.() ?? [],
-				onQuit: () => this.onQuit?.() ?? false,
-				onRunEvent: (event) => this.onRunEvent?.(event),
-				onConversationChanged: () => this.onConversationChanged?.(),
-				elsewhere: () => listSeatElsewhere(this.sessions, clientId),
-				isHeldElsewhere: (convId) => isSeatHeldByOther(this.sessions, clientId, convId),
-				schedulerStore: () => this.schedulerStore,
-				claimStore: () => this.claimStore,
-			});
-			this.sessions.set(clientId, session);
-			session.attachSink(send);
-		} else {
-			session.attachSink(send);
-		}
-		return session;
-	}
-
-	detach(clientId: string, send?: (msg: ServerMessage) => void): void {
-		const session = this.sessions.get(clientId);
-		if (session) {
-			if (send) {
-				session.detachSink(send);
-			} else {
-				session.dispose();
-				this.sessions.delete(clientId);
-			}
-		}
-	}
-
-	get(clientId: string): DispatchSession | undefined {
-		return this.sessions.get(clientId);
-	}
-	holdsConversation(clientId: string, convId: string): boolean {
-		return Boolean(
-			this.sessions
-				.get(clientId)
-				?.heldConversations()
-				.some((c) => c.id === convId),
-		);
-	}
-
-	readConversationForPlugins(opts?: PluginConversationQuery): PluginConversationSnapshot | null {
-		const targetId = opts?.clientId;
-		if (targetId) return this.sessions.get(targetId)?.readConversationForPlugins({ clientId: targetId }) ?? null;
-		let latest: PluginConversationSnapshot | null = null;
-		for (const session of this.sessions.values()) {
-			const snap = session.readConversationForPlugins();
-			if (snap && !snap.isSubagent && (!latest || snap.at > latest.at)) latest = snap;
-		}
-		return latest;
-	}
-
-	async disposeAll(): Promise<void> {
-		for (const session of this.sessions.values()) {
-			session.dispose();
-		}
-		this.sessions.clear();
-	}
-
-	recordInterruptedRuns(): void {}
-
-	/** 引擎内部的跨页会话表：本引擎里别的席位还开着的对话（与 pi 的「另一处」行同一份语义）。 */
-	listExternalRunning(excludeClientId: string): ElsewhereRunning[] {
-		return listSeatElsewhere(this.sessions, excludeClientId);
-	}
-
-	/** 席位间过户：先让原席位放手，再由本席位接手（见 `seat-takeover.ts`）。 */
-	async takeOverConversation(targetId: string, ownerId: string, convId: string): Promise<boolean> {
-		return takeOverSeatConversation(this.seatTakeoverDeps(), targetId, ownerId, convId);
-	}
-
-	private seatTakeoverDeps(): SeatTakeoverDeps {
-		return {
-			sessions: this.sessions,
-			notifyChanged: (excludeClientId?: string) => {
-				for (const [clientId, session] of this.sessions) {
-					if (clientId !== excludeClientId) session.republishConversations();
-				}
-			},
-		};
-	}
-
-	noteSocketOpen(): void {
-		this.socketCount++;
-	}
-
-	noteSocketClose(): void {
-		this.socketCount = Math.max(0, this.socketCount - 1);
-	}
-
-	isQuiesced(): boolean {
-		return this.quiesced;
-	}
-
-	quiesce(): void {
-		this.quiesced = true;
-		this.quiescedSince = Date.now();
-	}
-
-	unquiesce(): void {
-		this.quiesced = false;
-		this.quiescedSince = undefined;
-	}
-
-	quiesceInfo(): { quiesced: boolean; quiescedSince?: number } {
-		return { quiesced: this.quiesced, quiescedSince: this.quiescedSince };
-	}
-
-	serviceStatus(): {
-		pid: number;
-		version: string;
-		cwd: string;
-		quiesced: boolean;
-		quiescedSince?: number;
-		connectedClients: number;
-		activeConversations: number;
-		pendingMessages: number;
-		service: UiServiceInfo | null;
-	} {
-		return {
-			pid: process.pid,
-			version: getAppVersion(),
-			cwd: this.cwd,
-			quiesced: this.quiesced,
-			quiescedSince: this.quiescedSince,
-			connectedClients: this.socketCount,
-			activeConversations: this.activeConversations(),
-			pendingMessages: this.pendingMessages(),
-			service: null,
-		};
-	}
-
-	activeConversations(): number {
-		let count = 0;
-		for (const s of this.sessions.values()) {
-			count += s.activeConversations();
-		}
-		return count;
-	}
-
-	pendingMessages(): number {
-		return 0;
-	}
-
-	applyPluginAgentTools(): void {
-		for (const session of this.sessions.values()) session.pushSettings();
-	}
-
-	applyPluginCommandCatalog(): void {}
-
-	applyPluginMarkers(): void {
-		for (const session of this.sessions.values()) {
-			session.pushSettings();
-		}
-	}
-
-	refreshBackgroundServers(): void {}
-
-	async setLocale(clientId: string, locale: string): Promise<void> {
-		const session = this.sessions.get(clientId);
-		if (session) {
-			await session.setLocale(locale);
-		}
-	}
-
-	getCapabilities(): AgentEngineCapabilities {
-		const first = this.sessions.values().next().value;
-		return first ? first.getCapabilities() : DEFAULT_UNIVERSAL_CAPABILITIES;
-	}
-
-	getMessagesOfConversation(convId: string): UiMessage[] | undefined {
-		if (!convId) return undefined;
-		for (const session of this.sessions.values()) {
-			const messages = session.getMessagesOfConversation(convId);
-			if (messages !== undefined) return messages;
-		}
-		const conv = this.store.loadConversation(this.cwd, convId);
-		return conv ? [...conv.messages] : undefined;
+		super({
+			cwd: opts.cwd,
+			dataDir: opts.dataDir,
+			agentDir: opts.agentDir,
+			stateStore: opts.stateStore,
+			backgroundTasks: opts.backgroundTasks,
+			internalMcpUrl: opts.internalMcpUrl,
+			engine: opts.engine ?? "claude",
+			createDriver: opts.driverFactory ?? ((cwd: string) => new MockAgentDriver(cwd)),
+			capabilities: DEFAULT_UNIVERSAL_CAPABILITIES,
+		});
 	}
 }

@@ -155,6 +155,9 @@ import {
 	CONVERSATION_TOOL_NAME,
 } from "../subagents.js";
 import type { SettleWakeReason } from "../subagent-settle.js";
+import { createSubagentNotices, shouldAutoNotify, type SubagentNotices } from "../subagent-notices.js";
+import { contextUsagePercent, type ContextWindowSource } from "../../packages/keel/src/context-usage-percent.js";
+import { THINKING_LEVELS } from "../../packages/keel/src/thinking-levels.js";
 import {
 	recordSubagentHandoff,
 	formatSubagentHandoffMessage,
@@ -363,7 +366,7 @@ function snapshotProductOf(state: UiState): SnapshotProduct {
 
 function clampThinkingLevelToSupported(supported: string[], current: string): string {
 	if (supported.includes(current)) return current;
-	const order = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+	const order: readonly string[] = THINKING_LEVELS;
 	const curIdx = order.indexOf(current);
 	if (curIdx === -1) return supported[0] ?? "off";
 	for (let i = curIdx; i < order.length; i++) {
@@ -494,6 +497,8 @@ export class UniversalSession implements DispatchSession {
 	private readonly subagentDrivers = new Map<string, BaseAgentDriver>();
 	private subagentHandoffs: SubagentHandoffRecord[] = [];
 	private readonly subagentWaitListeners = new Set<() => void>();
+	/** 完成通知的合并/熔断/提交点与 pi 引擎同一份实现；本层只提供口（见 `noteConversation`）。 */
+	private readonly subagentNotices: SubagentNotices;
 	public readonly subagentHost: SubagentToolHost;
 	public readonly webUi: WebUIContext;
 	private readonly updater: UpdateChecker;
@@ -576,6 +581,13 @@ export class UniversalSession implements DispatchSession {
 		assertEngineWorkspaceSupported(this.sandboxes, this.cwd, this.engine);
 		void this.refreshWorktreeInfo();
 		this.lang = opts.lang ?? "zh";
+		this.subagentNotices = createSubagentNotices({
+			now: () => Date.now(),
+			deliver: (parentId, text) => this.noteConversation(parentId, text),
+			markNotified: (runId) => this.markSubagentNotified(runId),
+			markNotifyFailed: (runId, reason) => this.markSubagentNotifyFailed(runId, reason),
+			warn: (text, textEn) => this.emitNotice("warning", text, textEn),
+		});
 		this.webUi = new WebUIContext((msg) => this.send(msg));
 		this.updater = createUpdateChecker({
 			agentDir: this.agentDir,
@@ -711,7 +723,7 @@ export class UniversalSession implements DispatchSession {
 			getSupportedThinkingLevels: () =>
 				typeof this.driver.getSupportedThinkingLevels === "function"
 					? this.driver.getSupportedThinkingLevels(this.currentModel)
-					: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+					: [...THINKING_LEVELS],
 			reload: async () => {
 				await this.reloadSessionResources();
 			},
@@ -1011,14 +1023,21 @@ export class UniversalSession implements DispatchSession {
 	 * 上下文占用的唯一写法：引擎给「已用 / 窗口」，百分比只在这里算。
 	 * 回合结束（`finalizeTurn`）与回合进行中（`onUsageUpdate`）走同一支。
 	 */
-	private applyContextUsage(conv: UniversalConversation, tokens: number | null, contextWindow?: number): void {
+	private applyContextUsage(
+		conv: UniversalConversation,
+		tokens: number | null,
+		contextWindow?: number,
+		source?: ContextWindowSource,
+	): void {
 		this.noteRuntimeContextWindow(contextWindow);
 		const stats = this.ensureStats(conv);
 		const win = contextWindow ?? stats.contextUsage.contextWindow ?? this.resolveCurrentModelContextWindow();
 		stats.contextUsage = {
 			tokens,
 			contextWindow: win,
-			percent: tokens !== null && win > 0 ? Math.min(100, Math.round((tokens / win) * 100)) : null,
+			percent: contextUsagePercent(tokens, win),
+			contextWindowSource:
+				source ?? stats.contextUsage.contextWindowSource ?? this.resolveCurrentModelContextMeta().source,
 		};
 	}
 
@@ -1198,16 +1217,12 @@ export class UniversalSession implements DispatchSession {
 			cost: 0,
 			contextUsage: { tokens: null, contextWindow: win, percent: null, contextWindowSource: ctxMeta.source },
 		};
+		// 出帧这一层只做「换成当前模型的窗口」：窗口来源在 `applyContextUsage` 落过一次，百分比走单源算法。
 		const contextUsage = {
 			...convStats.contextUsage,
 			contextWindow: win,
-			contextWindowSource:
-				(convStats.contextUsage as { contextWindowSource?: "discovered" | "override" | "unknown" })
-					.contextWindowSource ?? ctxMeta.source,
-			percent:
-				convStats.contextUsage.tokens !== null && win > 0
-					? Math.min(100, Math.round((convStats.contextUsage.tokens / win) * 100))
-					: null,
+			contextWindowSource: convStats.contextUsage.contextWindowSource ?? ctxMeta.source,
+			percent: contextUsagePercent(convStats.contextUsage.tokens, win),
 		};
 		// 帧里的 `messages` 必须是**出帧那一刻**的快照（`conv.messages` 会继续长，模块外可能延后序列化）。
 		const activeTurn = this.activeTurns.get(conv.id);
@@ -1240,7 +1255,7 @@ export class UniversalSession implements DispatchSession {
 			availableThinkingLevels:
 				typeof this.driver.getSupportedThinkingLevels === "function"
 					? this.driver.getSupportedThinkingLevels(this.currentModel)
-					: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+					: [...THINKING_LEVELS],
 			queue: {
 				steering: [],
 				followUp: activeTurn?.followUpQueue.map((q) => q.text) ?? [],
@@ -3306,8 +3321,7 @@ export class UniversalSession implements DispatchSession {
 			cwd,
 			ownerId: this.clientId,
 			conversationId,
-			// 派单：外部引擎没有 SDK 的 `conversation`，`delegate_task` 是它们唯一能派给
-			// 宿主侧模板/模型的入口（issue #1079）。
+			// 派单：桥接给外部引擎的就是标准引擎那个 `conversation`（宿主侧模板/模型，issue #1079）。
 			subagents: this.subagentHost,
 			...(this.driver.capabilities.nativeAskUser ? {} : { askUser: this.askUserForConversation(conversationId) }),
 			getLang: () => this.lang as ServerLang,
@@ -4721,6 +4735,65 @@ export class UniversalSession implements DispatchSession {
 		}
 	}
 
+	/**
+	 * 子代理完成通知的外投口（与 pi 引擎 `ClientRuntime.noteConversation` 同语义、同一个调用契约）：
+	 * 回合在跑 → 排队等本轮收尾（**绝不 abort 用户正在看的那一轮**）；空闲 → 开新一轮。
+	 * 投不进去（对话没了 / 只读 / 已释放）就抛错，让投递方记「未通知」而不是谎报已通知。
+	 */
+	async noteConversation(conversationId: string, text: string): Promise<void> {
+		if (this.disposed) throw new Error("session is disposed");
+		const conv = this.conversations.get(conversationId) ?? this.resolveConversationAcrossProjects(conversationId).conv;
+		if (!conv) throw new Error(`conversation ${conversationId} is no longer available`);
+		if (conv.subagentReadOnly) throw new Error(`conversation ${conversationId} is read-only`);
+		if (this.switchingProject) throw new Error("workspace is switching");
+		if (this.conversationAborts.has(conv.id)) throw new Error(`conversation ${conv.id} is stopping`);
+		const turn = this.activeTurns.get(conv.id);
+		if (turn) {
+			turn.followUpQueue.push(createQueuedEntry(text));
+			this.flushSnapshot();
+			return;
+		}
+		await this.prompt(text, undefined, false, conv);
+	}
+
+	/**
+	 * 子代理收口 → 登记通知。开关、合并、熔断、提交点全在 `subagent-notices.ts`（单源），
+	 * 本方法只做「能不能发」的白名单判断：被 stop 的不发，`notifyOnDone:false` 的不发。
+	 */
+	private notifySubagentSettled(conv: UniversalConversation, state: "done" | "failed", error?: string): void {
+		const parentId = conv.subagentParentId;
+		if (!parentId || conv.subagentCanceled) return;
+		if (!shouldAutoNotify(conv.subagentNotifyOnDone)) return;
+		this.subagentNotices.enqueue({
+			parentId,
+			cwd: conv.cwd ?? this.cwd,
+			isDisposed: () => this.disposed,
+			item: {
+				id: conv.id,
+				type: conv.subagentType ?? "general",
+				title: conv.title,
+				state,
+				output: this.extractSubagentOutput(conv),
+				...(error ? { error } : {}),
+			},
+		});
+	}
+
+	private markSubagentNotified(runId: string): void {
+		const conv = this.conversations.get(runId);
+		if (!conv || conv.subagentNotifyAt) return;
+		conv.subagentNotifyAt = Date.now();
+		conv.subagentNotifyError = undefined;
+		if (!conv.isEphemeral) this.store.queueWrite(conv.cwd ?? this.cwd, conv);
+	}
+
+	private markSubagentNotifyFailed(runId: string, reason: string): void {
+		const conv = this.conversations.get(runId);
+		if (!conv) return;
+		conv.subagentNotifyError = reason;
+		if (!conv.isEphemeral) this.store.queueWrite(conv.cwd ?? this.cwd, conv);
+	}
+
 	async spawnSubagent(
 		prompt: string,
 		type: string,
@@ -4731,9 +4804,9 @@ export class UniversalSession implements DispatchSession {
 		persist = false,
 		title?: string,
 		_thinking?: string,
-		_notifyOnDone?: boolean | "manual",
+		notifyOnDone?: boolean | "manual",
 	): Promise<{ convId: string }> {
-		if (_notifyOnDone === "manual") {
+		if (notifyOnDone === "manual") {
 			throw new Error("notifyOnDone=manual is only supported by the pi engine.");
 		}
 		assertEngineWorkspaceSupported(this.sandboxes, cwd, this.engine);
@@ -4869,6 +4942,8 @@ export class UniversalSession implements DispatchSession {
 			subagentParentId: effectiveParentId,
 			subagentState: "running",
 			subagentStreaming: true,
+			// 与 pi 引擎同一判据（`shouldAutoNotify`）：不传/true 都通知，`false` 才关。
+			subagentNotifyOnDone: shouldAutoNotify(notifyOnDone),
 			subagentTemplate: template,
 			subagentModel: effectiveModel,
 			stats: this.emptyStats(),
@@ -5012,6 +5087,7 @@ export class UniversalSession implements DispatchSession {
 				this.notifySubagentWaitListeners();
 				this.flushSnapshot();
 				void this.refreshSessions();
+				this.notifySubagentSettled(conv, "done");
 			},
 			onError: (err: Error | string) => {
 				const errMsg = typeof err === "string" ? err : err.message;
@@ -5029,12 +5105,8 @@ export class UniversalSession implements DispatchSession {
 				this.notifySubagentWaitListeners();
 				this.flushSnapshot();
 				void this.refreshSessions();
-
-				this.emitNotice(
-					"error",
-					`子代理 ${conv.id.slice(0, 8)}（${conv.subagentType ?? "general"}）运行失败：${errMsg}`,
-					`Subagent ${conv.id.slice(0, 8)} (${conv.subagentType ?? "general"}) failed: ${errMsg}`,
-				);
+				// 失败也走完成通知（与 pi 引擎同一口径）：父对话拿到原因，而不是一句无声的 done。
+				this.notifySubagentSettled(conv, "failed", errMsg);
 			},
 		};
 

@@ -18,6 +18,7 @@ import type { PromptAttachment } from "../../protocol.js";
 import { probeEngineCliVersion, resolveEngineCliLaunch } from "../../engine-cli.js";
 import { spawnChildPiped, type SpawnedChild } from "../../spawn-child.js";
 import { decodeInlineImage, describeCliAttachment } from "../universal-attachments.js";
+import { THINKING_LEVELS } from "../../../packages/keel/src/thinking-levels.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -46,7 +47,7 @@ interface ActiveRun {
 	stopped?: Promise<void>;
 }
 
-const THINKING_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const THINKING_ORDER = THINKING_LEVELS;
 const THINKING_SUFFIX_RE = /-(off|minimal|low|medium|high|xhigh|max)$/i;
 const THINKING_PAREN_RE = /\s*\((off|minimal|low|medium|high|xhigh|max)\)\s*$/i;
 const DISTINCT_MODE_RE = /\b(orchestrator|agent|research|deep|fast)\b/i;

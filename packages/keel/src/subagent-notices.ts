@@ -1,14 +1,10 @@
 /**
- * 子代理完成通知的批量投递（单源）。
- *
- * 为什么单独成模块：这条链路最容易「静默丢」（#1043）——投递失败被吞、账本却先记 `notifiedAt`、
- * 60 秒熔断直接 `return`。三件事都要求「投递结果」与「排队/顺延」被测到，所以把排队、渲染、
- * 熔断顺延与提交点收在这里，由 `app/subagent-runtime.ts` 注入账本与投递口。
- *
- * 语义（每条都有回归）：
- * 1. **提交点在后**：先 `record`（不带 notifiedAt）→ 真送进去才 `markNotified`；失败 `markNotifyFailed` 且发 warning。
- * 2. **熔断顺延不丢**：同一父对话 60 秒内超过 2 批时，本批挂回队列、窗口过去再投，不 `return` 丢掉。
- * 3. **一批只发一条消息**：400ms 内到达的多个子代理完成合并成一条（老口径，别退化成 N 条）。
+ * 子代理完成通知（单源）：渲染 + 合并窗口 + 熔断顺延 + 提交点。pi 引擎（`app/subagent-runtime.ts`）
+ * 与通用引擎（`server/universal/universal-session.ts`）共用这一份，各自只提供口：投递（`deliver`）、
+ * 事实落点（`record` / `markNotified`）、告警（`warn`）——策略不许在引擎层复制第二份（#1043）。
+ * 1. **提交点在后**：先 `record`（不带 notifiedAt）→ 真送进去才 `markNotified`；失败 `markNotifyFailed` + warning。
+ * 2. **熔断顺延不丢**：同一父对话 60s 内超过 2 批时，本批挂回队列、窗口过去再投，不 `return` 丢掉。
+ * 3. **一批只发一条消息**：400ms 内到达的多个完成合并成一条；`notifyOnDone:false`/`"manual"` 不通知。
  */
 
 export interface SubagentNoticeItem {
@@ -28,8 +24,8 @@ export interface SubagentNoticeOptions {
 	markNotified(runId: string): void;
 	/** 账本留痕：没送进去的原因与次数。 */
 	markNotifyFailed(runId: string, reason: string): void;
-	/** 把完成事实补写进账本（**不带** notifiedAt）。 */
-	record(item: SubagentNoticeItem, parentId: string, cwd: string, now: number): void;
+	/** 完成事实先落盘（**不带** notifiedAt）：只有持久化账本需要；会话自身已记终态的引擎可省。 */
+	record?(item: SubagentNoticeItem, parentId: string, cwd: string, now: number): void;
 	/** 投递失败时给用户的可见提示。 */
 	warn(text: string, textEn: string): void;
 	/** 合并窗口（毫秒）：这段时间内到达的完成通知合并成一条。 */
@@ -59,6 +55,20 @@ const DEFAULT_BURST_MAX = 2;
 
 /** 通知正文（转录里能 `grep` 到的稳定标题；历史上有 32 条同款）。 */
 export const SUBAGENT_NOTICE_HEADER = "[子代理执行完成通知]";
+
+/**
+ * 历史英文标题：旧版在英文环境渲染过，旧转录里还在。**只用于识别，不再渲染**——
+ * 前端判“这条是不是完成通知”时两份标题都由本模块提供，别在组件里手写。
+ */
+export const LEGACY_SUBAGENT_NOTICE_HEADER_EN = "[Subagent Execution Completion Notice]";
+
+/**
+ * 自动通知的唯一判据（两个引擎共用）：只有显式 `false` 与 `"manual"` 关掉通知，其余（含未传）都通知。
+ * `"manual"` 仍只有 pi 引擎支持（通用引擎在派发处就拒掉），判据本身与引擎无关。
+ */
+export function shouldAutoNotify(notifyOnDone?: boolean | "manual"): boolean {
+	return notifyOnDone !== false && notifyOnDone !== "manual";
+}
 
 export function renderSubagentNotice(items: readonly SubagentNoticeItem[]): string {
 	const lines: string[] = [`${SUBAGENT_NOTICE_HEADER} 共有 ${items.length} 个子代理已完成：`, ""];
@@ -116,7 +126,7 @@ export function createSubagentNotices(options: SubagentNoticeOptions): SubagentN
 			return;
 		}
 
-		for (const item of batch.items) options.record(item, parentId, batch.cwd, now);
+		for (const item of batch.items) options.record?.(item, parentId, batch.cwd, now);
 		const text = renderSubagentNotice(batch.items);
 		// `notifiedAt` 只在真的送进去之后写：先记账再投递正是「账本说有、转录里没有」的根。
 		void (async () => {

@@ -1,6 +1,7 @@
 import type { UiMessage } from "../protocol.js";
 import type { SubagentState } from "../subagents.js";
 import type { SubagentTemplate } from "../subagent-templates.js";
+import type { ContextWindowSource } from "../../packages/keel/src/context-usage-percent.js";
 
 export interface UniversalConversationStats {
 	tokens: {
@@ -15,6 +16,8 @@ export interface UniversalConversationStats {
 		tokens: number | null;
 		contextWindow: number;
 		percent: number | null;
+		/** 窗口数从哪来（CLI 自报 / 设置覆盖 / 未知）：底栏据此标 CLI / 设置 / 未知。 */
+		contextWindowSource?: ContextWindowSource;
 	};
 }
 
@@ -42,6 +45,12 @@ export interface UniversalConversation {
 	subagentStreaming?: boolean;
 	subagentError?: string;
 	subagentCanceled?: boolean;
+	/** 派发时的通知开关（默认开；`notifyOnDone:false` 才为 false）。 */
+	subagentNotifyOnDone?: boolean;
+	/** 完成通知真投进父对话的那一刻；有值 = “真的通知过了”（提交点在投递之后）。 */
+	subagentNotifyAt?: number;
+	/** 上一次投递失败的原因（失败不写 `subagentNotifyAt`，也不许无声无息）。 */
+	subagentNotifyError?: string;
 	subagentTemplate?: SubagentTemplate;
 	subagentModel?: string;
 	subagentHandoffTo?: string[];

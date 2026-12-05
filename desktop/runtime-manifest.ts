@@ -221,24 +221,14 @@ export function checkRuntimeCompatibility(manifest: RuntimeManifest, shell: Shel
 }
 
 /**
- * 比较 semver 主/次/补丁（忽略预发布标签的排序细节：只用来判"高一版/低一版/同版"）。
- * 返回 1 = a 更高，-1 = b 更高，0 = 相同。
+ * 版本比较（单源 `shared/version-compare.ts`）。
+ *
+ * 这里曾经自己实现一份并**丢掉预发布标签**：已装 `1.2.3-rc.1`、清单 `1.2.3` 时，防降级闸门
+ * 判成「不更高」而拒绝升级，预发布版永远升不到正式版。现在预发布低于同号正式版。
  */
-export function compareVersions(a: string, b: string): number {
-	const norm = (v: string) =>
-		v
-			.split("-")[0]
-			.split(".")
-			.map((part) => Number.parseInt(part, 10) || 0);
-	const left = norm(a);
-	const right = norm(b);
-	for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
-		const l = left[i] ?? 0;
-		const r = right[i] ?? 0;
-		if (l !== r) return l > r ? 1 : -1;
-	}
-	return 0;
-}
+import { compareVersions } from "../shared/version-compare.js";
+
+export { compareVersions };
 
 export type ArchiveEntryVerdict = { ok: true } | { ok: false; reason: string };
 

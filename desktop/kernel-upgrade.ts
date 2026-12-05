@@ -41,28 +41,10 @@ export function readGlobalPackageVersion(globalRoot: string): string | null {
 	}
 }
 
-function toParts(version: string): number[] {
-	return version
-		.split("-")[0]!
-		.split(".")
-		.map((part) => Number.parseInt(part, 10))
-		.map((n) => (Number.isFinite(n) ? n : 0));
-}
+/** 版本比较在 `shared/version-compare.ts`（单源）：预发布低于同号正式版（`1.2.3-rc.1 < 1.2.3`）。 */
+import { compareVersions } from "../shared/version-compare.js";
 
-/** 简化 semver 比较：只看数字段，预发布一律算更低（够用且没有依赖）。 */
-export function compareVersions(a: string, b: string): number {
-	const left = toParts(a);
-	const right = toParts(b);
-	const length = Math.max(left.length, right.length);
-	for (let i = 0; i < length; i++) {
-		const diff = (left[i] ?? 0) - (right[i] ?? 0);
-		if (diff !== 0) return diff > 0 ? 1 : -1;
-	}
-	const aPre = a.includes("-");
-	const bPre = b.includes("-");
-	if (aPre === bPre) return 0;
-	return aPre ? -1 : 1;
-}
+export { compareVersions };
 
 export type UpgradePlan =
 	| { kind: "unknown"; reason: "no-current" | "no-latest" }

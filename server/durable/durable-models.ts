@@ -9,6 +9,7 @@ import {
 	resolveModelProtocol,
 } from "../model-resolver.js";
 import { loadDurablePeerModule } from "./durable-loader.js";
+import { THINKING_LEVELS } from "../../packages/keel/src/thinking-levels.js";
 
 function mergeProviderHeaders(...sources: Array<Record<string, string> | undefined>): Record<string, string> {
 	const headers = new Map<string, [string, string]>();
@@ -366,12 +367,12 @@ export function calculateSupportedThinkingLevels(modelDef?: {
 	thinkingLevelMap?: Record<string, string | null>;
 }): string[] {
 	if (!modelDef) {
-		return ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+		return [...THINKING_LEVELS];
 	}
 	if (modelDef.reasoning === false) {
 		return ["off"];
 	}
-	const allLevels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+	const allLevels = THINKING_LEVELS;
 	if (modelDef.thinkingLevelMap && typeof modelDef.thinkingLevelMap === "object") {
 		return allLevels.filter((lvl) => {
 			const mapped = modelDef.thinkingLevelMap?.[lvl];
@@ -392,7 +393,7 @@ export function resolveDurableThinkingLevels(
 	},
 ): string[] {
 	if (!modelId || !modelId.trim() || modelId === "default") {
-		return ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+		return [...THINKING_LEVELS];
 	}
 	const choice = resolveDurableModelChoice(modelId, options?.cachedModels, options?.agentDir);
 	const provider = choice?.provider;
@@ -460,5 +461,5 @@ export function resolveDurableThinkingLevels(
 		}
 	}
 
-	return ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+	return [...THINKING_LEVELS];
 }

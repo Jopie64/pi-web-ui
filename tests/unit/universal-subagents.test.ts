@@ -8,7 +8,60 @@ import {
 	MockAgentDriver,
 	type UniversalConversation,
 } from "../../server/universal/index.js";
+import type { AgentEventSink } from "../../server/universal/driver-base.js";
+import type { PromptAttachment } from "../../server/protocol.js";
 import type { ServerMessage, ConversationSummary } from "../../server/protocol.js";
+import { SUBAGENT_NOTICE_HEADER } from "../../packages/keel/src/subagent-notices.js";
+
+/** 慢驱动：让 stop/失败赶到子代理收口之前（用来验通知门口的取消/失败分支）。 */
+class SlowMockDriver extends MockAgentDriver {
+	private stopped = false;
+
+	override async abort(): Promise<void> {
+		this.stopped = true;
+		await super.abort();
+	}
+
+	override async sendPrompt(
+		prompt: string,
+		attachments: PromptAttachment[] | undefined,
+		sink: AgentEventSink,
+	): Promise<void> {
+		await new Promise((resolve) => setTimeout(resolve, 80));
+		// 停过的子代理仍然报到 onTurnComplete：收口路径必须自己认出 canceled 而不通知。
+		void this.stopped;
+		return super.sendPrompt(prompt, attachments, sink);
+	}
+}
+
+/** 失败驱动：子代理收口走 onError，父对话拿到的应是失败通知。 */
+class FailingMockDriver extends MockAgentDriver {
+	override async sendPrompt(
+		_prompt: string,
+		_attachments: PromptAttachment[] | undefined,
+		sink: AgentEventSink,
+	): Promise<void> {
+		sink.onError(new Error("mock engine exploded"));
+	}
+}
+
+async function waitFor(check: () => boolean, timeoutMs = 5000): Promise<void> {
+	const started = Date.now();
+	while (Date.now() - started < timeoutMs) {
+		if (check()) return;
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+	throw new Error("waitFor timeout");
+}
+
+function noticeTexts(conv: UniversalConversation): string[] {
+	return conv.messages
+		.filter((m) => m.role === "user")
+		.flatMap((m) => m.content)
+		.filter((b) => b.type === "text")
+		.map((b) => (b as { text: string }).text)
+		.filter((text) => text.startsWith(SUBAGENT_NOTICE_HEADER));
+}
 
 describe("通用底座（Universal Base）子代理（Subagent）体系单测", () => {
 	let tempDir: string;
@@ -16,25 +69,27 @@ describe("通用底座（Universal Base）子代理（Subagent）体系单测", 
 	let session: UniversalSession;
 	let outbox: ServerMessage[];
 
-	beforeEach(async () => {
-		tempDir = mkdtempSync(join(tmpdir(), "pi-universal-subagent-test-"));
-		store = new UniversalSessionStore(tempDir);
-		outbox = [];
-
-		const driverFactory = (cwd: string) => new MockAgentDriver(cwd);
-		const initialDriver = driverFactory(tempDir);
-
-		session = new UniversalSession({
+	const buildSession = (factory: (cwd: string) => MockAgentDriver): UniversalSession => {
+		const driver = factory(tempDir);
+		return new UniversalSession({
 			clientId: "test-client",
 			cwd: tempDir,
 			dataDir: tempDir,
 			agentDir: tempDir,
 			send: (msg) => outbox.push(msg),
 			store,
-			driver: initialDriver,
-			driverFactory,
+			driver,
+			driverFactory: factory,
 			lang: "zh",
 		});
+	};
+
+	beforeEach(async () => {
+		tempDir = mkdtempSync(join(tmpdir(), "pi-universal-subagent-test-"));
+		store = new UniversalSessionStore(tempDir);
+		outbox = [];
+
+		session = buildSession((cwd) => new MockAgentDriver(cwd));
 
 		await session.newChat();
 		outbox.length = 0;
@@ -254,5 +309,78 @@ describe("通用底座（Universal Base）子代理（Subagent）体系单测", 
 		expect(targetSummary.agentPreset).toBe("review");
 		expect(targetSummary.parentId).toBe(parentId);
 		expect(targetSummary.sessionId).toBe(convId);
+	});
+
+	it("13. 收口自动通知父对话：与 pi 引擎同一份通知（含提交点）", async () => {
+		const parent = (session as any).activeConv as UniversalConversation;
+		const { convId } = await session.spawnSubagent("需要汇报的任务", "explore", tempDir);
+		await session.waitSubagents(5, [convId]);
+		const child = (session as any).conversations.get(convId) as UniversalConversation;
+
+		await waitFor(() => noticeTexts(parent).length === 1);
+		const text = noticeTexts(parent)[0]!;
+		expect(text).toContain(convId);
+		expect(text).toContain("✅ 正常完成");
+
+		// 提交点在投递之后：父对话那一轮真跑完才算通知过（账本/fact 字段不能提前写）。
+		await waitFor(() => typeof child.subagentNotifyAt === "number");
+		expect(child.subagentNotifyError).toBeUndefined();
+	});
+
+	it("14. notifyOnDone:false：收口不通知（开关与 pi 引擎同一判据）", async () => {
+		const parent = (session as any).activeConv as UniversalConversation;
+		const { convId } = await session.spawnSubagent(
+			"静默任务",
+			"explore",
+			tempDir,
+			undefined,
+			undefined,
+			undefined,
+			false,
+			undefined,
+			undefined,
+			false,
+		);
+		await session.waitSubagents(5, [convId]);
+		await new Promise((resolve) => setTimeout(resolve, 600));
+
+		expect(noticeTexts(parent)).toEqual([]);
+		const child = (session as any).conversations.get(convId) as UniversalConversation;
+		expect(child.subagentNotifyAt).toBeUndefined();
+	});
+
+	it("15. 失败也通知父对话：原因跟着通知一起到", async () => {
+		const failing = buildSession((cwd) => new FailingMockDriver(cwd));
+		try {
+			await failing.newChat();
+			const parent = (failing as any).activeConv as UniversalConversation;
+			const { convId } = await failing.spawnSubagent("会挂的任务", "general", tempDir);
+
+			await waitFor(() => noticeTexts(parent).length === 1);
+			const text = noticeTexts(parent)[0]!;
+			expect(text).toContain(convId);
+			expect(text).toContain("❌ 执行失败");
+			expect(text).toContain("mock engine exploded");
+		} finally {
+			failing.dispose();
+		}
+	});
+
+	it("16. 被 stop 的子代理收口不通知（canceled 不进通知队列）", async () => {
+		const slow = buildSession((cwd) => new SlowMockDriver(cwd));
+		try {
+			await slow.newChat();
+			const parent = (slow as any).activeConv as UniversalConversation;
+			const { convId } = await slow.spawnSubagent("慢任务", "general", tempDir);
+			await slow.stopSubagent(convId);
+			// 驱动 80ms 后仍然报到 onTurnComplete：收口路径必须自己认出 canceled。
+			await new Promise((resolve) => setTimeout(resolve, 700));
+
+			expect(noticeTexts(parent)).toEqual([]);
+			const child = (slow as any).conversations.get(convId) as UniversalConversation;
+			expect(child.subagentNotifyAt).toBeUndefined();
+		} finally {
+			slow.dispose();
+		}
 	});
 });
