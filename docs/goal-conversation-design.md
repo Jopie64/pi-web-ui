@@ -1,3 +1,8 @@
+> 说明：本文多处按行号引用 `server/goal-service.ts`。该文件是一份 **0-import 的旧实现**，已随单源收口删除
+> （见 [`single-source-remediation.md`](single-source-remediation.md) 批次 M）；活实现是
+> `server/goal-run-rounds.ts` + `server/core-goal-run-adapter.ts` + `packages/keel/src/domains/goals/`。
+> 文中行号仅作历史参考，改代码请以活实现为准。
+
 # 目标模式 2.0 设计：把「目标审查」变成对话
 
 > **状态**：**已实施，且只剩一条路径**。目标模式 2.0 = 服务端驱动 + 执行对话干活 + **当前对话当审查者**（本文的 Plan A，下文简称「执行对话模式」）。v1 的隐藏隔离审查会话与自治标记路径（`runGoalReview` / `isAutonomous` / `GOAL_COMPLETION_RE`）已按产品决策**删除**；Plan B（审查者=角色子代理）与 `reviewMode` 开关**不再实现**。实施细节与偏差见 §11。

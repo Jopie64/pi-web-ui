@@ -99,7 +99,6 @@ server/
 ├── settings-service.ts     # 设置面板状态机
 ├── preset-share.ts         # ★ 设置预设的导入/导出/分享/社区目录（交换格式 pi-web-ui-preset v1：白名单净化、SSRF 收口、gh issue 回落预填网页、index.json 目录 5 分钟缓存；编排走 PresetSharePort，见 docs/preset-sharing.md）
 ├── preset-fields.ts        # 预设可携带的字段清单 + 分组（零依赖，前后端共用；编译期守卫对齐 ClientSettings 全集）
-├── goal-service.ts         # 目标/审查循环/调研向导
 ├── i18n.ts                 # 服务端语言协商 + 翻译表注册（resolveServerLang/pick/bilingual/getServerBlock）
 ├── locales.ts              # 可下载语言包（核心只含 zh/en，其余语言走语言包 serverStrings 节）
 ├── tool-manager.ts         # ★ Agent 工具统一开关：AGENT_TOOL_CATALOG ＋ tool_manage 出入口（setAgentToolEnabled/applyAgentToolsGating），持久化只有 disabledAgentTools
@@ -125,7 +124,6 @@ server/
 ├── conversation-read-tool.ts # 「读另一条对话」的宿主契约（随手问用；独立的 conversation_read 工具已删，读转录归 conversation）
 ├── conversation-touches.ts # 会话「触碰文件集」提取（纯函数，零 node 依赖）
 ├── question-params.ts      # ★ 结构化提问 schema 单源（富档给 ask_user_question；communicate / conversation 只收纯文本 message，问题/回答在状态机折成内部结构）
-├── delegate-task.ts        # 结构化派单工具 delegate_task（委派协议的代码级硬化）
 ├── eval-tool.ts            # 受控的持久代码求值沙箱工具（eval，opt-in）
 ├── hashline-engine.ts      # 基于内容哈希锚定与语法块解析的高可靠 Patch 引擎
 ├── patch-tool.ts           # 导出给 AI 的结构化补丁工具（Hashline Patch Tool）
@@ -139,6 +137,9 @@ server/
 ├── load-tools-tool.ts      # 工具延迟加载入口（load_tools）：目录（名字 + 一行摘要）在系统提示词里，模型按需把参数 schema 拉进本对话
 ├── tool-prompts.ts         # bash / edit 工具模型可见文案（description/snippet/guidelines/参数 schema）的唯一事实源（多条执行路径共用）
 ├── subagents.ts            # 第一方子代理：唯一的 conversation 工具（spawn/get_result/steer/list/stop/templates/wait_all/handoff）+ 运行态快照
+├── subagent-notices.ts     # ★ 子代理完成通知单源（在 packages/keel/src）：渲染 / 400ms 合并 / 熔断顺延 / 提交点在后 / shouldAutoNotify（pi 与通用引擎共用）
+├── delegation-brief.ts     # ★ 派单 brief 单源（在 packages/keel/src）：六段归一化 / 准入校验 / 提示词渲染，conversation 的 spawn 走 `brief` 参数
+├── subagent-spawn-request.ts # ★ 一次 spawn 请求的归一化与准入（单发 / tasks[] 扇出共用；brief 只服务单发且必须点名模板）
 ├── subagent-templates.ts   # 子代理模板库（全局 <dataDir>/subagent-templates.json；白名单语义；可选模型/思考强度，空=跟随主对话；enabled=false 对 AI 不可见）
 ├── subagent-templates-hant.ts # 内置子代理模板的繁中（台湾用语）文案；zh-TW/zh-HK/zh-Hant 共用，仅作展示/取用视图，不回写库
 ├── wait-subscription-scan.ts # 挂起 wake 订阅扫描（保留带 pending 子代理 wake 的对话）

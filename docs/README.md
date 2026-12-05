@@ -62,6 +62,7 @@
 | [`device-desktop.md`](device-desktop.md)                                   | 远程桌面：原生 JPEG over WS、平台权限、只读强制、禁用中继的本地接口                                                                                         | 动远程桌面                                       |
 | [`streaming-stability.md`](streaming-stability.md)                         | 流式消息稳定性：身份贯穿三层、不卸载不重置、不移动阅读位置                                                                                                  | 动消息渲染 / 流式状态                            |
 | [`loading-performance.md`](loading-performance.md)                         | 加载优化：首屏动态导入、`DeferredMount` 语义、历史对话加载                                                                                                  | 动首屏、懒加载、大列表                           |
+| [`single-source-remediation.md`](single-source-remediation.md)             | 单源收口清单：同一能力多份实现的审计证据、已分叉项、分批修复计划与守卫                                                                                      | 发现同一能力有两份实现、或提交前自查本批守卫     |
 
 ## 三、运维与接入（★）
 
