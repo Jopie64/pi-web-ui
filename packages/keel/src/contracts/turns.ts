@@ -49,7 +49,7 @@ export interface MessageEditSession extends Omit<TurnCapableSession, "dispose" |
 	readonly isStreaming?: boolean;
 	readonly thinkingLevel?: string;
 	abort?(): Promise<void> | void;
-	clearQueue?(): void;
+	clearQueue?(): { steering: string[]; followUp: string[] };
 	setThinkingLevel?(level: string, options?: { persist?: boolean }): void;
 	/** `abort()` 已经等过一次幂等；这里给调用方一个显式的收尾点。 */
 	waitForIdle?(): Promise<void>;

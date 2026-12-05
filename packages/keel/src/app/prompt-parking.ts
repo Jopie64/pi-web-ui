@@ -1,4 +1,5 @@
 import type { TransportPort } from "../contracts/ports.js";
+import type { TurnInput } from "../contracts/session.js";
 
 /** 每个对话最多攒这么多条压缩期排队消息。 */
 const MAX_PARKED = 64;
@@ -8,9 +9,9 @@ const MAX_PARKED = 64;
  * （多条合并成一条）。只管排队与回执，真正投递仍走运行时的唯一喂轮出口。
  */
 export class PromptParking {
-	private readonly queues = new Map<string, string[]>();
+	private readonly queues = new Map<string, TurnInput[]>();
 
-	park(conversationId: string, text: string, transport: TransportPort): void {
+	park(conversationId: string, input: TurnInput, transport: TransportPort): void {
 		const queue = this.queues.get(conversationId) ?? [];
 		if (queue.length >= MAX_PARKED) {
 			transport.send({
@@ -21,9 +22,17 @@ export class PromptParking {
 			});
 			return;
 		}
-		this.queues.set(conversationId, [...queue, text]);
+		this.queues.set(conversationId, [
+			...queue,
+			{
+				...input,
+				...(input.images?.length ? { images: [...input.images] } : {}),
+				...(input.queuedImages?.length ? { queuedImages: [...input.queuedImages] } : {}),
+				...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
+			},
+		]);
 		// 前端回显气泡据此不再按 TTL 回收（#1049）。
-		transport.send({ type: "prompt_queued", conversationId, text });
+		transport.send({ type: "prompt_queued", conversationId, text: input.visibleText ?? input.text });
 		transport.send({
 			type: "notice",
 			level: "info",
@@ -32,10 +41,21 @@ export class PromptParking {
 		});
 	}
 
-	take(conversationId: string): string | undefined {
+	take(conversationId: string): TurnInput | undefined {
 		const queue = this.queues.get(conversationId);
 		this.queues.delete(conversationId);
-		return queue?.length ? queue.join("\n\n") : undefined;
+		if (!queue?.length) return undefined;
+		if (queue.length === 1) return queue[0];
+		const images = queue.flatMap((input) => input.images ?? []);
+		const queuedImages = queue.flatMap((input) => input.queuedImages ?? []);
+		const attachments = queue.flatMap((input) => input.attachments ?? []);
+		return {
+			text: queue.map((input) => input.text).join("\n\n"),
+			visibleText: queue.map((input) => input.visibleText ?? input.text).join("\n\n"),
+			...(images.length ? { images } : {}),
+			...(queuedImages.length ? { queuedImages } : {}),
+			...(attachments.length ? { attachments } : {}),
+		};
 	}
 }
 

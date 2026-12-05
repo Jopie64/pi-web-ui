@@ -107,6 +107,16 @@ export function useComposerSubmit({
 	const buildPromptAttachments = () =>
 		attachments.map((a) => {
 			if (a.mode === "quote") return { path: "", mode: "quote" as const, quote: a.quote };
+			if (a.attachmentHash) {
+				return {
+					path: a.path,
+					attachmentHash: a.attachmentHash,
+					attachmentUrl: a.attachmentUrl,
+					mimeType: a.mimeType,
+					name: a.name,
+					size: a.size,
+				};
+			}
 			if (a.imageData) {
 				return {
 					path: "",

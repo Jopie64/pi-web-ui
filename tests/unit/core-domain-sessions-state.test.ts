@@ -67,9 +67,8 @@ describe("会话状态 handler（B4）", () => {
 		expect(runtime.publisher.rev).toBeGreaterThanOrEqual(before);
 	});
 
-	it("removeQueued：对话不在注册表里就抛（老口径：队列已失效）", async () => {
+	it("removeQueued：没有活动对话就抛（老口径：队列已失效）", async () => {
 		const { runtime } = makeRuntime();
-		runtime.createConversation({ kind: "user" });
 		await expect(runtime.handlers().removeQueued("steer", "x", 0, "gone")).rejects.toThrow(
 			"Queue conversation is no longer available",
 		);

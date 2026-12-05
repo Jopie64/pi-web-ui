@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import { FiCpu } from "react-icons/fi";
-import { appResourceCrossOrigin } from "../../base-url";
+import { appResourceCrossOrigin, appResourceUrl } from "../../base-url";
 import { attachmentKey } from "../../composer-gate";
 import { TextQuoteCard } from "../../components/TextQuoteCard";
 import { openFilePreview } from "../../file-preview-bridge";
@@ -23,13 +23,15 @@ export interface ComposerAttachmentItem {
 	imageData?: string;
 	mimeType?: string;
 	fileData?: string;
+	attachmentHash?: string;
+	attachmentUrl?: string;
 	size?: number;
 	key?: string;
 }
 
 /** 附件 → 图标词表名（数据层只写名字，渲染层统一走 `HostIcon`）。 */
 function attachIconName(a: ComposerAttachmentItem): string {
-	if (a.fileData) return "file";
+	if (a.fileData || a.attachmentHash) return "file";
 	if (a.isDir) return "folder";
 	if (a.mode === "page") return "browser";
 	if (a.mode === "canvas") return "share";
@@ -80,18 +82,31 @@ export function ComposerAttachmentChips({
 				if (a.mode === "quote" && a.quote) {
 					return <TextQuoteCard key={a.key} quote={a.quote} onRemove={() => onRemoveAttachment(attachmentKey(a))} />;
 				}
-				const isImage = Boolean(a.imageData || (a.path && /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(a.path)));
-				const isFile = Boolean(
-					a.path && !a.isDir && a.mode !== "conversation" && a.mode !== "page" && a.mode !== "canvas",
+				const isImage = Boolean(
+					a.imageData ||
+					a.mimeType?.startsWith("image/") ||
+					(a.path && /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(a.path)),
 				);
-				const isPreviewable = Boolean(a.imageData || isFile);
-				const imgSrc = a.imageData
-					? a.imageData.startsWith("data:")
-						? a.imageData
-						: `data:${a.mimeType ?? "image/png"};base64,${a.imageData}`
-					: isImage && a.path
-						? resolveWorkspaceFileUrl(a.path)
-						: undefined;
+				const isFile = Boolean(
+					a.attachmentHash ||
+					(a.path && !a.isDir && a.mode !== "conversation" && a.mode !== "page" && a.mode !== "canvas"),
+				);
+				const resourceUrl = a.attachmentUrl
+					? a.attachmentUrl.startsWith("/")
+						? appResourceUrl(a.attachmentUrl)
+						: a.attachmentUrl
+					: undefined;
+				const isPreviewable = Boolean(a.imageData || resourceUrl || isFile);
+				const imgSrc = isImage
+					? (resourceUrl ??
+						(a.imageData
+							? a.imageData.startsWith("data:")
+								? a.imageData
+								: `data:${a.mimeType ?? "image/png"};base64,${a.imageData}`
+							: a.path
+								? resolveWorkspaceFileUrl(a.path)
+								: undefined))
+					: undefined;
 				const handlePreview = () => {
 					if (imgSrc) {
 						openImageLightbox({
@@ -101,31 +116,34 @@ export function ComposerAttachmentChips({
 						});
 					} else if (isFile && a.path) {
 						openFilePreview({ path: a.path, name: a.name });
+					} else if (resourceUrl) {
+						window.open(resourceUrl, "_blank", "noopener,noreferrer");
 					}
 				};
-				const baseTitle = a.imageData
-					? t("attachImage", { name: a.name })
-					: a.fileData
-						? t("attachFile", { name: a.name })
-						: a.isDir
-							? t("folderRef", { path: a.path })
-							: a.mode === "page"
-								? t("attachPage", { name: a.name })
-								: a.mode === "canvas"
-									? `${t("canvasTab")} · ${a.name}`
-									: a.mode === "terminal"
-										? t("attachTerminal", { name: a.name })
-										: a.mode === "conversation"
-											? t("attachConversation", { name: a.name })
-											: a.mode === "reference"
-												? t("refOnly", { path: a.path })
-												: a.mode === "lines" && a.lines
-													? t("attachLines", {
-															path: a.path,
-															start: a.lines.start,
-															end: a.lines.end,
-														})
-													: t("attachContent", { path: a.path });
+				const baseTitle =
+					isImage && (a.imageData || a.attachmentHash)
+						? t("attachImage", { name: a.name })
+						: a.fileData || a.attachmentHash
+							? t("attachFile", { name: a.name })
+							: a.isDir
+								? t("folderRef", { path: a.path })
+								: a.mode === "page"
+									? t("attachPage", { name: a.name })
+									: a.mode === "canvas"
+										? `${t("canvasTab")} · ${a.name}`
+										: a.mode === "terminal"
+											? t("attachTerminal", { name: a.name })
+											: a.mode === "conversation"
+												? t("attachConversation", { name: a.name })
+												: a.mode === "reference"
+													? t("refOnly", { path: a.path })
+													: a.mode === "lines" && a.lines
+														? t("attachLines", {
+																path: a.path,
+																start: a.lines.start,
+																end: a.lines.end,
+															})
+														: t("attachContent", { path: a.path });
 				return (
 					<span
 						key={
@@ -134,7 +152,7 @@ export function ComposerAttachmentChips({
 								? `conv|${a.conversationId ?? ""}|${a.sessionPath ?? ""}`
 								: `${a.path}|${a.mode}|${a.lines ? `${a.lines.start}-${a.lines.end}` : ""}`)
 						}
-						className={`attach-chip ${a.imageData ? "image" : a.fileData ? "file" : a.mode}${isPreviewable ? " previewable" : ""}`}
+						className={`attach-chip ${isImage ? "image" : a.fileData || a.attachmentHash ? "file" : a.mode}${isPreviewable ? " previewable" : ""}`}
 						title={baseTitle + (isPreviewable ? ` (${isImage ? t("toolImageZoom") : t("fileOpenPreview")})` : "")}
 						onClick={isPreviewable ? handlePreview : undefined}
 						role={isPreviewable ? "button" : undefined}

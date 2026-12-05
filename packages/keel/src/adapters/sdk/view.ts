@@ -59,6 +59,7 @@ export function conversationViewFromSession(
 	session: TurnCapableSession | undefined,
 	tools?: readonly string[],
 ): SnapshotConversationView {
+	const queue = conv.queues.view();
 	return {
 		conversationId: conv.id,
 		sessionId: session?.sessionId ?? conv.meta.sessionFile ?? conv.id,
@@ -73,8 +74,9 @@ export function conversationViewFromSession(
 		availableThinkingLevels: session?.getAvailableThinkingLevels?.() ?? [],
 		bot: conv.meta.botId ? { id: conv.meta.botId, name: conv.meta.botName ?? conv.meta.botId } : null,
 		tools: [...(tools ?? activeToolNamesOf(session))],
-		steering: conv.queues.texts("steer"),
-		followUp: conv.queues.texts("followUp"),
+		steering: queue.steering,
+		followUp: queue.followUp,
+		queueEntries: queue.entries,
 		// 压缩门态（#1042）：`compaction_start/end` 写它，横幅只读它。
 		compaction: conv.compaction,
 		// 回合计时（#1054）：状态栏「运行中」旁的每秒计时。

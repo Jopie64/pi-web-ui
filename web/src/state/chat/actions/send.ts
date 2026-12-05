@@ -225,6 +225,7 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 				kind: msg.kind,
 				text: msg.text,
 				index: msg.index,
+				id: msg.id,
 			});
 		}
 		if (msg.type === "question_answer" && msg.global) {

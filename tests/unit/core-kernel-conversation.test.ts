@@ -125,6 +125,67 @@ describe("kernel/conversation · 两条排队", () => {
 		q.clear();
 		expect(q.total()).toBe(0);
 	});
+
+	it("结构化快照保留图片与附件，queue_update 只校准文本和顺序", () => {
+		const q = new ConversationQueues();
+		const imageA = [{ attachmentHash: "a".repeat(64), mimeType: "image/png" }];
+		const imageB = [{ attachmentHash: "b".repeat(64), mimeType: "image/png" }];
+		q.enqueue("steer", "继续", {
+			images: imageA,
+			attachments: [{ path: "", name: "a.png", attachmentHash: imageA[0]!.attachmentHash }],
+		});
+		q.enqueue("steer", "继续", {
+			images: imageB,
+			attachments: [{ path: "", name: "b.png", attachmentHash: imageB[0]!.attachmentHash }],
+		});
+		expect(q.view().entries.steering.map((entry) => entry.attachments?.[0]?.name)).toEqual(["a.png", "b.png"]);
+
+		expect(q.reconcile("steer", ["继续"])).toBe(true);
+		expect(q.view().entries.steering[0]?.attachments?.[0]?.name).toBe("b.png");
+		expect(q.view().steering).toEqual(["继续"]);
+	});
+
+	it("队列快照防御性剥离旧条目中的 base64", () => {
+		const q = new ConversationQueues();
+		q.enqueue("steer", "旧图片", {
+			attachments: [
+				{
+					path: "",
+					name: "legacy.png",
+					imageData: "AAA",
+					fileData: "BBB",
+					attachmentHash: "a".repeat(64),
+				} as never,
+			],
+		});
+		const attachment = q.view().entries.steering[0]?.attachments?.[0];
+		expect(attachment).toMatchObject({ name: "legacy.png", attachmentHash: "a".repeat(64) });
+		expect(attachment).not.toHaveProperty("imageData");
+		expect(attachment).not.toHaveProperty("fileData");
+	});
+
+	it("逐条重投期间缓存中间 queue_update，完成后按完整幸存序列对账", () => {
+		const q = new ConversationQueues();
+		for (const name of ["a.png", "b.png", "c.png"]) {
+			const attachmentHash = name.padEnd(64, "0");
+			q.enqueue("steer", "继续", {
+				images: [{ attachmentHash, mimeType: "image/png" }],
+				attachments: [{ path: "", name, attachmentHash }],
+			});
+		}
+		const middle = q.entries("steer")[1]!;
+		q.remove("steer", { id: middle.id });
+		const survivors = [...q.entries("steer")];
+
+		q.beginRewrite();
+		q.reconcile("steer", []);
+		q.replace("steer", survivors);
+		q.reconcile("steer", ["继续"]);
+		q.reconcile("steer", ["继续", "继续"]);
+		expect(q.endRewrite()).toBe(false);
+
+		expect(q.view().entries.steering.map((entry) => entry.attachments?.[0]?.name)).toEqual(["a.png", "c.png"]);
+	});
 });
 
 describe("kernel/conversation · 注册表", () => {

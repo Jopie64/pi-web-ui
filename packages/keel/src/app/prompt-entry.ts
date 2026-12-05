@@ -1,13 +1,14 @@
 import { createSessionEditor, type EditSessionHost } from "../adapters/sdk/session-edits.js";
 import type { AttachmentsPort } from "../contracts/attachments.js";
 import type { SlashCommandActions, SlashCommandsPort, SlashThinkingLevel } from "../contracts/commands.js";
+import type { TurnInput } from "../contracts/session.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { WorkspacePort } from "../contracts/files.js";
 import type { PromptAttachment } from "../protocol.js";
 import type { ClientSettings } from "../settings-schema.js";
 import type { SnapshotPublisher } from "../domains/snapshots/index.js";
-import { appendAttachmentAsides } from "../domains/turns/index.js";
+import { prepareUserTurn, type PreparedUserTurn } from "../domains/turns/index.js";
 import { markQueuedCompaction } from "./session-compaction.js";
 import { workspaceSwitchFailure } from "../domains/sessions/workspace.js";
 
@@ -30,7 +31,7 @@ export interface PromptEntryDeps {
 	registry: ConversationRegistry<Conversation>;
 	/** 连接已经被换掉 / 卸掉：之后一律不再出帧、不再喂轮。 */
 	isDisposed(): boolean;
-	/** 会话实体；缺省 = 附件 asides 无处可落（fail-closed 地说一声）。 */
+	/** 会话实体；附件视觉桥与图片归一需要当前会话的模型信息。 */
 	sessions?: PromptEntrySessions;
 	transport: TransportPort;
 	publisher: SnapshotPublisher;
@@ -39,7 +40,7 @@ export interface PromptEntryDeps {
 	/** 记一笔「用户在这条对话里喂过轮」（老 `conv.promptedSinceActive = true`）：保留判据的一半。 */
 	markPrompted?(conversationId: string): void;
 	/** 唯一喂轮出口。 */
-	feedTurn(text: string, queue?: boolean): Promise<void>;
+	feedTurn(input: string | TurnInput, queue?: boolean): Promise<void>;
 	/** 压缩门开后排空该对话排队的消息（#1048）。 */
 	drainParked?(conversationId: string): Promise<void>;
 	/** 只注册并激活一条对话（`botId` → 会话级 Bot 身份）。 */
@@ -59,7 +60,7 @@ export interface PromptEntryDeps {
 	dispatchDelegate?(text: string): Promise<boolean>;
 	slash?: () => SlashCommandsPort | undefined;
 	attachments?: () => AttachmentsPort | undefined;
-	/** 客户端设置快照（附件 asides 的视觉桥接 / 上传上限读它；缺省 = 空设置）。 */
+	/** 客户端设置快照（视觉桥接 / 上传上限读它；缺省 = 空设置）。 */
 	clientSettings(): ClientSettings;
 	getLang(): string;
 	checkParallelWork?: (conv: Conversation | undefined) => void;
@@ -74,15 +75,19 @@ export interface PromptEntry {
 	 */
 	startNewChat(botId?: string, allowReuse?: boolean, botName?: string, ephemeral?: boolean): Conversation | undefined;
 	publishNewChat(forceFull?: boolean): void;
-	/** 附件 asides（`prompt` 与编辑重问共用）：`conv` 缺省 = 当前对话。 */
-	deliverAttachments(attachments?: readonly PromptAttachment[], conv?: Conversation): Promise<void>;
+	/** 当前轮统一载荷（`prompt` 与编辑重问共用）：附件只在这里准备一次。 */
+	prepareUserTurn(
+		text: string,
+		attachments?: readonly PromptAttachment[],
+		conv?: Conversation,
+	): Promise<PreparedUserTurn>;
 }
 
 /**
  * 提示词入口的唯一实现。三条不变式，都是老实现的原样：
  *
  * 1. **斜杠命令命中就不进模型**（老 `parseSlash` → `slash.exec` → 回执 + flush）；
- * 2. **附件先落进会话**（`customType: "file"` 的旁注，`deliverAs: "nextTurn"`），再喂本轮提示词；
+ * 2. **附件并入当前用户轮次**：文件引用、图片与视觉桥结果随同一个 TurnInput 投递；
  * 3. **新建对话出两帧**（`conversations` + 快照）：客户端不等下一次 `get_state` 才知道换了对话。
  */
 export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
@@ -128,16 +133,19 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		return conv;
 	};
 
-	const deliverAttachments = async (
+	const prepareTurn = async (
+		text: string,
 		attachments?: readonly PromptAttachment[],
 		conv: Conversation | undefined = deps.registry.activeConv(),
-	): Promise<void> => {
-		if (!attachments || attachments.length === 0 || deps.isDisposed()) return;
+	): Promise<PreparedUserTurn> => {
+		if (!attachments || attachments.length === 0 || deps.isDisposed()) {
+			return { text, visibleText: text, images: [], queuedImages: [], attachments: [] };
+		}
 		const target = conv ?? deps.createConversation();
 		const opened = deps.sessions ? await deps.sessions.ensure(target) : undefined;
-		await appendAttachmentAsides({
+		return prepareUserTurn({
+			text,
 			...(deps.attachments ? { port: deps.attachments() } : {}),
-			...(opened ? { editor: createSessionEditor(opened.session as unknown as EditSessionHost) } : {}),
 			ctx: {
 				clientId: deps.clientId,
 				cwd: target.meta.cwd,
@@ -170,8 +178,7 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		}
 		if (await execSlash(text)) return;
 		if (deps.dispatchDelegate && (await deps.dispatchDelegate(text))) return;
-		// 附件先落进会话（老实现同序：asides → `sendCustomMessage(nextTurn)` → 喂轮）。
-		await deliverAttachments(attachments);
+		const prepared = await prepareTurn(text, attachments);
 		if (active && deps.registry.activeConv()?.id !== active.id) {
 			notice(
 				"warning",
@@ -184,7 +191,7 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		// 换对话时据此保留（否则��过的对话一切走就被退役）。
 		if (active) deps.markPrompted?.(active.id);
 		deps.checkParallelWork?.(active);
-		await deps.feedTurn(text, queue);
+		await deps.feedTurn(prepared, queue);
 	}
 
 	async function execSlash(text: string): Promise<boolean> {
@@ -256,5 +263,5 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		return handled;
 	}
 
-	return { submit, startNewChat, deliverAttachments, publishNewChat };
+	return { submit, startNewChat, prepareUserTurn: prepareTurn, publishNewChat };
 }

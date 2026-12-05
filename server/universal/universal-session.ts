@@ -1952,7 +1952,7 @@ export class UniversalSession implements DispatchSession {
 		if (!this.disposed && turn.followUpQueue.length > 0) {
 			const next = turn.followUpQueue.shift()!;
 			this.flushSnapshot();
-			void this.prompt(next.text, next.attachments, undefined, conv);
+			void this.prompt(next.text, next.payloadAttachments ?? next.attachments, undefined, conv);
 		}
 	}
 

@@ -34,9 +34,7 @@
 
 图片（`imageData`、指向图片的工作区路径）仍作为 image 内容发送（见下）；目录、网页引用、对话引用各有自己的卡片形态。
 
-附件作为独立 custom message（`sendCustomMessage` + `deliverAs: "nextTurn"` asides）发送，渲染成可折叠卡片。客户端 `stripFileWrapper` 的正则要兼容 `lines="..."` 属性。
-
-**消息序列化缓存按 `role:timestamp` 为 key——同一 prompt 的多个 aside 同毫秒创建会碰撞，必须靠内容指纹（`contentFingerprint`）区分，否则只有第一个渲染（已修，勿回退）。**
+附件在 `packages/keel/src/domains/turns/attachments.ts` 中一次性转换为当前用户轮次的 `PreparedUserTurn`。文件引用与视觉桥进入模型正文，图片进入同一个 `images` 数组，附件数组只保留无内联字节的结构化引用，供排队、撤回与重投使用。浏览器首次上传仍可携带 base64，`server/core-attachments-adapter.ts` 会立刻把每个图片和文件写入内容寻址附件库，之后队列快照只传播 `attachmentHash` 与 `attachmentUrl`。禁止把交互式附件另送 `sendCustomMessage(deliverAs: "nextTurn")`，否则插话和追问会跨轮缓冲。已发送消息从 `details.attachments` 投影附件 chip。
 
 ### 待发附件的生命周期（跟会话走，不跟页面走）
 
@@ -57,14 +55,14 @@
 
 - 协议：`PromptAttachment.mode = "quote"`，`path` 留空，`quote` 保存选中文字、来源消息标识、角色和会话标识。原文以副本保存，保留换行和代码缩进。
 - 前端：`quote-selection.ts` 校验选区范围，排除操作按钮、输入框和跨消息选区；`SelectionQuoteButton` 定位浮动按钮；`TextQuoteCard` 在输入框、已发送消息和编辑重问中展示引用。
-- 标准 pi 引擎：空闲时 `buildAttachmentMessages` 将引用编码为独立的 `customType: "file"` 上下文消息，`details.mode = "quote"`，`details.quote` 用于历史展示和编辑恢复。生成期间将引用编码在对应排队或插队问题的末尾，避免引用滞留到下一条问题；序列化时还原为用户消息的 `details.quotes`。
+- 标准 pi 引擎：`buildAttachmentMessages` 生成引用素材后，由 `extractStreamingPayload()` 收进当前用户消息的 `quotes`，`formatStreamingPrompt()` 将其编码在同一个 TurnInput 末尾。序列化时还原为用户消息的 `details.quotes`。
 - 标准 pi 引擎队列：展示时拆出引用卡片；撤回时恢复提问草稿和引用附件；移除时连同引用一起删除。输入框和编辑重问均允许仅发送引用。
 - DeepSeek Harness 引擎：引用作为独立文字块发送，`dsh-serialize.ts` 在历史回放时还原为用户消息的 `details.quotes`；续聊、编辑和分支上下文重新编码这些引用。编码和校验共用 `packages/keel/src/text-quote.ts`。
 - 回归：`tests/unit/quote-selection.test.ts`、`text-quote.test.ts` 和附件/草稿相关单元测试；构建后运行 `node tests/quote-selection-ui-test.mjs`，使用真实 Chrome 和本地模拟模型服务验证发送、刷新和编辑恢复，不访问真实模型。
 
 ## 图片问答（无工作区路径）
 
-粘贴（Ctrl+V）/ 拖入输入框（**整个窗口都是拖放目标**，issue #19：`.app` 根节点接文件 dragover/drop + 全屏 `.app-drop-overlay` 高亮（唯一提示，输入条不叠局部遮罩）；输入条与编辑器自身 handler 在 drop 上 stopPropagation 保优先级，因此 App 另在 window 捕获阶段监听 drop 复位遮罩——否则落点在输入条时全屏遮罩会常驻）/ 🖼 上传的图片带 `attachments[].imageData`（base64）+ `mimeType` + `name` 发送——服务端直接作为 image content 附加，不走文件路径（`path` 忽略）。浏览器端（`web/src/image-paste.ts`）先把图片等比缩到 ≤1568px、按需转 PNG/JPEG，保证 payload 在服务端 2MB 上限内（`MAX_PASTED_IMAGE_BYTES`）。当前模型不支持识图（`model.vision`）时前端提示警告。
+粘贴（Ctrl+V）/ 拖入输入框（**整个窗口都是拖放目标**，issue #19：`.app` 根节点接文件 dragover/drop + 全屏 `.app-drop-overlay` 高亮（唯一提示，输入条不叠局部遮罩）；输入条与编辑器自身 handler 在 drop 上 stopPropagation 保优先级，因此 App 另在 window 捕获阶段监听 drop 复位遮罩——否则落点在输入条时全屏遮罩会常驻）/ 🖼 上传的图片带 `attachments[].imageData`（base64）+ `mimeType` + `name` 发送。服务端把每张图逐一写入 `dataDir/attachments/<sha256>.<ext>`，队列只保留对应哈希。重投时按哈希恢复 image 块。多张图片按输入顺序各存一项，不合并、不覆盖。浏览器端（`web/src/image-paste.ts`）先把图片等比缩到 ≤1568px、按需转 PNG/JPEG，保证 payload 在服务端 2MB 上限内（`MAX_PASTED_IMAGE_BYTES`）。当前模型不支持识图（`model.vision`）时前端提示警告。
 
 ## 视觉桥
 
@@ -91,7 +89,7 @@
 
 ## 文件对话（无工作区路径）
 
-拖入输入框 / 📎 上传的任意文件带 `attachments[].fileData`（base64）发送——服务端写入全局目录 `~/.pi-web/uploads/<clientId>/`（**不放项目内**，`MAX_UPLOAD_BYTES` 20MB 上限），一律以**绝对路径** reference 附加（read 工具支持绝对路径），不再内联小文本。前端分流（`isRasterImage`）：**只有栅格图片**（png/jpeg/gif/webp/bmp/avif…）走 imageData 管线；**SVG 等矢量格式排除**——createImageBitmap 解码 SVG 会失败，SVG 作为普通文件附加让模型读源码更有用，其余文件走 fileData。
+拖入输入框 / 📎 上传的任意文件可一次选择多个，每一项带 `attachments[].fileData`（base64）发送。服务端按数组逐项校验 `MAX_UPLOAD_BYTES`，写入内容寻址附件库，并以**绝对路径** reference 附加（read 工具支持绝对路径）。每项各有独立的 `attachmentHash`、名称和 MIME，队列恢复时按原顺序逐项重读，不再内联小文本。前端分流（`isRasterImage`）：**只有栅格图片**（png/jpeg/gif/webp/bmp/avif…）走 imageData 管线；**SVG 等矢量格式排除**——createImageBitmap 解码 SVG 会失败，SVG 作为普通文件附加让模型读源码更有用，其余文件走 fileData。
 
 ## 统一图片预览、OCR 与附件标注
 

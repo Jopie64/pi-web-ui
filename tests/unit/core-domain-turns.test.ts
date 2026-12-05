@@ -76,7 +76,7 @@ describe("turn-runner · 正常回合", () => {
 		await expect(runner.start(conv, session, "你好")).resolves.toBe("done");
 
 		expect(feedTurnMock).toHaveBeenCalledTimes(1);
-		expect(feedTurnMock).toHaveBeenCalledWith(session, "你好");
+		expect(feedTurnMock).toHaveBeenCalledWith(session, "你好", expect.objectContaining({ deliverAs: "steer" }));
 		expect(conv.phase).toBe("idle");
 		expect(conv.meta.lastActiveAt).toBe(clock.current);
 		expect(runner.isStreaming("c1")).toBe(false);
@@ -138,6 +138,19 @@ describe("turn-runner · 正常回合", () => {
 		const runner = makeRunner();
 		await expect(runner.start(makeConversation(), makeSession(), "hi")).resolves.toBe("done");
 	});
+
+	it("准备期间 SDK 把输入并入另一轮时不结算别人正在跑的回合", async () => {
+		const { events, settled } = recordingEvents();
+		const runner = makeRunner(new FakeClock(), events);
+		const conv = makeConversation();
+		feedTurnMock.mockImplementation(async (_session, _input, options) => options?.onDisposition?.("queued"));
+
+		await expect(runner.start(conv, makeSession(), "补充", { deliverAs: "steer" })).resolves.toBe("done");
+
+		expect(conv.phase).toBe("running");
+		expect(runner.isStreaming("c1")).toBe(true);
+		expect(settled).toEqual([]);
+	});
 });
 
 describe("turn-runner · 失败回收", () => {
@@ -164,7 +177,9 @@ describe("turn-runner · 失败回收", () => {
 		guardSession(session);
 		session.dispose();
 		expect(isRetiredSession(session)).toBe(true);
-		feedTurnMock.mockImplementation((target, text) => promptSession(target as never, text));
+		feedTurnMock.mockImplementation((target, input) =>
+			promptSession(target as never, typeof input === "string" ? input : input.text),
+		);
 
 		const error = await runner.start(conv, session, "hi").catch((err: unknown) => err);
 
@@ -247,7 +262,7 @@ describe("turn-runner · deliverAs 投递", () => {
 
 		await expect(runner.start(conv, session, "补充", { deliverAs: "steer" })).resolves.toBe("done");
 
-		expect(feedTurnMock).toHaveBeenCalledWith(session, "补充", "steer");
+		expect(feedTurnMock).toHaveBeenCalledWith(session, "补充", { deliverAs: "steer" });
 		expect(conv.phase).toBe("running");
 		expect(conv.meta.lastActiveAt).toBe(900);
 		expect(streaming).toEqual([]);
@@ -262,18 +277,17 @@ describe("turn-runner · deliverAs 投递", () => {
 
 		await runner.start(conv, session, "等会儿", { deliverAs: "followUp" });
 
-		expect(feedTurnMock).toHaveBeenCalledWith(session, "等会儿", "followUp");
+		expect(feedTurnMock).toHaveBeenCalledWith(session, "等会儿", { deliverAs: "followUp" });
 		expect(conv.phase).toBe("running");
 	});
 
-	it("idle 相位传 deliverAs 被拒（那一轮并不存在）", async () => {
+	it("idle 相位传 deliverAs 作为竞态兜底，正常开一轮", async () => {
 		const runner = makeRunner();
 		const conv = makeConversation();
+		const session = makeSession();
 
-		await expect(runner.start(conv, makeSession(), "hi", { deliverAs: "steer" })).rejects.toBeInstanceOf(
-			TurnRejectedError,
-		);
-		expect(feedTurnMock).not.toHaveBeenCalled();
+		await expect(runner.start(conv, session, "hi", { deliverAs: "steer" })).resolves.toBe("done");
+		expect(feedTurnMock).toHaveBeenCalledWith(session, "hi", expect.objectContaining({ deliverAs: "steer" }));
 		expect(conv.phase).toBe("idle");
 	});
 
@@ -319,7 +333,9 @@ describe("turn-runner · steer", () => {
 		const session = { dispose: vi.fn(), sendUserMessage: vi.fn(async () => {}) };
 		guardSession(session);
 		session.dispose();
-		feedSteerMock.mockImplementation((target, text) => promptSession(target as never, text));
+		feedSteerMock.mockImplementation((target, input) =>
+			promptSession(target as never, typeof input === "string" ? input : input.text),
+		);
 
 		await expect(runner.steer(conv, session, "插队")).rejects.toBeInstanceOf(SessionRetiredError);
 		expect(conv.phase).toBe("running");

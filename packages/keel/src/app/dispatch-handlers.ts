@@ -124,6 +124,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			if (!runtime.isDisposed()) void runtime.optionalFrames()?.refreshSessions();
 		},
 		closeSession: (convId) => runtime.options.sessions?.close(convId),
+		removeQueued: (kind, text, index, id) => runtime.removeQueued(kind, text, index, id),
 		sessionOf: (convId) => queueSessionOf(runtime.options.sessions?.get(convId)?.session),
 	});
 
@@ -252,8 +253,8 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		reask: async (conv, text, attachments) => {
 			const opened = runtime.options.sessions?.get(conv.id);
 			if (!opened) throw new CoreEngineNotReadyError("turnEdits.reask");
-			await promptEntry.deliverAttachments(attachments, conv);
-			await runtime.turns.start(conv, opened.session, text);
+			const prepared = await promptEntry.prepareUserTurn(text, attachments, conv);
+			await runtime.turns.start(conv, opened.session, prepared, { deliverAs: "steer" });
 		},
 		whenIdle: (id) => runtime.turns.whenIdle(id),
 		flushSnapshot: () => void runtime.publisher.flush({ forceFull: false }),

@@ -59,7 +59,7 @@ export interface CompactionMarkerPort {
 export function applyQueueUpdateEvent(conv: Conversation, event: unknown): boolean {
 	const e = event as { type?: string; steering?: readonly string[]; followUp?: readonly string[] };
 	if (e?.type !== "queue_update") return false;
-	conv.queues.sync("steer", e.steering ?? []);
-	conv.queues.sync("followUp", e.followUp ?? []);
+	conv.queues.reconcile("steer", e.steering ?? []);
+	conv.queues.reconcile("followUp", e.followUp ?? []);
 	return true;
 }

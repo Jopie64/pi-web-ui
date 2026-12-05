@@ -18,6 +18,7 @@ import type { ChatModeState, PresetState } from "../domains/tools/index.js";
 import type { DispatchHandlers } from "../adapters/wire/index.js";
 import type { DispatchSession } from "../engine-service.js";
 import type { WorktreeInfo } from "../protocol.js";
+import type { TurnInput } from "../contracts/session.js";
 import type { ComposerDraftsStore } from "../composer-drafts.js";
 import type { Conversation, ConversationInit, ConversationRegistry } from "../kernel/conversation/index.js";
 import type { SnapshotBuilders, SnapshotPublisher } from "../domains/snapshots/index.js";
@@ -211,7 +212,8 @@ export interface DispatchRuntime {
 	currentWorktreeInfo(): WorktreeInfo | null;
 	setWorktreeInfo(info: WorktreeInfo | null): void;
 	/** 唯一喂轮出口（目标运行交接与 `prompt` handler 共用）。 */
-	feedTurn(text: string, queue?: boolean): Promise<void>;
+	feedTurn(input: string | TurnInput, queue?: boolean): Promise<void>;
+	removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string): Promise<void>;
 	drainParkedPrompts(conversationId: string): Promise<void>;
 	/** 把一句系统说明投回指定对话（`abortBash` / 后台任务通知）：带 `structured` 时落一条 custom 消息。 */
 	noteConversation(conversationId: string, text: string, structured?: NoteStructured): Promise<void>;

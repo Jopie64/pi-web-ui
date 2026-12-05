@@ -1,41 +1,61 @@
 import type { AttachmentContext, AttachmentsPort } from "../../contracts/attachments.js";
-import type { MessageEditSession } from "../../contracts/turns.js";
-import type { PromptAttachment } from "../../protocol.js";
+import type { TurnImageContent } from "../../contracts/session.js";
+import type { PromptAttachment, QueuedImageRef, QueuedPromptAttachment } from "../../protocol.js";
+import { formatStreamingPrompt } from "../../text-quote.js";
 
-export interface AttachmentAsideInput {
-	/** 附件端口；缺省 = 这条连接没有附件通道（调用方据此不静默丢）。 */
+export interface PrepareUserTurnInput {
+	text: string;
 	port?: AttachmentsPort;
-	/** 目标会话的编辑窄面（`sendCustomMessage` 只有它有）。 */
-	editor?: MessageEditSession;
 	ctx: AttachmentContext;
 	attachments?: readonly PromptAttachment[];
-	/** 附件没发出去时的说明口（缺省 = 不说话；调用方通常接 notice）。 */
 	notice?(level: "warning", text: string, textEn: string): void;
 }
 
 /**
- * 把附件变成 aside 条目并**先落进会话**，再喂本轮提示词（老实现 `prompt()` 的顺序：
- * `asides` → `sendCustomMessage(deliverAs: "nextTurn")` → `runTurn(text)`）。
+ * 当前用户轮次的唯一结构化载荷。
  *
- * 为什么必须 `deliverAs: "nextTurn"`：`<file>` 引用要进**这一轮**的上下文，但附件本身不是用户消息
- * （它是 `customType: "file"` 的旁注）。落成同一轮的旁注，模型看得见、转录里也是老形状；
- * 落成独立回合则会多跑一次模型请求。
- *
- * 顺序也不能反：先喂轮后落旁注，这一轮就看不到附件，旁注还会串到下一轮（回合中止时更明显）。
+ * `text` 是模型正文（含文件引用、视觉桥与引用块），`visibleText` 是用户原话，
+ * `attachments` 只保存队列可恢复的内容地址。运行状态不再改变这份内容。
  */
-export async function appendAttachmentAsides(input: AttachmentAsideInput): Promise<number> {
-	const attachments = input.attachments ?? [];
-	if (attachments.length === 0) return 0;
-	if (!input.port || !input.editor) {
-		// fail-closed 地说话：附件没有静默消失，用户知道正文发了、附件没发。
+export interface PreparedUserTurn {
+	text: string;
+	visibleText: string;
+	images: TurnImageContent[];
+	queuedImages: QueuedImageRef[];
+	attachments: QueuedPromptAttachment[];
+}
+
+/**
+ * 附件只在这里构建一次，并直接投影成当前用户消息的正文与图片块。
+ *
+ * 不能把附件另送 `sendCustomMessage(deliverAs: "nextTurn")`：`nextTurn` 会跨轮缓冲，
+ * 插话和追问只能看到纯文本，切走对话时附件还会丢。
+ */
+export async function prepareUserTurn(input: PrepareUserTurnInput): Promise<PreparedUserTurn> {
+	const attachments = [...(input.attachments ?? [])];
+	const base: PreparedUserTurn = {
+		text: input.text,
+		visibleText: input.text,
+		images: [],
+		queuedImages: [],
+		attachments: [],
+	};
+	if (attachments.length === 0) return base;
+	if (!input.port) {
 		input.notice?.(
 			"warning",
 			"附件未随这条消息发出：这条连接的附件通道未接线（消息正文已发送）。",
 			"Attachments were not sent with this message: the attachment channel is not wired (the text was sent).",
 		);
-		return 0;
+		return base;
 	}
-	const asides = await input.port.build(input.ctx, attachments);
-	for (const aside of asides) await input.editor.sendCustomMessage(aside, { deliverAs: "nextTurn" });
-	return asides.length;
+
+	const prepared = await input.port.prepare(input.ctx, attachments);
+	return {
+		text: formatStreamingPrompt(input.text, prepared.textAsides, prepared.quotes, prepared.imageNames),
+		visibleText: input.text,
+		images: prepared.images,
+		queuedImages: prepared.queuedImages,
+		attachments: prepared.queuedAttachments,
+	};
 }

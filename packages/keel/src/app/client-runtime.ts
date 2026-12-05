@@ -1,5 +1,6 @@
-import type { ClientId, ConversationId } from "../contracts/ids.js";
-import { applyPromptAutoTitle, flushConversationAndPeer } from "./host-frames.js";
+﻿import type { ClientId, ConversationId } from "../contracts/ids.js";
+import type { TurnInput } from "../contracts/session.js";
+import { flushConversationAndPeer } from "./host-frames.js";
 import type { SessionSurface } from "./session-surface.js";
 import { createSessionSurface } from "./session-surface.js";
 import { resolveLeadingSessionFile } from "./leading-session.js";
@@ -16,9 +17,9 @@ import type { DispatchSession } from "../engine-service.js";
 import type { NativeCliConversation, SandboxInfo, WorktreeInfo } from "../protocol.js";
 import { NativeCliConversations, nativeCliConversationOf } from "../domains/native-cli/index.js";
 import { ComposerDraftsStore } from "../composer-drafts.js";
-import { isCompactionRejection, PromptParking } from "./prompt-parking.js";
+import { isCompactionRejection } from "./prompt-parking.js";
 import { Conversation, ConversationRegistry, type ConversationInit } from "../kernel/conversation/index.js";
-import { createSnapshotBuilders, SnapshotPublisher, type SnapshotBuilders } from "../domains/snapshots/index.js";
+import { createSnapshotBuilders, SnapshotPublisher } from "../domains/snapshots/index.js";
 import { statsOfSession } from "../adapters/sdk/session-stats.js";
 import { TurnRunner } from "../domains/turns/index.js";
 import type { SessionListScanState } from "../session-list-scan.js";
@@ -28,6 +29,7 @@ import { ClientTurnLifecycle } from "./turn-lifecycle.js";
 import { HistoryRoots } from "./history-roots.js";
 import { projectConversationView } from "./conversation-view.js";
 import { deliverStructuredNote, type NoteStructured } from "./note-delivery.js";
+import { TurnSubmission } from "./turn-submission.js";
 export type { NoteStructured };
 
 /**
@@ -53,13 +55,13 @@ export class ClientRuntime {
 	/** 沙盒全貌：`null` = 不是沙盒（宿主写）。 */ private sandboxInfo: SandboxInfo | null = null;
 	/** 会话列表条数：`sessions` 帧与 `setSessionListLimit` 共读。 */ readonly sessionLimits = new Map<string, number>();
 	private readonly turnLifecycle: ClientTurnLifecycle;
+	private readonly turnSubmission: TurnSubmission;
 	/** 输入框草稿：不传就按 `dataDir/composer-drafts.json` 建（拿不到 dataDir 才退回 workspace；构造不读盘，首次访问才读）。 */ readonly drafts: ComposerDraftsStore;
 	/**
 	 * 「消息已受理、这一轮还没真正开始」（老 `conv.promptInFlight`）：`feedTurn` 的 `ensure` 窗口。
 	 * 保留判据（`domains/sessions/retain.ts`）与腾位时的 info notice 都读它。
 	 */
 	private readonly turnInFlight = new Set<string>();
-	private readonly parking = new PromptParking();
 	/** `conversations` 帧出口。 */ readonly pushConversations = () => {
 		this.surface().conversations().push();
 		this.options.onConversationChanged?.();
@@ -94,6 +96,20 @@ export class ClientRuntime {
 			refreshSessions: (cwd) => this.frames?.refreshSessionsFor?.(cwd) ?? Promise.resolve(),
 		});
 		this.turns = this.turnLifecycle.runner;
+		this.turnSubmission = new TurnSubmission({
+			registry: this.registry,
+			sessions: options.sessions,
+			turns: this.turns,
+			publisher: this.publisher,
+			transport: options.transport,
+			attachments: options.attachments,
+			turnInFlight: this.turnInFlight,
+			isDisposed: () => this.disposed,
+			pushConversations: this.pushConversations,
+			createConversation: () => this.createConversation(),
+			flushConversation: (conv) => flushConversationAndPeer(this, conv, options.findRuntime),
+			onTurnError: options.onTurnError,
+		});
 	}
 
 	get clientId(): ClientId {
@@ -383,46 +399,20 @@ export class ClientRuntime {
 	}
 
 	/**
-	 * 唯一喂轮出口（`prompt` handler 与目标运行交接共用）：会话没开就开、失败只报错不吞。
-	 * 轮次本身必须走 `TurnRunner.start`（→ `feed.ts` → `session-turns.ts`），这里不另开一条路。
+	 * 唯一喂轮出口：当前轮、SDK 实际入队回执和快照刷新由 TurnSubmission 统一处理。
 	 */
-	async feedTurn(text: string, queue?: boolean, target?: Conversation): Promise<void> {
-		if (this.disposed) return;
-		const conv = target ?? this.registry.activeConv() ?? this.createConversation();
-		// 压缩门关着（#1048）：SDK 会拒收提示词，先排队，`compaction_end` 后自动发送。
-		if (conv.compaction) return this.parking.park(conv.id, text, this.options.transport);
-		// 从「受理」到「会话真的开起来」之间有一整段 await（ensure）：老 `conv.promptInFlight` 就是这一段。
-		this.turnInFlight.add(conv.id);
-		applyPromptAutoTitle(conv, text);
-		this.pushConversations();
-		try {
-			const sessions = this.options.sessions;
-			if (!sessions) throw new Error("core: session registry is not wired");
-			const opened = await sessions.ensure(conv);
-			if (conv.phase === "running") {
-				await (queue
-					? this.turns.start(conv, opened.session, text, { deliverAs: "followUp" })
-					: this.turns.steer(conv, opened.session, text));
-			} else {
-				await this.turns.start(conv, opened.session, text);
-			}
-		} catch (error) {
-			// 门态与 SDK 的竞态（压缩刚开始）：兜底排队，不把英文原文抛给用户。
-			if (isCompactionRejection(error)) this.parking.park(conv.id, text, this.options.transport);
-			else if (this.options.onTurnError) this.options.onTurnError(conv.id, error);
-			else console.error("[core] turn failed:", error);
-		} finally {
-			this.turnInFlight.delete(conv.id);
-			flushConversationAndPeer(this, conv, this.options.findRuntime);
-		}
+	async feedTurn(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<void> {
+		await this.turnSubmission.submit(input, queue, target);
+	}
+
+	/** 删除或撤回队列中的一条后，由同一提交面重建 SDK 两条队列。 */
+	async removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string): Promise<void> {
+		await this.turnSubmission.removeQueued(kind, text, index, id);
 	}
 
 	/** 压缩门开（`compaction_end` / 压缩失败）后排空该对话的排队消息（多条合并成一条）。 */
 	async drainParkedPrompts(conversationId: string): Promise<void> {
-		const conv = this.registry.get(conversationId);
-		if (!conv || conv.compaction || this.disposed) return;
-		const text = this.parking.take(conversationId);
-		if (text) await this.feedTurn(text, undefined, conv);
+		await this.turnSubmission.drainParked(conversationId);
 	}
 
 	/**

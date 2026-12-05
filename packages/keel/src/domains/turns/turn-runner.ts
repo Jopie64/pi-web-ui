@@ -1,6 +1,13 @@
 import type { ConversationId } from "../../contracts/ids.js";
 import type { ClockPort } from "../../contracts/ports.js";
-import type { TurnCapableSession, TurnEvents, TurnOutcome, TurnStartOptions } from "../../contracts/session.js";
+import type {
+	TurnCapableSession,
+	TurnEvents,
+	TurnInput,
+	TurnOutcome,
+	TurnPromptDisposition,
+	TurnStartOptions,
+} from "../../contracts/session.js";
 import type { Conversation } from "../../kernel/conversation/index.js";
 import { feedSteer, feedTurn } from "./feed.js";
 
@@ -51,39 +58,52 @@ export class TurnRunner {
 	async start(
 		conv: Conversation,
 		session: TurnCapableSession,
-		text: string,
+		input: string | TurnInput,
 		opts?: TurnStartOptions,
 	): Promise<TurnOutcome> {
 		this.assertAcceptsTurns(conv);
-		if (opts?.deliverAs) {
-			if (conv.phase !== "running") {
-				throw new TurnRejectedError(conv.id, `${opts.deliverAs} needs a running turn, phase is ${conv.phase}`);
+		if (conv.phase === "running") {
+			if (!opts?.deliverAs) {
+				throw new TurnRejectedError(conv.id, `a turn is already running in phase ${conv.phase}`);
 			}
-			await feedTurn(session, text, opts.deliverAs);
+			await feedTurn(session, input, {
+				deliverAs: opts.deliverAs,
+				...(opts.onDisposition ? { onDisposition: opts.onDisposition } : {}),
+			});
 			return "done";
 		}
-		if (conv.phase !== "idle") throw new TurnRejectedError(conv.id, `a turn is already running in phase ${conv.phase}`);
+		if (conv.phase !== "idle")
+			throw new TurnRejectedError(conv.id, `conversation cannot start a turn in phase ${conv.phase}`);
 
 		const at = this.deps.clock.now();
 		conv.beginTurn(at);
 		this.setStreaming(conv.id, true, at);
 		let outcome: SettledOutcome = "failed";
+		let disposition: TurnPromptDisposition | undefined;
+		let ownsTurn = true;
 		try {
-			await feedTurn(session, text);
+			await feedTurn(session, input, {
+				deliverAs: opts?.deliverAs ?? "steer",
+				onDisposition: (next) => {
+					disposition = next;
+					opts?.onDisposition?.(next);
+				},
+			});
+			ownsTurn = disposition !== "queued";
 			outcome = "done";
 			return "done";
 		} finally {
-			// feed 的错误（含 SessionRetiredError）原样上抛；这里只回收相位与 streaming，不改写错误。
-			this.settle(conv, outcome);
+			// SDK 在准备期间撞上另一轮时只会把输入入队，这一调用不拥有该轮，不能替别人 endTurn。
+			if (ownsTurn) this.settle(conv, outcome);
 		}
 	}
 
-	async steer(conv: Conversation, session: TurnCapableSession, text: string): Promise<void> {
+	async steer(conv: Conversation, session: TurnCapableSession, input: string | TurnInput): Promise<void> {
 		this.assertAcceptsTurns(conv);
 		if (conv.phase !== "running") {
 			throw new TurnRejectedError(conv.id, `steer needs a running turn, phase is ${conv.phase}`);
 		}
-		await feedSteer(session, text);
+		await feedSteer(session, input);
 	}
 
 	/** 以结构化自定义消息开启一轮（如后台任务完成通知），复用统一的相位与 streaming 生命周期。 */

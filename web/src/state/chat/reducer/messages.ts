@@ -35,6 +35,7 @@ export function reduceMessages(state: ChatState, action: Action): ChatState | un
 				kind: action.kind,
 				text: action.text,
 				index: action.index,
+				id: action.id,
 			});
 			if (res.tracker === state.optimisticQueue && res.state === state.state) return state;
 			return {

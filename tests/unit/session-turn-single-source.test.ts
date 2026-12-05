@@ -118,10 +118,56 @@ describe("退役会话不再接受一轮输入", () => {
 		guardSession(session);
 		await promptSession(session, "hi", { deliverAs: "followUp" });
 		expect(session.sendUserMessage).toHaveBeenCalledWith("hi", { deliverAs: "followUp" });
-		await steerSession(session, "steer me", [{ type: "image" }] as never);
-		expect(session.steer).toHaveBeenCalledWith("steer me", [{ type: "image" }]);
+		await steerSession(session, "steer me", [{ type: "image", data: "a", mimeType: "image/png" }]);
+		expect(session.sendUserMessage).toHaveBeenLastCalledWith(
+			[
+				{ type: "text", text: "steer me" },
+				{ type: "image", data: "a", mimeType: "image/png" },
+			],
+			{ deliverAs: "steer" },
+		);
 		await runTurn(session, "run", { expandPromptTemplates: false });
 		expect(session.prompt).toHaveBeenCalledWith("run", { expandPromptTemplates: false });
+	});
+
+	it("可观测投递去向时，正文与图片走同一个 SDK prompt 调用", async () => {
+		const seen: string[] = [];
+		const session = {
+			dispose: vi.fn(),
+			sendUserMessage: vi.fn(async () => {}),
+			prompt: vi.fn(async (_text: string, options: { preflightResult?: (value: string) => void }) => {
+				options.preflightResult?.("queued");
+			}),
+		} as any;
+		const images = [{ type: "image" as const, data: "img", mimeType: "image/png" }];
+
+		await promptSession(session, "看图插话", {
+			deliverAs: "steer",
+			images,
+			onDisposition: (disposition) => void seen.push(disposition),
+		});
+
+		expect(session.prompt).toHaveBeenCalledWith("看图插话", {
+			images,
+			streamingBehavior: "steer",
+			expandPromptTemplates: false,
+			source: "extension",
+			preflightResult: expect.any(Function),
+		});
+		expect(session.sendUserMessage).not.toHaveBeenCalled();
+		expect(seen).toEqual(["queued"]);
+	});
+
+	it("窄会话没有 prompt 时，可观测回执增强仍回落到 sendUserMessage", async () => {
+		const session = {
+			dispose: vi.fn(),
+			sendUserMessage: vi.fn(async () => {}),
+		} as any;
+		await promptSession(session, "兼容旧口", {
+			deliverAs: "followUp",
+			onDisposition: () => {},
+		});
+		expect(session.sendUserMessage).toHaveBeenCalledWith("兼容旧口", { deliverAs: "followUp" });
 	});
 
 	it("会话整个没了也是同一个 fail-closed 错误（不抛 TypeError）", async () => {

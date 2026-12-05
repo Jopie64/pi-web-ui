@@ -22,6 +22,7 @@
  * 退役窗口里返回 `gated`（意图留队），等新 session 绑好后重投，消息不会丢。
  */
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
+import type { TurnImageContent, TurnPromptDisposition } from "./contracts/session.js";
 
 /** 已退役（dispose 过）的会话对象。按对象身份记，与 `session-identity.ts` 同口径。 */
 const retired = new WeakSet<object>();
@@ -87,8 +88,12 @@ function assertTurnable(session: AgentSession | undefined, action: string): asse
 }
 
 export interface PromptSessionOptions {
-	/** 正在跑一轮时怎么投：`steer` 插队 / `followUp` 等这轮结束；缺省 = 开新一轮。 */
+	/** 运行中时的投递模式；空闲时仍会传给 SDK 作为竞态兜底。 */
 	deliverAs?: "steer" | "followUp";
+	/** 随用户消息进入当前轮、当前队列或下一轮的图片块。 */
+	images?: TurnImageContent[];
+	/** SDK 已决定本轮输入的实际去向；仅 `prompt()` 路径可观测。 */
+	onDisposition?(disposition: TurnPromptDisposition): void;
 }
 
 /**
@@ -108,23 +113,32 @@ export function promptSession(
 	} catch (err) {
 		return Promise.reject(err);
 	}
-	// 参数形态与直接调用保持一字不差（假体与调用方都按原样断言）。
+	// 真 SDK 两套投递口都在；窄测试替身和历史适配器可能只实现老口。
+	// 回执是增强能力，缺少 prompt 时不能把原本可发送的一轮直接打断。
+	if (options.onDisposition && typeof session.prompt === "function") {
+		return session
+			.prompt(text, {
+				...(options.images?.length ? { images: options.images } : {}),
+				...(options.deliverAs ? { streamingBehavior: options.deliverAs } : {}),
+				expandPromptTemplates: false,
+				source: "extension",
+				preflightResult: options.onDisposition,
+			})
+			.then(() => {});
+	}
+	const content = options.images?.length ? [{ type: "text" as const, text }, ...options.images] : text;
 	return options.deliverAs
-		? session.sendUserMessage(text, { deliverAs: options.deliverAs })
-		: session.sendUserMessage(text);
+		? session.sendUserMessage(content, { deliverAs: options.deliverAs })
+		: session.sendUserMessage(content);
 }
 
-type SteerImages = Parameters<AgentSession["steer"]>[1];
-
-/** 唯一「插进正在跑的一轮」的出口（SDK `steer`）。同步委托，理由同 `promptSession()`。 */
-export function steerSession(session: AgentSession | undefined, text: string, images?: SteerImages): Promise<void> {
-	try {
-		assertTurnable(session, "steer");
-	} catch (err) {
-		return Promise.reject(err);
-	}
-	// 没图就只传正文：与各调用点改造前的调用形态一字不差（假体按参数个数断言）。
-	return (images ? session.steer(text, images) : session.steer(text)).then(() => {});
+/** 插话只是 `promptSession` 的固定投递模式，保留名称供窄面调用方使用。 */
+export function steerSession(
+	session: AgentSession | undefined,
+	text: string,
+	images?: TurnImageContent[],
+): Promise<void> {
+	return promptSession(session, text, { deliverAs: "steer", ...(images ? { images } : {}) });
 }
 
 type TurnPromptOptions = Parameters<AgentSession["prompt"]>[1];

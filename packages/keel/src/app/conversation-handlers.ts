@@ -64,6 +64,7 @@ export interface ConversationDispatchHandlers {
 
 /** 会话实体还没接上时的空视图：协议字段齐全，消息为空。 */
 export function emptyView(conv: Conversation): SnapshotConversationView {
+	const queue = conv.queues.view();
 	return {
 		conversationId: conv.id,
 		sessionId: conv.meta.sessionFile ?? conv.id,
@@ -76,8 +77,9 @@ export function emptyView(conv: Conversation): SnapshotConversationView {
 		availableThinkingLevels: [],
 		bot: conv.meta.botId ? { id: conv.meta.botId, name: conv.meta.botName ?? conv.meta.botId } : null,
 		tools: [],
-		steering: conv.queues.texts("steer"),
-		followUp: conv.queues.texts("followUp"),
+		steering: queue.steering,
+		followUp: queue.followUp,
+		queueEntries: queue.entries,
 	};
 }
 

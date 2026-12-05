@@ -200,6 +200,15 @@ describe("前端排队与插队消息乐观更新与快照对账 (optimistic-que
 			now: 3000,
 		});
 
+		expect(added.state?.queue.entries?.steering[0]?.attachments).toEqual([
+			{
+				path: "",
+				mode: "quote",
+				quote: { text: "const x = 1;", messageId: "m1", role: "assistant" },
+			},
+			{ path: "", imageData: "data:image/png;base64,AAA", name: "shot.png" },
+		]);
+
 		const serverFormattedWithVisionBridge = formatStreamingPrompt(
 			"请看图和引用",
 			["<vision-bridge>\n这是一张报错截图\n</vision-bridge>"],
@@ -208,10 +217,33 @@ describe("前端排队与插队消息乐观更新与快照对账 (optimistic-que
 		);
 		const serverSnap = makeBaseState({
 			rev: 2,
-			queue: { steering: [serverFormattedWithVisionBridge], followUp: [] },
+			queue: {
+				steering: [serverFormattedWithVisionBridge],
+				followUp: [],
+				entries: {
+					steering: [
+						{
+							id: "server-q1",
+							text: serverFormattedWithVisionBridge,
+							attachments: [
+								{
+									path: "",
+									name: "shot.png",
+									mimeType: "image/png",
+									attachmentHash: "a".repeat(64),
+									attachmentUrl: `/api/attachment/${"a".repeat(64)}`,
+								},
+							],
+						},
+					],
+					followUp: [],
+				},
+			},
 		});
 		const reconciled = reconcileOptimisticQueue(added.tracker, serverSnap, 3500);
 		expect(reconciled.state.queue.steering).toEqual([serverFormattedWithVisionBridge]);
+		expect(reconciled.state.queue.entries?.steering[0]?.id).toBe("server-q1");
+		expect(reconciled.state.queue.entries?.steering[0]?.attachments?.[0]?.attachmentHash).toBe("a".repeat(64));
 		expect(reconciled.tracker.adds).toHaveLength(0);
 	});
 

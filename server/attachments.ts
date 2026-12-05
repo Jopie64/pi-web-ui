@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { isAbsoluteWirePath, wireToAbs } from "./files-service.js";
 import { buildVisionBridgePrompt, findVisionModels, transcribeImages } from "./vision-bridge.js";
-import { saveAttachment } from "./attachment-store.js";
+import { findAttachment, saveAttachment } from "./attachment-store.js";
 import type { ClientSettings } from "./client-state.js";
 import {
 	getGlobalRemoteSshService,
@@ -119,7 +119,13 @@ export async function buildAttachmentMessages(
 
 	const out: { message: Parameters<AgentSession["sendCustomMessage"]>[0] }[] = [];
 
-	const pushUploadAside = (name: string, wirePath: string, buf: Buffer): void => {
+	const pushUploadAside = (
+		name: string,
+		wirePath: string,
+		buf: Buffer,
+		attachmentHash?: string,
+		attachmentUrl?: string,
+	): void => {
 		out.push({
 			message: {
 				customType: "file",
@@ -136,6 +142,8 @@ export async function buildAttachmentMessages(
 					mode: "reference",
 					size: buf.length,
 					upload: true,
+					...(attachmentHash ? { attachmentHash } : {}),
+					...(attachmentUrl ? { attachmentUrl } : {}),
 				},
 			},
 		});
@@ -151,8 +159,30 @@ export async function buildAttachmentMessages(
 		bytes: number;
 	}[] = [];
 	const pathImageData = new Map<number, { raw: string; mimeType: string; bytes: number }>();
+	const storedAttachmentData = new Map<number, { buffer: Buffer; mimeType: string; filePath: string } | null>();
 	const MAX_PATH_IMAGE_BYTES = 5 * 1024 * 1024;
 	for (const [idx, att] of attachments.entries()) {
+		if (att.attachmentHash) {
+			const record = await findAttachment(att.attachmentHash);
+			let stored: { buffer: Buffer; mimeType: string; filePath: string } | null = null;
+			if (record) {
+				try {
+					stored = {
+						buffer: await fs.readFile(record.filePath),
+						mimeType: record.mimeType,
+						filePath: record.filePath,
+					};
+				} catch {}
+			}
+			storedAttachmentData.set(idx, stored);
+			if (!stored || !stored.mimeType.startsWith("image/")) continue;
+			const raw = stored.buffer.toString("base64");
+			const bytes = stored.buffer.length;
+			if (bytes > 0 && bytes <= 2 * 1024 * 1024 && !mainSupportsVision) {
+				bridgedImages.push({ idx, att, raw, mimeType: stored.mimeType, bytes });
+			}
+			continue;
+		}
 		if (att.imageData) {
 			const raw = att.imageData.replace(/^data:[^;]*;base64,/, "");
 			const mimeType = att.mimeType?.startsWith("image/") ? att.mimeType : "image/png";
@@ -439,6 +469,121 @@ The user referenced this terminal tab — a live PTY, not a transcript. Do not g
 			continue;
 		}
 
+		if (storedAttachmentData.has(idx)) {
+			const stored = storedAttachmentData.get(idx);
+			if (!stored) {
+				ctx.emit({
+					type: "notice",
+					level: "warning",
+					text: `附件内容已不可读取，已跳过：${att.name ?? att.attachmentHash}`,
+					textEn: `Attachment content is no longer readable and was skipped: ${att.name ?? att.attachmentHash}`,
+				});
+				continue;
+			}
+			if (stored.mimeType.startsWith("image/")) {
+				const raw = stored.buffer.toString("base64");
+				const mimeType = stored.mimeType;
+				const bytes = stored.buffer.length;
+				if (bytes === 0) {
+					ctx.emit({
+						type: "notice",
+						level: "error",
+						text: `图片数据为空，已跳过`,
+						textEn: `Image data is empty, skipped`,
+					});
+					continue;
+				}
+				if (bytes > 2 * 1024 * 1024) {
+					ctx.emit({
+						type: "notice",
+						level: "warning",
+						text: `图片过大已跳过（>2MB）：${att.name ?? "粘贴图片"}`,
+						textEn: `Image too large, skipped (>2MB): ${att.name ?? "pasted image"}`,
+					});
+					continue;
+				}
+				const transcript = bridgeTranscripts.get(idx);
+				if (transcript) {
+					out.push({
+						message: {
+							customType: "file",
+							content: [
+								{
+									type: "text",
+									text: `\n<vision-bridge>\n${transcript}\n</vision-bridge>`,
+								},
+								{
+									type: "image",
+									data: raw,
+									mimeType,
+									...(att.attachmentUrl ? { source: { type: "url", url: att.attachmentUrl } } : {}),
+								},
+							],
+							display: true,
+							details: {
+								name: att.name ?? "image.png",
+								path: undefined,
+								mode: "bridged",
+								size: bytes,
+								attachmentHash: att.attachmentHash,
+								attachmentUrl: att.attachmentUrl,
+							},
+						},
+					});
+					continue;
+				}
+				out.push({
+					message: {
+						customType: "file",
+						content: [
+							{
+								type: "image",
+								data: raw,
+								mimeType,
+								...(att.attachmentUrl ? { source: { type: "url", url: att.attachmentUrl } } : {}),
+							},
+						],
+						display: true,
+						details: {
+							name: att.name ?? "image.png",
+							path: undefined,
+							mode: "image",
+							size: bytes,
+							attachmentHash: att.attachmentHash,
+							attachmentUrl: att.attachmentUrl,
+						},
+					},
+				});
+				continue;
+			}
+			if (stored.buffer.length === 0) {
+				ctx.emit({
+					type: "notice",
+					level: "error",
+					text: `文件数据为空，已跳过`,
+					textEn: `File data is empty, skipped`,
+				});
+				continue;
+			}
+			const maxBytes = uploadLimitBytes(ctx.settings, "chat");
+			if (stored.buffer.length > maxBytes) {
+				ctx.emit({
+					type: "notice",
+					level: "warning",
+					text: `文件过大已跳过（>${maxBytes / 1024 / 1024}MB）：${att.name ?? "附件"}`,
+					textEn: `File too large, skipped (>${maxBytes / 1024 / 1024}MB): ${att.name ?? "attachment"}`,
+				});
+				continue;
+			}
+			pushUploadAside(
+				att.name ?? basename(stored.filePath),
+				stored.filePath.split(sep).join("/"),
+				stored.buffer,
+				att.attachmentHash,
+				att.attachmentUrl,
+			);
+			continue;
+		}
 		if (att.imageData) {
 			const raw = att.imageData.replace(/^data:[^;]*;base64,/, "");
 			const mimeType = att.mimeType?.startsWith("image/") ? att.mimeType : "image/png";

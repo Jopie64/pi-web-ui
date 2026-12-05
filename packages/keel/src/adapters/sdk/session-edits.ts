@@ -55,7 +55,7 @@ export function createSessionEditor(host: EditSessionHost): MessageEditSession {
 			return host.thinkingLevel ?? "off";
 		},
 		abort: () => host.abort(),
-		clearQueue: () => void host.clearQueue(),
+		clearQueue: () => host.clearQueue(),
 		waitForIdle: () => host.waitForIdle?.() ?? Promise.resolve(),
 		isRetrying: () => host.isRetrying === true,
 		sessionToken: () => host,

@@ -1,5 +1,12 @@
-import type { PromptAttachment, ServerMessage, TerminalInfo } from "../protocol.js";
-import type { TurnCustomMessage } from "./turns.js";
+import type {
+	PromptAttachment,
+	QueuedImageRef,
+	QueuedPromptAttachment,
+	ServerMessage,
+	TerminalInfo,
+	TextQuote,
+} from "../protocol.js";
+import type { TurnImageContent } from "./session.js";
 import type { ClientSettings } from "../settings-schema.js";
 
 /**
@@ -30,15 +37,31 @@ export interface AttachmentContext {
  *
  * 附件不是「把文件读成文本」这么简单：相对/绝对/远程路径归一、大小与图片上限、上传落盘、
  * 引用区间、`<terminal-ref>`、视觉桥接（用另一个模型描述图片）全在宿主叶子
- * `server/attachments.ts`（约 900 行）。内核不重写它，只在这个窄面上按一下：
- * 「把这一组附件变成一组 aside 消息」，然后由内核把它们落进会话（`deliverAs: "nextTurn"`）。
+ * `server/attachments.ts`。内核不重写它，只把结果收成当前用户轮次可直接投递的窄面。
  *
  * 宿主侧适配器：`server/core-attachments-adapter.ts`。
  */
+export interface PreparedAttachmentParts {
+	/** 当前轮真正随用户消息发送的图片块。 */
+	images: TurnImageContent[];
+	/** 文件引用、网页引用、视觉桥转写等模型可见文字片段。 */
+	textAsides: string[];
+	/** 与图片块对应的名称，序列化后用于展示和编辑恢复。 */
+	imageNames: string[];
+	/** 文字引用；最终编码到当前用户消息末尾。 */
+	quotes: TextQuote[];
+	/** 当前轮真正发送的图片对应的内容地址，供队列精确重投。 */
+	queuedImages: QueuedImageRef[];
+	/** 无内联字节的附件，供结构化快照、撤回与重投。 */
+	queuedAttachments: QueuedPromptAttachment[];
+}
+
 export interface AttachmentsPort {
-	/**
-	 * `attachments` → aside 消息（`customType: "file"` 等，与老实现 `buildAttachmentMessages` 逐字同形）。
-	 * 一条附件一条（图片可能是多条）；返回空数组 = 这一组附件没有可下发的内容（实现自己发过告警）。
-	 */
-	build(ctx: AttachmentContext, attachments: readonly PromptAttachment[]): Promise<readonly TurnCustomMessage[]>;
+	/** 将附件一次性规范化为当前轮载荷，调用方不再落 `nextTurn` 旁注。 */
+	prepare(ctx: AttachmentContext, attachments: readonly PromptAttachment[]): Promise<PreparedAttachmentParts>;
+	/** 按内容地址恢复队列中的图片块；旧内联载荷不会进入新队列。 */
+	hydrateImages(
+		images: readonly QueuedImageRef[],
+		notice?: (level: "warning", text: string, textEn: string) => void,
+	): Promise<TurnImageContent[]>;
 }

@@ -1,4 +1,4 @@
-import type { PromptAttachment, QueuedPromptItem } from "./protocol.js";
+import type { PromptAttachment, QueuedImageRef, QueuedPromptAttachment, QueuedPromptItem } from "./protocol.js";
 
 export function removeFirstOccurrence(list: readonly string[], text: string): string[] {
 	const index = list.indexOf(text);
@@ -19,18 +19,22 @@ export function removeQueuedByIndexOrText(list: readonly string[], text: string,
 	return removeFirstOccurrence(list, text);
 }
 
-export interface QueuedImagePayload {
-	type: "image";
-	data: string;
-	mimeType: string;
-}
-
 export interface QueuedMessageEntry {
 	id: string;
 	text: string;
-	images?: QueuedImagePayload[];
-	attachments?: PromptAttachment[];
+	images?: QueuedImageRef[];
+	/** 对外可传播的引用，不允许出现内联字节。 */
+	attachments?: QueuedPromptAttachment[];
+	/** 宿主引擎本进程内重投所需的完整载荷；快照投影永不导出。 */
+	payloadAttachments?: PromptAttachment[];
 	createdAt?: number;
+}
+
+export function toQueuedPromptAttachments(
+	attachments: readonly PromptAttachment[] | undefined,
+): QueuedPromptAttachment[] | undefined {
+	if (!attachments?.length) return undefined;
+	return attachments.map(({ imageData: _imageData, fileData: _fileData, ...attachment }) => attachment);
 }
 
 let queueSeq = 0;
@@ -42,8 +46,8 @@ export function createQueuedEntry(
 	text: string,
 	opts?: {
 		id?: string;
-		images?: QueuedImagePayload[];
-		attachments?: PromptAttachment[];
+		images?: QueuedImageRef[];
+		attachments?: readonly PromptAttachment[];
 		createdAt?: number;
 	},
 ): QueuedMessageEntry {
@@ -51,7 +55,8 @@ export function createQueuedEntry(
 		id: opts?.id || generateQueueId(),
 		text,
 		images: opts?.images,
-		attachments: opts?.attachments,
+		attachments: toQueuedPromptAttachments(opts?.attachments),
+		...(opts?.attachments?.length ? { payloadAttachments: [...opts.attachments] } : {}),
 		createdAt: opts?.createdAt ?? Date.now(),
 	};
 }
@@ -177,6 +182,7 @@ export function reconcileQueuedEntries(
 				text: targetText,
 				images: matched.images,
 				attachments: matched.attachments,
+				payloadAttachments: matched.payloadAttachments,
 				createdAt: matched.createdAt,
 			};
 		} else {
@@ -191,7 +197,7 @@ export function toQueuedPromptItems(entries: readonly QueuedMessageEntry[]): Que
 	return entries.map((e) => ({
 		id: e.id,
 		text: e.text,
-		attachments: e.attachments,
+		attachments: toQueuedPromptAttachments(e.attachments),
 		createdAt: e.createdAt,
 	}));
 }

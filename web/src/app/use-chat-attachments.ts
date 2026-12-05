@@ -36,12 +36,32 @@ export interface PendingAttachment {
 	imageData?: string;
 	mimeType?: string;
 	fileData?: string;
+	attachmentHash?: string;
+	attachmentUrl?: string;
 	size?: number;
 	key?: string;
 }
 
-function restoreQueuedDraftItems(text: string, setAttachments: Dispatch<SetStateAction<PendingAttachment[]>>): string {
+function restoreQueuedDraftItems(
+	text: string,
+	setAttachments: Dispatch<SetStateAction<PendingAttachment[]>>,
+	attachments?: PromptAttachment[],
+): string {
 	const parsed = splitQuotedPrompt(text);
+	if (attachments?.length) {
+		setAttachments((prev) =>
+			appendDraftAttachments(
+				prev,
+				attachments.map((attachment) => ({
+					...attachment,
+					path: attachment.path ?? "",
+					name: attachment.name ?? "",
+					key: randomUuid(),
+				})),
+			),
+		);
+		return parsed.text;
+	}
 	if (parsed.quotes?.length) {
 		setAttachments((prev) =>
 			appendDraftAttachments(
@@ -314,10 +334,10 @@ export function useChatAttachments({
 	const [recallDrafts, setRecallDrafts] = useState<{ text: string; seq: number }[]>([]);
 	const recallSeqRef = useRef(0);
 	const onRecallQueued = useCallback(
-		(kind: "steer" | "followUp", text: string, index: number, id?: string) => {
+		(kind: "steer" | "followUp", text: string, index: number, id?: string, attachments?: PromptAttachment[]) => {
 			send({ type: "queue_remove", kind, text, index, id });
 			recallSeqRef.current += 1;
-			const cleanText = restoreQueuedDraftItems(text, setAttachments);
+			const cleanText = restoreQueuedDraftItems(text, setAttachments, attachments);
 			setRecallDrafts((prev) => [...prev.slice(-9), { text: cleanText, seq: recallSeqRef.current }]);
 		},
 		[send, setAttachments],
@@ -331,15 +351,18 @@ export function useChatAttachments({
 	}, [clearAttachments]);
 
 	const handleAbort = useCallback(() => {
-		const queuedSteer = chat.state?.queue?.steering ?? [];
-		const queuedFollow = chat.state?.queue?.followUp ?? [];
-		for (const q of [...queuedSteer, ...queuedFollow]) {
+		const queue = chat.state?.queue;
+		const steering =
+			queue?.entries?.steering ?? (queue?.steering ?? []).map((text) => ({ text, attachments: undefined }));
+		const followUp =
+			queue?.entries?.followUp ?? (queue?.followUp ?? []).map((text) => ({ text, attachments: undefined }));
+		for (const item of [...steering, ...followUp]) {
 			recallSeqRef.current += 1;
-			const cleanText = restoreQueuedDraftItems(q, setAttachments);
+			const cleanText = restoreQueuedDraftItems(item.text, setAttachments, item.attachments);
 			setRecallDrafts((prev) => [...prev.slice(-9), { text: cleanText, seq: recallSeqRef.current }]);
 		}
 		send({ type: "abort" });
-	}, [chat.state?.queue?.steering, chat.state?.queue?.followUp, send, setAttachments]);
+	}, [chat.state?.queue, send, setAttachments]);
 
 	useComposerSessionReset(chat.state?.sessionId ?? "", clearAttachments);
 

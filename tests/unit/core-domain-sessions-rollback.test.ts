@@ -46,7 +46,10 @@ function fakeEditor(state: EditorState, failOn: string[] = []) {
 		},
 		thinkingLevel: "high",
 		abort: async () => void state.calls.push("abort"),
-		clearQueue: () => void state.calls.push("clearQueue"),
+		clearQueue: () => {
+			state.calls.push("clearQueue");
+			return { steering: [], followUp: [] };
+		},
 		waitForIdle: async () => {},
 		isRetrying: () => false,
 		sessionToken: () => state.token,

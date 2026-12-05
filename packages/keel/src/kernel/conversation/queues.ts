@@ -1,6 +1,22 @@
-import { createQueuedEntry, removeQueuedEntry, type QueuedMessageEntry } from "../../queue-utils.js";
+import {
+	createQueuedEntry,
+	reconcileQueuedEntries,
+	removeQueuedEntry,
+	toQueuedPromptItems,
+	type QueuedMessageEntry,
+} from "../../queue-utils.js";
+import type { QueuedPromptItem } from "../../protocol.js";
 
 export type QueueKind = "steer" | "followUp";
+
+export interface ConversationQueueView {
+	steering: string[];
+	followUp: string[];
+	entries: {
+		steering: QueuedPromptItem[];
+		followUp: QueuedPromptItem[];
+	};
+}
 
 export interface QueueEntryOptions {
 	id?: string;
@@ -15,6 +31,8 @@ export interface QueueEntryOptions {
  */
 export class ConversationQueues {
 	private readonly lists: Record<QueueKind, QueuedMessageEntry[]> = { steer: [], followUp: [] };
+	private rewriteDepth = 0;
+	private deferred: Partial<Record<QueueKind, readonly string[]>> = {};
 
 	enqueue(kind: QueueKind, text: string, opts?: QueueEntryOptions): QueuedMessageEntry {
 		const entry = createQueuedEntry(text, opts);
@@ -59,12 +77,68 @@ export class ConversationQueues {
 		this.lists.followUp = [];
 	}
 
+	/** SDK clearQueue 会同步发出空 queue_update：重投前用捕获的完整条目恢复本地事实。 */
+	replace(kind: QueueKind, entries: readonly QueuedMessageEntry[]): void {
+		this.lists[kind] = [...entries];
+	}
+
 	entries(kind: QueueKind): readonly QueuedMessageEntry[] {
 		return this.lists[kind];
 	}
 
 	texts(kind: QueueKind): string[] {
 		return this.lists[kind].map((entry) => entry.text);
+	}
+
+	/**
+	 * SDK clearQueue + 逐条重投期间，中间的 queue_update 只是重建过程。
+	 * 暂存最后状态，等完整幸存序列投回后一次对账，避免同文条目错配图片。
+	 */
+	beginRewrite(): void {
+		this.rewriteDepth += 1;
+	}
+
+	endRewrite(): boolean {
+		if (this.rewriteDepth === 0) throw new Error("queue rewrite is not active");
+		this.rewriteDepth -= 1;
+		if (this.rewriteDepth > 0) return false;
+		const deferred = this.deferred;
+		this.deferred = {};
+		let changed = false;
+		for (const kind of ["steer", "followUp"] as const) {
+			const texts = deferred[kind];
+			if (texts) changed = this.applyReconcile(kind, texts) || changed;
+		}
+		return changed;
+	}
+
+	/** SDK 的 queue_update 只有文本：按顺序合并，保留同文不同图的完整载荷。 */
+	reconcile(kind: QueueKind, texts: readonly string[]): boolean {
+		if (this.rewriteDepth > 0) {
+			this.deferred[kind] = [...texts];
+			return false;
+		}
+		return this.applyReconcile(kind, texts);
+	}
+
+	private applyReconcile(kind: QueueKind, texts: readonly string[]): boolean {
+		const before = this.lists[kind];
+		const after = reconcileQueuedEntries(before, texts);
+		if (after.length === before.length && after.every((entry, index) => entry === before[index])) return false;
+		this.lists[kind] = after;
+		return true;
+	}
+
+	/** 快照唯一投影：文本字段保留旧客户端兼容，entries 是结构化事实源。 */
+	view(): ConversationQueueView {
+		return {
+			steering: this.texts("steer"),
+			followUp: this.texts("followUp"),
+			entries: {
+				steering: toQueuedPromptItems(this.entries("steer")),
+				followUp: toQueuedPromptItems(this.entries("followUp")),
+			},
+		};
 	}
 
 	size(kind: QueueKind): number {

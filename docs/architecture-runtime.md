@@ -51,6 +51,16 @@
 
 守卫：`tests/unit/delivery-gate-single-source.test.ts` 禁止别处直读 `isCompacting`、禁止手写 `deliverAs: "steer"`、禁止复活那三个旧字段，并给直连 `sendUserMessage` 的站点设上限；`tests/unit/delivery-gate-929.test.ts` 覆盖三个场景（父对话压缩期间子代理完成 → `compaction_end` 后补投一次；子代理压缩期间 `steer` → 门开后开新一轮；用户自己发的文本在压缩期间入队、门开后只发一次，带附件仍拒绝）；`tests/unit/optimistic-queue.test.ts` 覆盖「已入队回显不再按 TTL 消失」。
 
+## 插话与追问：一个 TurnInput、一个 SDK 投递口（#1110）
+
+用户一次输入只构造一个 `PreparedUserTurn`。`text` 是含文件引用、视觉桥与文字引用的模型正文，`visibleText` 供标题与 UI，`images` 是当前轮图片块，`attachments` 是无 base64 的内容寻址引用。附件只由 `prepareUserTurn()` 处理一次，idle、steer、followUp 共用同一份内容。
+
+`ClientRuntime.feedTurn()` 只把 `queue` 映射为 `steer` 或 `followUp`，随后统一进入 `TurnRunner.start()` → `feed.ts` → `session-turns.promptSession()`。生产路径调用 SDK `session.prompt(text, { images, streamingBehavior })`，空闲时直接开轮，运行中原子入队。准备期间从 idle 转 streaming 时 SDK 会重新判定，不再需要 `_pendingNextTurnMessages` 旁注。
+
+提交、压缩期停车与撤回后的重建统一落在 `packages/keel/src/app/turn-submission.ts`。`PromptParking` 停放完整 `TurnInput`，多条停车消息排空时正文、图片、图片引用和附件引用按原顺序合并。`ConversationQueues` 是排队结构化事实源，SDK `queue_update` 只有文本，经 `reconcileQueuedEntries()` 保留同文不同图的完整载荷。快照同时给旧字符串字段和 `queue.entries`。删除或撤回按稳定 queue id 定位，先捕获完整本地条目，再 `clearQueue()` 并按原顺序重投幸存项。重投期间暂存 SDK 的中间 `queue_update`，完成后一次对账完整结构化条目。前端直接消费 `entries`，撤回时恢复 `attachmentHash` 并可按 URL 预览。重投由宿主按哈希恢复图片和文件内容，不再从 `<attached-image>` 反推图片。多图与多文件按原数组顺序逐项保存、恢复。
+
+回归：`tests/unit/core-domain-turns-attachments.test.ts`、`tests/unit/core-attachments-adapter.test.ts`、`tests/unit/core-app-client-runtime.test.ts`、`tests/unit/core-kernel-conversation.test.ts`、`tests/unit/queue-utils.test.ts`、`tests/unit/optimistic-queue.test.ts`。
+
 ## 定时任务的寻址与唤醒：只认转录，不认「当下哪个对话活着」（#959）
 
 定时任务记录的是「报告该落在哪条对话」，而一条对话能不能执行是两件不同的事：前者是**持久寻址**，后者是**瞬时可达性**。旧实现把它们搅在一个控制流里——找不到活着的对话就改投到「同项目最活跃的那个」，并把新对话写回任务绑定。于是任何一次「暂时不可达」都会变成永久后果：几秒的上下文压缩窗口、会话退役换绑（#958）、服务重启、标签页关掉，以及最容易撞上的——打开对话数超上限时的 LRU 收起（`makeRoomForConversation`）把老对话从内存里收走。周期任务从此汇报到别人的对话；回落也失败时绑定被清空，一次性变成永久无头。

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+﻿import { describe, expect, it, vi } from "vitest";
 import { ClientRuntime, type ClientRuntimeOptions } from "../../packages/keel/src/app/client-runtime.js";
 import { CoreEngineNotReadyError } from "../../packages/keel/src/app/core-engine.js";
 import type { ClockPort } from "../../packages/keel/src/contracts/ports.js";
@@ -97,6 +97,147 @@ describe("app · ClientRuntime 组合根", () => {
 		expect(runtime.streamingCount()).toBe(0);
 	});
 
+	it("运行中入队时把当前轮图片、附件与稳定 id 一起记进队列快照", async () => {
+		const fakeSession = {
+			dispose: () => {},
+			prompt: async (_text: string, options: { preflightResult?: (value: string) => void }) => {
+				options.preflightResult?.("queued");
+			},
+		};
+		const sessions = {
+			ensure: async (conv: { beginTurn(now: number): void }) => {
+				conv.beginTurn(1);
+				return { session: fakeSession };
+			},
+			get: () => ({ session: fakeSession }),
+		};
+		const { runtime } = makeRuntime({ sessions: sessions as never });
+		const imageRef = { attachmentHash: "a".repeat(64), mimeType: "image/png", name: "shot.png" };
+		const attachment = {
+			path: "",
+			name: "shot.png",
+			mimeType: "image/png",
+			attachmentHash: imageRef.attachmentHash,
+			attachmentUrl: `/api/attachment/${imageRef.attachmentHash}`,
+		};
+
+		await runtime.feedTurn({
+			text: "看图插话",
+			visibleText: "看图插话",
+			images: [{ type: "image", data: "img", mimeType: "image/png" }],
+			queuedImages: [imageRef],
+			attachments: [attachment],
+		});
+
+		const conv = runtime.registry.activeConv()!;
+		expect(conv.queues.entries("steer")[0]).toMatchObject({
+			text: "看图插话",
+			images: [imageRef],
+			attachments: [attachment],
+		});
+		expect(conv.queues.entries("steer")[0]).not.toHaveProperty("attachments.0.imageData");
+		expect(conv.queues.entries("steer")[0]?.id).toBeTruthy();
+	});
+
+	it("删除同文不同图中的一个条目后，幸存条目按自己的图片重投", async () => {
+		const sendUserMessage = async () => {};
+		const fakeSession = {
+			dispose: () => {},
+			sendUserMessage,
+			clearQueue: () => ({ steering: ["看图"], followUp: [] }),
+		};
+		const sessions = { get: () => ({ session: fakeSession }) };
+		const { runtime } = makeRuntime({ sessions: sessions as never });
+		const conv = runtime.createConversation({ kind: "user" });
+		conv.beginTurn(1);
+		const imageA = { attachmentHash: "a".repeat(64), mimeType: "image/png" };
+		const imageB = { attachmentHash: "b".repeat(64), mimeType: "image/png" };
+		const imageC = { attachmentHash: "c".repeat(64), mimeType: "image/png" };
+		const first = conv.queues.enqueue("steer", "看图", { images: [imageA] });
+		conv.queues.enqueue("steer", "看图", { images: [imageB] });
+		conv.queues.enqueue("steer", "看图", { images: [imageC] });
+
+		await runtime.removeQueued("steer", "看图", 0, first.id);
+
+		const survivor = conv.queues.entries("steer")[0];
+		expect(conv.queues.entries("steer")).toHaveLength(2);
+		expect(survivor?.images).toEqual([imageB]);
+
+		await runtime.removeQueued("steer", survivor!.text, 0, survivor!.id);
+
+		expect(conv.queues.entries("steer")).toHaveLength(1);
+		expect(conv.queues.entries("steer")[0]?.images).toEqual([imageC]);
+	});
+
+	it("compaction parking preserves the complete multi-attachment turn", async () => {
+		const imageA = { type: "image" as const, data: "image-a", mimeType: "image/png" };
+		const imageB = { type: "image" as const, data: "image-b", mimeType: "image/jpeg" };
+		const refA = { attachmentHash: "a".repeat(64), mimeType: "image/png", name: "a.png" };
+		const refB = { attachmentHash: "b".repeat(64), mimeType: "image/jpeg", name: "b.jpg" };
+		const attachmentA = { path: "", name: "a.png", mimeType: "image/png", attachmentHash: refA.attachmentHash };
+		const attachmentB = { path: "", name: "b.jpg", mimeType: "image/jpeg", attachmentHash: refB.attachmentHash };
+		const prompt = vi.fn(async (_text: string, options: { preflightResult?: (value: string) => void }) => {
+			options.preflightResult?.("queued");
+		});
+		const sessions = {
+			ensure: async () => ({ session: { dispose: () => {}, prompt } }),
+			get: () => undefined,
+		};
+		const { runtime } = makeRuntime({ sessions: sessions as never });
+		const conv = runtime.createConversation({ kind: "user" });
+		conv.setCompaction({ reason: "manual", startedAt: 1 });
+
+		await runtime.feedTurn({
+			text: "first",
+			visibleText: "first",
+			images: [imageA],
+			queuedImages: [refA],
+			attachments: [attachmentA],
+		});
+		await runtime.feedTurn({
+			text: "second",
+			visibleText: "second",
+			images: [imageB],
+			queuedImages: [refB],
+			attachments: [attachmentB],
+		});
+
+		conv.setCompaction(null);
+		await runtime.drainParkedPrompts(conv.id);
+
+		expect(prompt).toHaveBeenCalledTimes(1);
+		expect(prompt.mock.calls[0]?.[0]).toBe("first\n\nsecond");
+		expect(prompt.mock.calls[0]?.[1]).toMatchObject({ images: [imageA, imageB] });
+		expect(conv.queues.entries("steer")[0]).toMatchObject({
+			text: "first\n\nsecond",
+			images: [refA, refB],
+			attachments: [attachmentA, attachmentB],
+		});
+	});
+
+	it("a compaction race parks the full turn and drains it after the gate opens", async () => {
+		const image = { type: "image" as const, data: "image-a", mimeType: "image/png" };
+		let attempts = 0;
+		const prompt = vi.fn(async (_text: string, _options?: unknown) => {
+			attempts += 1;
+			if (attempts === 1) throw new Error("compaction is in progress");
+		});
+		const sessions = {
+			ensure: async () => ({ session: { dispose: () => {}, prompt } }),
+			get: () => undefined,
+		};
+		const { runtime, transport } = makeRuntime({ sessions: sessions as never });
+		const conv = runtime.createConversation({ kind: "user" });
+
+		await runtime.feedTurn({ text: "with image", visibleText: "with image", images: [image] });
+		expect(prompt).toHaveBeenCalledTimes(1);
+		expect(transport.sent.some((message) => message.type === "prompt_queued")).toBe(true);
+
+		await runtime.drainParkedPrompts(conv.id);
+
+		expect(prompt).toHaveBeenCalledTimes(2);
+		expect(prompt.mock.calls[1]?.[1]).toMatchObject({ images: [image] });
+	});
 	it("handlers 幂等：同一运行时只造一个适配器", () => {
 		const { runtime } = makeRuntime();
 		expect(runtime.handlers()).toBe(runtime.handlers());
@@ -204,7 +345,11 @@ describe("app · 默认快照帧", () => {
 		expect(frame.state.isStreaming).toBe(false);
 		expect(frame.state.version).toBe(7);
 		expect(frame.state.piConfigured).toBe(true);
-		expect(frame.state.queue).toEqual({ steering: [], followUp: [] });
+		expect(frame.state.queue).toEqual({
+			steering: [],
+			followUp: [],
+			entries: { steering: [], followUp: [] },
+		});
 	});
 
 	it("没有活动对话时给空字段而不是省字段", () => {
@@ -478,7 +623,10 @@ describe("app · 斜杠命令（D）：命中就不进模型", () => {
 		const { runtime, exec, feedTurn } = slashRuntime(false);
 		await runtime.handlers().prompt("你好");
 		expect(exec).toHaveBeenCalledTimes(1);
-		expect(feedTurn).toHaveBeenCalledWith("你好", undefined);
+		expect(feedTurn).toHaveBeenCalledWith(
+			{ text: "你好", visibleText: "你好", images: [], queuedImages: [], attachments: [] },
+			undefined,
+		);
 	});
 
 	it("端口没接：文本照常喂给模型（不静默吞消息）", async () => {
@@ -486,7 +634,10 @@ describe("app · 斜杠命令（D）：命中就不进模型", () => {
 		const feedTurn = vi.fn(async () => {});
 		runtime.feedTurn = feedTurn;
 		await runtime.handlers().prompt("/help");
-		expect(feedTurn).toHaveBeenCalledWith("/help", undefined);
+		expect(feedTurn).toHaveBeenCalledWith(
+			{ text: "/help", visibleText: "/help", images: [], queuedImages: [], attachments: [] },
+			undefined,
+		);
 	});
 
 	it("feedTurn 刚受理消息时立即自动改名并推 conversations 帧（不等 ensure 完成）", async () => {

@@ -84,8 +84,8 @@ describe("removeQueuedByIndexOrText", () => {
 });
 
 describe("removeQueuedEntry (跨引擎统一排队契约)", () => {
-	const imgA = [{ type: "image" as const, data: "dataA", mimeType: "image/png" }];
-	const imgB = [{ type: "image" as const, data: "dataB", mimeType: "image/png" }];
+	const imgA = [{ attachmentHash: "a".repeat(64), mimeType: "image/png" }];
+	const imgB = [{ attachmentHash: "b".repeat(64), mimeType: "image/png" }];
 
 	it("优先按唯一 id 精准移除，免疫下标漂移与文本重复", () => {
 		const list: QueuedMessageEntry[] = [
@@ -111,23 +111,30 @@ describe("removeQueuedEntry (跨引擎统一排队契约)", () => {
 		expect(result.length).toBe(1);
 	});
 
-	it("toQueuedPromptItems 转换为对外快照结构", () => {
-		const list = [createQueuedEntry("测试", { id: "test-id", attachments: [{ path: "a.ts" }] })];
+	it("toQueuedPromptItems 只导出引用，宿主内部仍保留完整重投载荷", () => {
+		const list = [
+			createQueuedEntry("测试", {
+				id: "test-id",
+				attachments: [{ path: "", name: "a.txt", fileData: "QUFB" }],
+			}),
+		];
+		expect(list[0]?.payloadAttachments?.[0]?.fileData).toBe("QUFB");
 		const items = toQueuedPromptItems(list);
 		expect(items).toEqual([
 			{
 				id: "test-id",
 				text: "测试",
-				attachments: [{ path: "a.ts" }],
+				attachments: [{ path: "", name: "a.txt" }],
 				createdAt: expect.any(Number),
 			},
 		]);
+		expect(items[0]?.attachments?.[0]).not.toHaveProperty("fileData");
 	});
 });
 
 describe("rollbackQueuedEntry (prompt 异常时从尾部回滚)", () => {
-	const imgA = [{ type: "image" as const, data: "dataA", mimeType: "image/png" }];
-	const imgB = [{ type: "image" as const, data: "dataB", mimeType: "image/png" }];
+	const imgA = [{ attachmentHash: "a".repeat(64), mimeType: "image/png" }];
+	const imgB = [{ attachmentHash: "b".repeat(64), mimeType: "image/png" }];
 
 	it("同文本连续入队时，只弹出末尾最新入队的一条，前面的同名条目完整保留", () => {
 		const list: QueuedMessageEntry[] = [
@@ -149,9 +156,9 @@ describe("rollbackQueuedEntry (prompt 异常时从尾部回滚)", () => {
 });
 
 describe("reconcileQueuedEntries (queue_update 对账)", () => {
-	const imgA = [{ type: "image" as const, data: "dataA", mimeType: "image/png" }];
-	const imgB = [{ type: "image" as const, data: "dataB", mimeType: "image/png" }];
-	const imgC = [{ type: "image" as const, data: "dataC", mimeType: "image/png" }];
+	const imgA = [{ attachmentHash: "a".repeat(64), mimeType: "image/png" }];
+	const imgB = [{ attachmentHash: "b".repeat(64), mimeType: "image/png" }];
+	const imgC = [{ attachmentHash: "c".repeat(64), mimeType: "image/png" }];
 
 	it("空队列处理", () => {
 		expect(reconcileQueuedEntries([], [])).toEqual([]);

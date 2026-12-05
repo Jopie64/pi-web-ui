@@ -20,6 +20,8 @@ export interface ConversationStateOptions {
 	drafts: ComposerDraftsStore;
 	/** 出快照 / 推会话帧。 */
 	flushSnapshot(): void;
+	/** 队列删除由 runtime 统一清空并重投 SDK 队列；缺省沿用本域回退。 */
+	removeQueued?(kind: "steer" | "followUp", text: string, index?: number, id?: string): Promise<void>;
 	pushSessions?(): void;
 	closeSession?(conversationId: string): void;
 	/** 对话当前的 SDK 会话（撤回排队消息要动 SDK 里的真队列，#1055）。 */
@@ -45,7 +47,12 @@ export function createConversationStateHandlers(options: ConversationStateOption
 	};
 	return {
 		async removeQueued(kind, text, index, id): Promise<void> {
-			const conv = id ? options.registry.get(id) : options.registry.activeConv();
+			if (options.removeQueued) {
+				await options.removeQueued(kind, text, index, id);
+				options.flushSnapshot();
+				return;
+			}
+			const conv = options.registry.activeConv();
 			if (!conv) throw new Error("Queue conversation is no longer available");
 			const session = options.sessionOf?.(conv.id);
 			if (!session) {

@@ -1162,15 +1162,29 @@ export interface PromptAttachment {
 	imageData?: string;
 	fileData?: string;
 	uploadPath?: string;
+	/** 已落盘内联字节的 SHA-256 内容地址。 */
+	attachmentHash?: string;
+	/** 附件 hash 的只读预览地址。 */
+	attachmentUrl?: string;
 	mimeType?: string;
 	name?: string;
 	size?: number;
 }
 
+/** 队列只保存无内联字节的附件引用。 */
+export type QueuedPromptAttachment = Omit<PromptAttachment, "imageData" | "fileData">;
+
+/** 重投时把队列图片引用恢复成 SDK image 块。 */
+export interface QueuedImageRef {
+	attachmentHash: string;
+	mimeType: string;
+	name?: string;
+}
+
 export interface QueuedPromptItem {
 	id: string;
 	text: string;
-	attachments?: PromptAttachment[];
+	attachments?: QueuedPromptAttachment[];
 	createdAt?: number;
 }
 

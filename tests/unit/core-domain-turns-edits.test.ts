@@ -90,7 +90,7 @@ function fakeEditor(overrides: Partial<EditorState> = {}, failOn: string[] = [])
 		},
 		model: { provider: "anthropic", id: "claude" },
 		abort: async () => void fail("abort"),
-		clearQueue: () => fail("clearQueue"),
+		clearQueue: () => fail("clearQueue") as never,
 		waitForIdle: async () => {},
 		isRetrying: () => state.retrying,
 		sessionToken: () => state.token,

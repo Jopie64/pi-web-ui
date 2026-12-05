@@ -1,5 +1,24 @@
 import type { ConversationId } from "./ids.js";
-import type { ServerMessage, UiToolPromptOverride } from "../protocol.js";
+import type { QueuedImageRef, QueuedPromptAttachment, ServerMessage, UiToolPromptOverride } from "../protocol.js";
+
+/** SDK image block 的窄面；其它层不直接依赖 SDK 类型。 */
+export interface TurnImageContent {
+	type: "image";
+	data: string;
+	mimeType: string;
+}
+
+/**
+ * 一次用户输入的统一载荷。`text` 是真正喂给模型的正文，`visibleText` 只用于标题、
+ * 乐观回显等 UI 场景，`attachments` 只保存无内联字节的结构化引用。
+ */
+export interface TurnInput {
+	text: string;
+	visibleText?: string;
+	images?: TurnImageContent[];
+	queuedImages?: QueuedImageRef[];
+	attachments?: QueuedPromptAttachment[];
+}
 
 /**
  * SDK `settingsManager` 的窄面：只声明内核真的用到的「落盘 / 查询」口。
@@ -32,6 +51,8 @@ export interface TurnCapableSession {
 	 * 缺省 = 该会话不支持主动压缩（调用方自己判，别假装成功）。
 	 */
 	compact?(instructions?: string): Promise<unknown> | unknown;
+	/** 清空 SDK 的两条输入队列，返回仅用于兼容对账的文本副本。 */
+	clearQueue?(): { steering: string[]; followUp: string[] };
 	/** 换模型：参数据是 SDK 的模型对象（由 `ModelAdminPort` / catalog 解析后传进来）。 */
 	setModel?(model: unknown): Promise<void> | void;
 	setThinkingLevel?(level: string, options?: { persist?: boolean }): void;
@@ -60,10 +81,17 @@ export interface NoteStructured {
 }
 
 export interface TurnStartOptions {
-	/** 正在跑一轮时的投递语义；缺省 = 开新一轮。 */
+	/**
+	 * 运行中时的投递语义。空闲时也会把同一个值交给 SDK 作为竞态兜底：
+	 * 投递前恰好有别的输入启动新一轮时，当前输入仍按这个模式入队。
+	 */
 	deliverAs?: "steer" | "followUp";
 	turnId?: string;
+	/** SDK 实际把输入当作已启动、已排队或扩展已处理。 */
+	onDisposition?(disposition: TurnPromptDisposition): void;
 }
+
+export type TurnPromptDisposition = "started" | "queued" | "handled";
 
 export interface TurnEvents {
 	onStreamingChanged?(conversationId: ConversationId, streaming: boolean, at: number): void;

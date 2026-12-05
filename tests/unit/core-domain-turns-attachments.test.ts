@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { appendAttachmentAsides } from "../../packages/keel/src/domains/turns/attachments.js";
-import type { AttachmentContext, AttachmentsPort } from "../../packages/keel/src/contracts/attachments.js";
-import type { MessageEditSession, TurnCustomMessage } from "../../packages/keel/src/contracts/turns.js";
+import { prepareUserTurn } from "../../packages/keel/src/domains/turns/attachments.js";
+import type {
+	AttachmentContext,
+	AttachmentsPort,
+	PreparedAttachmentParts,
+} from "../../packages/keel/src/contracts/attachments.js";
 import type { PromptAttachment } from "../../packages/keel/src/protocol.js";
 
 const CTX: AttachmentContext = {
@@ -13,85 +16,104 @@ const CTX: AttachmentContext = {
 };
 
 function attachment(path: string): PromptAttachment {
-	return { path, mode: "reference" } as PromptAttachment;
+	return { path, mode: "reference" };
 }
 
-/** aside 定形：与 legacy `buildAttachmentMessages` 同形（`<file>` 引用 + `customType: "file"`）。 */
-function asideFor(path: string): TurnCustomMessage {
+type PortParts = Omit<PreparedAttachmentParts, "queuedImages" | "queuedAttachments"> &
+	Partial<Pick<PreparedAttachmentParts, "queuedImages" | "queuedAttachments">>;
+
+function port(parts: PortParts): AttachmentsPort {
 	return {
-		customType: "file",
-		content: [{ type: "text", text: `<file path="${path}" size="7" />` }],
-		display: true,
-		details: { name: path, path, mode: "reference", size: 7 },
+		prepare: async (_ctx, attachments) => ({
+			queuedImages: parts.queuedImages ?? [],
+			queuedAttachments:
+				parts.queuedAttachments ??
+				attachments.map(({ imageData: _imageData, fileData: _fileData, ...attachment }) => attachment),
+			images: parts.images,
+			textAsides: parts.textAsides,
+			imageNames: parts.imageNames,
+			quotes: parts.quotes,
+		}),
+		hydrateImages: async () => [],
 	};
 }
 
-function editorStub(sent: { message: TurnCustomMessage; deliverAs?: string }[]): MessageEditSession {
-	return {
-		sessionToken: () => "s1",
-		sendCustomMessage: async (
-			message: TurnCustomMessage,
-			options?: { deliverAs?: "steer" | "followUp" | "nextTurn" },
-		) => {
-			sent.push({ message, ...(options?.deliverAs ? { deliverAs: options.deliverAs } : {}) });
-		},
-	} as unknown as MessageEditSession;
-}
-
-function portStub(calls: { ctx: AttachmentContext; attachments: readonly PromptAttachment[] }[]): AttachmentsPort {
-	return {
-		build: async (ctx, attachments) => {
-			calls.push({ ctx, attachments });
-			return attachments.map((one) => asideFor(one.path));
-		},
-	};
-}
-
-describe("domains/turns · 附件 asides（H）", () => {
-	it("有附件：端口按现场构建 → 一条一条落进会话（deliverAs: nextTurn）", async () => {
-		const calls: { ctx: AttachmentContext; attachments: readonly PromptAttachment[] }[] = [];
-		const sent: { message: TurnCustomMessage; deliverAs?: string }[] = [];
-		const count = await appendAttachmentAsides({
-			port: portStub(calls),
-			editor: editorStub(sent),
-			ctx: CTX,
-			attachments: [attachment("a.txt"), attachment("b.txt")],
-		});
-		expect(count).toBe(2);
-		expect(calls).toHaveLength(1);
-		expect(calls[0]?.ctx.cwd).toBe("/work");
-		expect(sent.map((one) => one.deliverAs)).toStrictEqual(["nextTurn", "nextTurn"]);
-		expect(sent.map((one) => one.message.customType)).toStrictEqual(["file", "file"]);
-		// `<file>` 引用进的是旁注正文（模型看得见），不是用户消息正文。
-		expect(sent[0]?.message.content).toStrictEqual([{ type: "text", text: '<file path="a.txt" size="7" />' }]);
-		expect(sent[0]?.message.details).toMatchObject({ mode: "reference", name: "a.txt" });
-	});
-
-	it("没有附件：不碰端口、不发任何消息", async () => {
-		const calls: unknown[] = [];
-		const sent: unknown[] = [];
-		await expect(
-			appendAttachmentAsides({
-				port: portStub(calls as never),
-				editor: editorStub(sent as never),
-				ctx: CTX,
-				attachments: [],
+describe("domains/turns · 当前轮统一附件载荷", () => {
+	it("文件引用并入当前用户消息，不再产生 nextTurn 旁注", async () => {
+		const result = await prepareUserTurn({
+			text: "读这两个文件",
+			port: port({
+				images: [],
+				textAsides: ['<file path="a.ts" />', '<file path="b.ts" />'],
+				imageNames: [],
+				quotes: [],
 			}),
-		).resolves.toBe(0);
-		expect(calls).toHaveLength(0);
-		expect(sent).toHaveLength(0);
+			ctx: CTX,
+			attachments: [attachment("a.ts"), attachment("b.ts")],
+		});
+		expect(result.visibleText).toBe("读这两个文件");
+		expect(result.text).toContain("读这两个文件");
+		expect(result.text).toContain('<file path="a.ts" />');
+		expect(result.text).toContain('<file path="b.ts" />');
+		expect(result.images).toEqual([]);
+		expect(result.attachments).toHaveLength(2);
 	});
 
-	it("端口未接线：fail-closed 地说一声（附件不静默消失）", async () => {
-		const seen: string[] = [];
-		const count = await appendAttachmentAsides({
-			editor: editorStub([]),
+	it("图片进入同一个 TurnInput，等待插队或追问时也不会漂到下一轮", async () => {
+		const image = { type: "image" as const, data: "base64-image", mimeType: "image/png" };
+		const result = await prepareUserTurn({
+			text: "看看这张图",
+			port: port({ images: [image], textAsides: [], imageNames: ["shot.png"], quotes: [] }),
+			ctx: CTX,
+			attachments: [{ path: "", name: "shot.png", imageData: image.data, mimeType: image.mimeType }],
+		});
+		expect(result.images).toEqual([image]);
+		expect(result.text).toContain('<attached-image name="shot.png" />');
+	});
+
+	it("视觉桥转写与引用保持原顺序，只有附件无正文也成立", async () => {
+		const quote = { text: "const x = 1", messageId: "m1", role: "assistant" };
+		const result = await prepareUserTurn({
+			text: "",
+			port: port({
+				images: [],
+				textAsides: ["", "<vision-bridge>\n报错截图\n</vision-bridge>"],
+				imageNames: ["error.png"],
+				quotes: [quote],
+			}),
+			ctx: CTX,
+			attachments: [{ path: "", mode: "quote", quote }],
+		});
+		expect(result.visibleText).toBe("");
+		expect(result.text).toContain('<attached-image name="error.png" />');
+		expect(result.text).toContain("<vision-bridge>");
+		expect(result.text).toContain("<quoted-text>");
+	});
+
+	it("没有附件时不打开端口，保持原正文", async () => {
+		let called = false;
+		const result = await prepareUserTurn({
+			text: "你好",
+			port: {
+				prepare: async () => ((called = true), {} as PreparedAttachmentParts),
+				hydrateImages: async () => [],
+			},
+			ctx: CTX,
+		});
+		expect(called).toBe(false);
+		expect(result.text).toBe("你好");
+	});
+
+	it("附件通道未接线时明确告警，正文仍可发送", async () => {
+		const notices: string[] = [];
+		const result = await prepareUserTurn({
+			text: "正文",
 			ctx: CTX,
 			attachments: [attachment("a.txt")],
-			notice: (level, text) => void seen.push(`${level}:${text}`),
+			notice: (_level, text) => void notices.push(text),
 		});
-		expect(count).toBe(0);
-		expect(seen).toHaveLength(1);
-		expect(seen[0]).toContain("未随这条消息发出");
+		expect(result.text).toBe("正文");
+		expect(notices).toHaveLength(1);
+		expect(notices[0]).toContain("未随这条消息发出");
 	});
 });
