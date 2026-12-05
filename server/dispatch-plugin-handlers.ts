@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import { WebSocket } from "ws";
 import type { ClientMessage, ServerMessage, UiMcpServer } from "./protocol.js";
 import type { DispatchSession } from "./engine-service.js";
 import type { PluginManager } from "./plugins.js";
 import { buildPluginJobArgs, inspectInstallSpec, type PluginInstaller } from "./plugin-installer.js";
 import { syncPluginCatalog } from "./plugin-catalog-sync.js";
+import { pluginsRootDir } from "./plugin-paths.js";
 import type { ServerLang } from "./i18n.js";
 import { collectExtensionInventory, mcpServersToInput } from "./extension-inventory.js";
 import { getSdkBuiltinExtensionFactories } from "./sdk-builtin-extensions.js";
@@ -442,7 +442,7 @@ export function handlePluginMessage(msg: ClientMessage, ctx: PluginDispatchConte
 				{
 					customCatalogPath: pluginMgr.customCatalogPath,
 					communityCatalogPath: pluginMgr.communityCatalogPath,
-					pluginsDir: join(dataDir, "plugins"),
+					pluginsDir: pluginsRootDir(dataDir),
 					installer: pluginInstaller,
 					afterWrite: () => (msg.install === true ? reloadPluginsAndPush(syncLang) : pluginMgr.pushCatalog()),
 					lang: syncLang,

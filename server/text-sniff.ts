@@ -195,6 +195,17 @@ export function imageMimeOfExt(ext: string): string | null {
 	return IMAGE_EXT_MIME.get((ext || "").toLowerCase()) ?? null;
 }
 
+/**
+ * 文件名或裸扩展名 → 图片 MIME（`a.png` / `.png` / `png` 都认）；未知返回 null。
+ * 附件读取、pptx 媒体接口、远程预览都该走这里，别再各维护一张「扩展名 → MIME」表。
+ */
+export function imageMimeOfName(nameOrExt: string): string | null {
+	const raw = (nameOrExt || "").trim().toLowerCase();
+	if (!raw) return null;
+	const dot = raw.lastIndexOf(".");
+	return imageMimeOfExt(dot >= 0 ? raw.slice(dot) : `.${raw}`);
+}
+
 export function sniffImageMime(buf: Buffer, ext: string): string | null {
 	if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
 		return "image/png";

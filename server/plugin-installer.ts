@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { isBuiltinModule } from "./builtin-modules.js";
+import { pluginCodeDir } from "./plugin-paths.js";
 import { pick, type ServerLang } from "./i18n.js";
 import { isValidSource } from "./plugin-catalog.js";
 import {
@@ -63,7 +64,7 @@ export function buildPluginJobArgs(
 				{ id },
 			),
 		};
-	if (isBuiltinModule(id.toLowerCase()) || isBuiltinModulePath(join(dataDir, "plugins", id)))
+	if (isBuiltinModule(id.toLowerCase()) || isBuiltinModulePath(pluginCodeDir(dataDir, id)))
 		return { error: builtinModuleError(l) };
 	if (spec.action === "uninstall") return { args: ["uninstall", id, "--data-dir", dataDir] };
 	const source = String(spec?.source ?? "").trim();

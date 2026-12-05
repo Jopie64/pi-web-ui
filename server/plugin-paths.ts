@@ -19,8 +19,13 @@ import { join } from "node:path";
 /** 曾住在代码目录、现在归状态目录的文件；迁移时逐个搬过去 */
 export const PLUGIN_STATE_FILES: readonly string[] = ["storage.json", "secrets.bin", "schedules.json", ".pi-approved"];
 
+/** 插件代码目录的根（`<dataDir>/plugins/`）——列举/安装时用，别自己 join。 */
+export function pluginsRootDir(dataDir: string): string {
+	return join(dataDir, "plugins");
+}
+
 export function pluginCodeDir(dataDir: string, id: string): string {
-	return join(dataDir, "plugins", id);
+	return join(pluginsRootDir(dataDir), id);
 }
 
 export function pluginStateDir(dataDir: string, id: string): string {

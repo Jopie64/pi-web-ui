@@ -8,6 +8,7 @@ import { createTaskJournalManager } from "./task-journal.js";
 import { createTaskReportStore, MAX_TASK_FULL_REPORT_BYTES } from "./task-report.js";
 import { TASK_REPORT_UPLOAD_JSON_BYTES } from "../payload-limits.js";
 import { parseReportMetadata, mergeTaskReportMetadata } from "./report-metadata.js";
+import { isReportableTaskStatus } from "./task-status.js";
 import { buildDeterministicTaskSummary, queryTaskReportChunk, type TaskReportEvidence } from "./task-state.js";
 import { addDelivery, addReview, deliveryHistory, deliverySummary } from "./hub-deliveries.js";
 import { assertNoApplyingIntegration, deriveArtifactSubject } from "./delivery-authority.js";
@@ -3759,7 +3760,7 @@ export async function createDeviceHub(options: DeviceHubOptions) {
 			typeof event.taskId !== "string" ||
 			typeof event.attemptId !== "string" ||
 			typeof event.botId !== "string" ||
-			!["running", "completed", "failed", "interrupted"].includes(event.status)
+			!isReportableTaskStatus(event.status)
 		)
 			fail(400, "Invalid task event");
 		if (

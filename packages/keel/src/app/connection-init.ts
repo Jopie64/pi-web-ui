@@ -2,10 +2,10 @@ import type { DispatchSession } from "../engine-service.js";
 import type { ModelAdminPort } from "../contracts/model-admin.js";
 import type { SettingsStorePort } from "../contracts/settings-store.js";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import type { ServerMessage } from "../protocol.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import { DEFAULT_GOAL_PREFS, goalStatusOfPrefs } from "../domains/goals/handlers.js";
+import { normalizePathKey } from "../projects-schema.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import { permissionFrame } from "./extra-handlers.js";
 import type { HostFaces } from "./host-faces.js";
@@ -214,11 +214,6 @@ export interface ConnectionInitInput extends ConnectFrameInput {
  * 返回「重推连接期初始态」的闭包：重连复用同一个运行时时，`attach()` 直接调它。
  */
 const MAX_PINNED_PREOPEN = 12;
-
-function normalizePathKey(p: string): string {
-	const abs = resolve(p);
-	return process.platform === "win32" ? abs.toLowerCase() : abs;
-}
 
 /**
  * 预开当前工作区钉住（📌）的会话，使其在重启重连后仍出现在左侧「运行的对话」列表（#1029）。

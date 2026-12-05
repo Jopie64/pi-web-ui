@@ -5,6 +5,7 @@ import type { Conversation, ConversationRegistry } from "../kernel/conversation/
 import { scanHistory } from "../domains/history/index.js";
 import { canDeleteSessionPath, deleteSessionFile, dismissConversation } from "../domains/sessions/index.js";
 import { readCwdFromSessionHeader } from "../session-search.js";
+import { normalizePathKey } from "../projects-schema.js";
 
 /** 删转录要用到的运行时事实（都是 thunk：判定发生在调用时，不在装配时快照）。 */
 export interface DeleteSessionDeps {
@@ -29,18 +30,8 @@ export interface DeleteSessionDeps {
 	clearPinnedSession?(path: string): void;
 }
 
-function normalizeForCompare(p: string): string {
-	let resolved: string;
-	try {
-		resolved = resolve(p);
-	} catch {
-		resolved = p;
-	}
-	return process.platform === "win32" ? resolved.toLowerCase() : resolved;
-}
-
 function samefile(a: string, b: string): boolean {
-	return normalizeForCompare(a) === normalizeForCompare(b);
+	return normalizePathKey(a) === normalizePathKey(b);
 }
 
 /**
@@ -204,7 +195,7 @@ export async function deleteProjectSessions(deps: DeleteProjectSessionsDeps, pro
 	for (const conv of deps.registry.list()) {
 		if (!samefile(conv.meta.cwd, projectCwd)) continue;
 		if (isRunningConv(conv)) {
-			if (conv.meta.sessionFile) protectedFiles.add(normalizeForCompare(conv.meta.sessionFile));
+			if (conv.meta.sessionFile) protectedFiles.add(normalizePathKey(conv.meta.sessionFile));
 		} else if (conv.id === activeId) {
 			activeInProject = conv;
 		} else {
@@ -241,7 +232,7 @@ export async function deleteProjectSessions(deps: DeleteProjectSessionsDeps, pro
 		try {
 			const scanned = await scanHistory({ root, state: deps.historyState() });
 			for (const entry of scanned.entries) {
-				if (protectedFiles.has(normalizeForCompare(entry.sessionFile))) continue;
+				if (protectedFiles.has(normalizePathKey(entry.sessionFile))) continue;
 				const result = await deleteSessionFile({
 					registry: deps.registry,
 					sessionFile: entry.sessionFile,

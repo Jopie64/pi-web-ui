@@ -4,7 +4,7 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { AttachmentContext, AttachmentsPort } from "../packages/keel/src/contracts/attachments.js";
 import type { PromptAttachment, QueuedImageRef, QueuedPromptAttachment } from "./protocol.js";
 import { readAttachment, saveAttachment } from "./attachment-store.js";
-import { uploadLimitBytes } from "./payload-limits.js";
+import { uploadLimitBytes, MAX_INLINE_IMAGE_BYTES } from "./payload-limits.js";
 import { buildAttachmentMessages } from "./attachments.js";
 import { extractStreamingPayload } from "./text-quote.js";
 import type { ServerLang } from "./i18n.js";
@@ -35,7 +35,7 @@ async function normalizeAttachments(
 			const inline = inlineBytes(att);
 			if (!inline) return { build: light, queued: light };
 			if (inline.buffer.length === 0) return { build: att, queued: undefined };
-			const overImageLimit = Boolean(att.imageData && inline.buffer.length > 2 * 1024 * 1024);
+			const overImageLimit = Boolean(att.imageData && inline.buffer.length > MAX_INLINE_IMAGE_BYTES);
 			const overFileLimit = Boolean(!att.imageData && inline.buffer.length > uploadLimitBytes(settings, "chat"));
 			if (overImageLimit || overFileLimit) return { build: att, queued: undefined };
 			const ext = att.name ? extname(att.name) : "";

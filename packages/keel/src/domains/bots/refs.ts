@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { normalizePathKey } from "../../projects-schema.js";
 
 /**
  * 「这条对话属于哪个 Bot」的判定输入：`openBotChat` 只看得见这些字段，不摸聚合根内部
@@ -18,16 +18,10 @@ export interface BotChatConversationRef {
 	lastActiveAt?: number;
 }
 
-/** 两个工作目录是不是同一个（win32 大小写无意义；两侧都归一成绝对路径）。 */
+/** 两个工作目录是不是同一个（归一规则只有 `projects-schema.normalizePathKey` 一份）。 */
 export function sameWorkspace(a?: string, b?: string): boolean {
 	if (!a || !b) return false;
-	try {
-		const left = resolve(a);
-		const right = resolve(b);
-		return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
-	} catch {
-		return false;
-	}
+	return normalizePathKey(a) === normalizePathKey(b);
 }
 
 /**

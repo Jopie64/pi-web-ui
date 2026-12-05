@@ -1,5 +1,6 @@
 import { Dirent, existsSync, mkdirSync, readFileSync, statSync, watch } from "node:fs";
 import { saveFilePreservingMetadata } from "./file-save.js";
+import { shellQuotePosix } from "./shell-quote.js";
 import { isUploadDataTooLong, uploadLimitBytes } from "./payload-limits.js";
 import { writeUploadExclusiveSync, writeRemoteUploadExclusive } from "./uploads.js";
 import { homedir } from "node:os";
@@ -136,7 +137,7 @@ export {
 	isUploadDataTooLong,
 } from "./payload-limits.js";
 
-const IGNORED_ENTRIES = new Set([
+export const IGNORED_ENTRIES = new Set([
 	"node_modules",
 	".git",
 	".svn",
@@ -153,20 +154,23 @@ const IGNORED_ENTRIES = new Set([
 	".pi-materials",
 	".DS_Store",
 	"Thumbs.db",
-]);
-
-const IGNORED_ENTRIES_WIN = new Set([
-	"node_modules",
-	".git",
-	".pi-web",
-	".pi-materials",
-	".DS_Store",
-	"Thumbs.db",
 	"desktop.ini",
 ]);
 
-function ignoredEntries(): Set<string> {
-	return IS_WIN32 ? IGNORED_ENTRIES_WIN : IGNORED_ENTRIES;
+/**
+ * 工作区里不算内容的目录/文件（单源）：本地列表、Windows 盘符浏览、远程 SFTP 列表、
+ * 远程搜索的 `find -prune`、文件变更 watcher 都从这一份派生。
+ *
+ * 曾经有四个版本（POSIX 全量 / Windows 精简 / watcher 只看两项 / 远程 prune 只看三项），
+ * 于是一边把 `dist` 藏起来、另一边还在为它发 `file_changed`，远程搜索也照样列出 `dist`。
+ */
+function ignoredEntries(): ReadonlySet<string> {
+	return IGNORED_ENTRIES;
+}
+
+/** 远程 `find` 的 `-prune` 参数：由同一份名单生成，别再手写 `-name x -o -name y`。 */
+function ignorePruneArgs(): string {
+	return [...IGNORED_ENTRIES].map((name) => `-name ${shellQuotePosix(name)}`).join(" -o ");
 }
 
 function isOutsideRelative(rawRel: string): boolean {
@@ -705,7 +709,7 @@ export class FilesService {
 						const f = String(filename).split("\\").join("/");
 						const slash = f.indexOf("/");
 						const top = slash === -1 ? f : f.slice(0, slash);
-						if (top === "node_modules" || top === ".git") return;
+						if (ignoredEntries().has(top)) return;
 					}
 					if (this.watchTimer) return;
 					this.watchTimer = setTimeout(() => {
@@ -1596,7 +1600,7 @@ export class FilesService {
 
 		try {
 			const rawEntries = await sshSvc.sftpReaddir(rawCwd, targetAbs);
-			const ignored = IGNORED_ENTRIES_WIN;
+			const ignored = ignoredEntries();
 			const out: FileEntry[] = [];
 			for (const d of rawEntries) {
 				if (ignored.has(d.name)) continue;
@@ -1675,7 +1679,7 @@ export class FilesService {
 				} catch {}
 			}
 
-			const cmd = `find . -maxdepth 8 \\( -name node_modules -o -name .git -o -name .pi-web \\) -prune -o -print 2>/dev/null | head -n 5000`;
+			const cmd = `find . -maxdepth 8 \\( ${ignorePruneArgs()} \\) -prune -o -print 2>/dev/null | head -n 5000`;
 			const res = await sshSvc.execInWorkspace(rawCwd, cmd, { timeoutMs: 8000 });
 			const lines = res.stdout.split(/\r?\n/);
 			for (const line of lines) {

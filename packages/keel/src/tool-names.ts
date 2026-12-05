@@ -33,7 +33,6 @@ export const LEGACY_SUBAGENT_TOOL_NAMES = [
 	"subagent_handoff",
 ] as const;
 
-export const DELEGATE_TASK_TOOL_NAME = "delegate_task";
 export const ASK_USER_QUESTION_TOOL_NAME = "ask_user_question";
 export const BROWSER_PAGE_TOOL_NAME = "browser_page";
 export const BROWSER_SCRIPT_TOOL_NAME = "browser_script";
@@ -90,6 +89,6 @@ export function foldLegacyToolName(name: string): string {
 }
 
 /** 永不延迟：核心 4 件套 + load_tools 本体。前端置灰与后端过滤共用此语义（前端见 LAZY_CORE 注）。 */
-export function isNeverLazyTool(name: string): boolean {
-	return name === LOAD_TOOLS_TOOL_NAME || (LAZY_CORE_TOOL_NAMES as readonly string[]).includes(name);
+export function isNeverLazyTool(name: string, core: readonly string[] = LAZY_CORE_TOOL_NAMES): boolean {
+	return name === LOAD_TOOLS_TOOL_NAME || core.includes(name);
 }

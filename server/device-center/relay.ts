@@ -3,6 +3,7 @@ import { legacyHubHosts } from "./hub-origins.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { parseReportMetadata } from "./report-metadata.js";
 import { computeLegacyOutcomeFingerprint } from "./task-outcome.js";
+import { isReportableTaskStatus, isTerminalStatus } from "./task-status.js";
 import type { DeviceTaskEventFrame } from "../protocol.js";
 import { integrationErrorFromCode } from "./integration-errors.js";
 import { INTEGRATION_RPC_TIMEOUT_MS, VERIFICATION_RPC_TIMEOUT_MS } from "./verification-limits.js";
@@ -1496,9 +1497,11 @@ export function createDeviceRelay(options: DeviceRelayOptions) {
 								typeof taskId !== "string" ||
 								typeof botId !== "string" ||
 								typeof attemptId !== "string" ||
-								!["running", "completed", "failed", "interrupted"].includes(String(frame.status))
+								!isReportableTaskStatus(frame.status)
 							)
 								throw new Error("Unknown task");
+							// 收窄后再抢一份：下面的 `.then` 闭包里不能依赖属性缩窄（frame 可能被改）。
+							const status = frame.status;
 							if (frame.reportMetadata !== undefined) frame.reportMetadata = parseReportMetadata(frame.reportMetadata);
 							const current = entry.tasks.get(taskId);
 							if (
@@ -1510,7 +1513,7 @@ export function createDeviceRelay(options: DeviceRelayOptions) {
 								.then(() => options.onTaskEvent?.(device, frame))
 								.then((committed) => {
 									if (devices.get(device) !== entry) return;
-									if (frame.status === "completed" || frame.status === "failed" || frame.status === "interrupted") {
+									if (isTerminalStatus(status)) {
 										const postCheck = entry.tasks.get(taskId);
 										if (postCheck?.attemptId === attemptId && postCheck.botId === botId) entry.tasks.delete(taskId);
 										if (

@@ -1,5 +1,5 @@
 import { pick, type ServerLang } from "../../i18n.js";
-import { filterToolsByPreset, normalizeLazyOnDemandList } from "../../tool-catalog.js";
+import { filterToolsByPreset, normalizeLazyOnDemandList, partitionLazyTools } from "../../tool-catalog.js";
 import { isNeverLazyTool } from "../../tool-names.js";
 
 /**
@@ -105,19 +105,24 @@ export function planLazyTools(input: LazyLoadPlanInput): LazyLoadPlan {
 	return { accepted, rejected };
 }
 
-/** 会话里「可以加载但还没加载」的工具（`load_tools` 的目录，老实现 `lazyToolCatalog().infos` 同一划分）。 */
+/**
+ * 会话里「可以加载但还没加载」的工具（`load_tools` 的目录，老实现 `lazyToolCatalog().infos` 同一划分）。
+ *
+ * 划分本体在 `tool-catalog.partitionLazyTools`（与提示词目录、门控禁用名单共用一份）；
+ * 这里只多一步「已激活的不再列」——在「有转录但 loaded 集合还没跟上」的过渡态下，
+ * 激活集可能比 loaded 更大，不多这一步就会把已生效的工具又列成可加载。
+ */
 export function pendingLazyToolNames(input: {
 	all: readonly string[];
 	active: readonly string[];
 	onDemand: readonly string[];
 	loaded: ReadonlySet<string>;
 }): string[] {
-	const pending: string[] = [];
 	const active = new Set(input.active);
-	for (const name of input.all) {
-		if (input.loaded.has(name) || active.has(name) || isNeverLazyTool(name)) continue;
-		if (!input.onDemand.includes(name)) continue;
-		pending.push(name);
-	}
-	return pending;
+	return partitionLazyTools({
+		all: input.all,
+		allowed: input.all,
+		onDemand: input.onDemand,
+		loaded: [...input.loaded],
+	}).pending.filter((name) => !active.has(name));
 }

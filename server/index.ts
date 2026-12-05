@@ -1219,16 +1219,12 @@ app.get("/api/office-media", async (req, res) => {
 			return;
 		}
 		const ext = media.split(".").pop()?.toLowerCase() ?? "";
-		const mimeMap: Record<string, string> = {
-			png: "image/png",
-			jpg: "image/jpeg",
-			jpeg: "image/jpeg",
-			webp: "image/webp",
-			gif: "image/gif",
-			svg: "image/svg+xml",
-			bmp: "image/bmp",
-		};
-		res.setHeader("Content-Type", mimeMap[ext] || "application/octet-stream");
+		// 名单源在 `text-sniff.imageMimeOfName`（图片输入模型的那批）；svg 是 pptx 里能直接展示的特例。
+		const svg = /\.svg$/i.test(media);
+		res.setHeader(
+			"Content-Type",
+			(imageMimeOfName(media) ?? (svg ? "image/svg+xml" : null)) || "application/octet-stream",
+		);
 		res.setHeader("Cache-Control", "public, max-age=86400, immutable");
 		if (ext === "svg") {
 			res.setHeader("Content-Security-Policy", "sandbox");
@@ -1962,6 +1958,7 @@ import type { EngineId, EngineStatus } from "./protocol.js";
 
 import type { DispatchSession, EngineService } from "./engine-service.js";
 import { TerminalManager } from "./terminals.js";
+import { imageMimeOfName } from "./text-sniff.js";
 import {
 	hasActiveSubagentRun,
 	hasPendingWaitSubscription,

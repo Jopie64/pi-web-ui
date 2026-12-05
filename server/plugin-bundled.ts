@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { writeJsonAtomic } from "./atomic-file.js";
 import { BUILTIN_MODULE_IDS, isBuiltinModule } from "./builtin-modules.js";
 import { isMaterialized, materializePlugin, type MaterializeOutcome } from "./plugin-materialize.js";
+import { pluginCodeDir } from "./plugin-paths.js";
 
 const ID_RE = /^[A-Za-z0-9_-]+$/;
 
@@ -10,7 +11,7 @@ async function preparePayload(dataDir: string, catalogPath: string, id: string):
 	return materializePlugin({
 		id,
 		sourceDir: join(dirname(catalogPath), id),
-		targetDir: join(dataDir, "plugins", id),
+		targetDir: pluginCodeDir(dataDir, id),
 	});
 }
 
@@ -59,7 +60,7 @@ export async function prepareBundledPlugins(
 	for (const entry of optional) {
 		const id: string = entry.id;
 		if (overriddenIds.has(id)) continue;
-		const targetDir = join(dataDir, "plugins", id);
+		const targetDir = pluginCodeDir(dataDir, id);
 		if (initialized.has(id)) {
 			// 预装过一次就不再复活：用户主动删掉目录就当卸载，但半残目录必须修
 			if (!existsSync(targetDir) || isMaterialized(targetDir, id)) continue;

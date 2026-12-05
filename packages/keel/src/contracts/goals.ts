@@ -18,7 +18,7 @@ export type GoalPrefsPatch = Wire<"set_goal_prefs">;
 /**
  * 目标运行：执行对话 / 审查对话的派发、材料 staging、逐轮评估与续跑。
  *
- * 全在宿主（老树 `server/goal-service.ts`）：它要开子代理会话、调审查模型、按轮比对 diff，
+ * 全在宿主（`server/goal-run-rounds.ts` / `server/core-goal-run-adapter.ts`）：它要开子代理会话、调审查模型、按轮比对 diff，
  * 这些能力的持有者只有宿主。内核只做「偏好落盘 + 帧」，运行面按这个窄面注入；
  * 未注入 = 本引擎不支持目标运行（handler 同步抛 `CoreEngineNotReadyError`），
  * 绝不降级成「设了目标但不跑」——那比直接报错更坏。

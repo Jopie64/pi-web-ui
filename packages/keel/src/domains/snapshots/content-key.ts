@@ -11,9 +11,9 @@ export interface SnapshotFrameContent {
  *
  * 用处只有一个：判断「这一帧和本 sink 上一帧是不是同一份内容」——是就一帧都不发。
  *
- * 口径与 `server/snapshot-channel.ts` 逐字对齐：**除 `messages` 之外的一切**参与序列化
- * （`rev` / `version` 是每帧自增的计数而不是内容，必须剔掉），消息只认 id 序列——
- * 流式期的文字变化由 `streamingMessage` 带出来，不靠逐条消息内容比对。
+ * **这一份就是口径本体**（`server/snapshot-channel.ts` 的闸也调这里，不再各写一份）：
+ * 除 `messages` 之外的一切参与序列化（`rev` / `version` 是每帧自增的计数而不是内容，必须剔掉），
+ * 消息只认 id 序列——流式期的文字变化由 `streamingMessage` 带出来，不靠逐条消息内容比对。
  *
  * - `snapshot`：ids 取帧里的 `messages`；
  * - `snapshot_delta`：ids = 基线 ids + 这一帧的 `appended`（增量只允许纯追加）；
@@ -46,12 +46,28 @@ export function snapshotFrameKey(message: ServerMessage, baselineIds: readonly s
 	return snapshotFrameContent(message, baselineIds)?.key;
 }
 
+/**
+ * 一帧的「内容键」：把除 `messages` 之外的一切序列化，剔除每帧自增的 `rev` / `version`。
+ * 两个引擎的出帧闸都只认这一份——内容键分叉的后果是「同一份状态在两个引擎里被判成不同」，
+ * 表现成一边静默不发帧、另一边狂发。
+ */
+export function snapshotContentKey(state: object): string {
+	const { messages: _messages, rev: _rev, version: _version, ...light } = state as Record<string, unknown>;
+	return JSON.stringify(light);
+}
+
+/** 消息身份序列是否完全一致（顺序敏感）。增量只允许纯追加，前缀判定在闸里。 */
+export function sameIdSequence(a: readonly string[], b: readonly string[]): boolean {
+	if (a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return false;
+	return true;
+}
+
 /** 消息身份：没有 id 的条目给空串（占位），只要序列稳定就能比相等。 */
 function idOf(message: UiMessage | undefined): string {
 	return typeof message?.id === "string" ? message.id : "";
 }
 
 function buildKey(state: object, ids: readonly string[]): string {
-	const { messages: _messages, rev: _rev, version: _version, ...light } = state as Record<string, unknown>;
-	return `${JSON.stringify(light)}\u0000${ids.join("\u0001")}`;
+	return `${snapshotContentKey(state)}\u0000${ids.join("\u0001")}`;
 }

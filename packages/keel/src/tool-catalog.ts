@@ -40,13 +40,6 @@ export const AGENT_TOOL_CATALOG: AgentToolEntry[] = [
 		offHintKey: "communicateOffHint",
 	},
 	{
-		name: toolNames.DELEGATE_TASK_TOOL_NAME,
-		group: "other",
-		defaultOn: false,
-		descKey: "delegateTaskEnabledDesc",
-		offHintKey: "delegateTaskOffHint",
-	},
-	{
 		name: toolNames.ASK_USER_QUESTION_TOOL_NAME,
 		group: "other",
 		defaultOn: true,
@@ -484,20 +477,23 @@ export function normalizeLazyOnDemandList(v: unknown): string[] {
 	);
 }
 
+/**
+ * 待延迟（= 门控要临时禁用的）工具：`partitionLazyTools` 的薄适配，别再各算一遍。
+ * 不传 `only` 时等于「全部可按需的工具」。
+ */
 export function lazyLoadingDisabledTools(
 	allNames: readonly string[],
 	loaded: Iterable<string>,
 	core: readonly string[] = toolNames.LAZY_CORE_TOOL_NAMES,
 	only?: Iterable<string>,
 ): string[] {
-	const keep = new Set<string>([...core, toolNames.LOAD_TOOLS_TOOL_NAME, ...loaded]);
-	const onlySet = only ? new Set(only) : undefined;
-	return allNames.filter((n) => {
-		if (keep.has(n)) return false;
-		// 名单制：只延迟名单里的工具；名单外常驻。`only` 为空集合时等于都不延迟。
-		if (onlySet && !onlySet.has(n)) return false;
-		return true;
-	});
+	return partitionLazyTools({
+		all: allNames,
+		allowed: allNames,
+		onDemand: only ? [...only] : allNames,
+		loaded: [...loaded],
+		core,
+	}).pending;
 }
 
 export interface LazyPartition {
@@ -510,8 +506,13 @@ export interface LazyPartition {
 }
 
 /**
- * 延迟划分单源（架构级）：所有调用方（门控/目录/加载/JIT/提示词）共用同一划分，
- * 避免各处手写 `allowed - onDemand` 导致分歧。输入均为 live 库存，孤儿名单项自动忽略。
+ * 延迟划分单源（架构级）：**常驻 / 待延迟 / 已延迟加载**这三堆只在这里算。
+ * 提示词目录（`lazyCatalogInput`）、`load_tools` 目录（`pendingLazyToolNames`）、
+ * 门控禁用名单（`lazyLoadingDisabledTools`）都是它的薄适配，避免各处手写
+ * `allowed - onDemand` 导致分歧。输入均为 live 库存，孤儿名单项自动忽略。
+ *
+ * 注意：**激活集**是另一条不变量（还要减禁用集、过平台支持），漏斗在 `domains/tools/gating.ts`，
+ * 不要把这件也并进来。
  */
 export function partitionLazyTools(args: {
 	all: readonly string[];
@@ -524,7 +525,8 @@ export function partitionLazyTools(args: {
 	const onDemandSet = args.onDemand instanceof Set ? args.onDemand : new Set(args.onDemand);
 	const loadedSet = args.loaded instanceof Set ? args.loaded : new Set(args.loaded);
 	// 名单里永不延迟的（核心/load）直接视为常驻，不进入 pending。
-	const lazyable = new Set([...onDemandSet].filter((n) => !toolNames.isNeverLazyTool(n)));
+	const core = args.core ?? toolNames.LAZY_CORE_TOOL_NAMES;
+	const lazyable = new Set([...onDemandSet].filter((n) => !toolNames.isNeverLazyTool(n, core)));
 	const resident: string[] = [];
 	const pending: string[] = [];
 	const loadedLazy: string[] = [];

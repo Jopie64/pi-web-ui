@@ -1,9 +1,14 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { PromptAttachment, ServerMessage, TerminalInfo } from "./protocol.js";
-import { uploadLimitBytes, isUploadDataTooLong } from "./payload-limits.js";
+import {
+	uploadLimitBytes,
+	isUploadDataTooLong,
+	MAX_INLINE_IMAGE_BYTES,
+	MAX_INLINE_IMAGE_MB,
+} from "./payload-limits.js";
 import { formatTextQuote, readTextQuote } from "./text-quote.js";
 import type { ServerLang } from "./i18n.js";
-import { sniffImageMime } from "./text-sniff.js";
+import { imageMimeOfExt, sniffImageMime } from "./text-sniff.js";
 import { resolveDataDir, saveUpload, uploadsRoot } from "./uploads.js";
 import { isSafeGraphId, loadCanvasGraph } from "./canvas/canvas-store.js";
 import { existsSync } from "node:fs";
@@ -107,16 +112,6 @@ export async function buildAttachmentMessages(
 
 	const MAX_ATTACHMENT_BYTES = 200 * 1024;
 	const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"]);
-	const MIME: Record<string, string> = {
-		".png": "image/png",
-		".jpg": "image/jpeg",
-		".jpeg": "image/jpeg",
-		".gif": "image/gif",
-		".webp": "image/webp",
-		".bmp": "image/bmp",
-		".svg": "image/svg+xml",
-	};
-
 	const out: { message: Parameters<AgentSession["sendCustomMessage"]>[0] }[] = [];
 
 	const pushUploadAside = (
@@ -178,7 +173,7 @@ export async function buildAttachmentMessages(
 			if (!stored || !stored.mimeType.startsWith("image/")) continue;
 			const raw = stored.buffer.toString("base64");
 			const bytes = stored.buffer.length;
-			if (bytes > 0 && bytes <= 2 * 1024 * 1024 && !mainSupportsVision) {
+			if (bytes > 0 && bytes <= MAX_INLINE_IMAGE_BYTES && !mainSupportsVision) {
 				bridgedImages.push({ idx, att, raw, mimeType: stored.mimeType, bytes });
 			}
 			continue;
@@ -187,7 +182,7 @@ export async function buildAttachmentMessages(
 			const raw = att.imageData.replace(/^data:[^;]*;base64,/, "");
 			const mimeType = att.mimeType?.startsWith("image/") ? att.mimeType : "image/png";
 			const bytes = Buffer.byteLength(raw, "base64");
-			if (bytes > 0 && bytes <= 2 * 1024 * 1024) {
+			if (bytes > 0 && bytes <= MAX_INLINE_IMAGE_BYTES) {
 				if (!mainSupportsVision) {
 					bridgedImages.push({ idx, att, raw, mimeType, bytes });
 				}
@@ -493,12 +488,12 @@ The user referenced this terminal tab — a live PTY, not a transcript. Do not g
 					});
 					continue;
 				}
-				if (bytes > 2 * 1024 * 1024) {
+				if (bytes > MAX_INLINE_IMAGE_BYTES) {
 					ctx.emit({
 						type: "notice",
 						level: "warning",
-						text: `图片过大已跳过（>2MB）：${att.name ?? "粘贴图片"}`,
-						textEn: `Image too large, skipped (>2MB): ${att.name ?? "pasted image"}`,
+						text: `图片过大已跳过（>${MAX_INLINE_IMAGE_MB}MB）：${att.name ?? "粘贴图片"}`,
+						textEn: `Image too large, skipped (>${MAX_INLINE_IMAGE_MB}MB): ${att.name ?? "pasted image"}`,
 					});
 					continue;
 				}
@@ -588,7 +583,6 @@ The user referenced this terminal tab — a live PTY, not a transcript. Do not g
 			const raw = att.imageData.replace(/^data:[^;]*;base64,/, "");
 			const mimeType = att.mimeType?.startsWith("image/") ? att.mimeType : "image/png";
 			const bytes = Buffer.byteLength(raw, "base64");
-			const MAX_PASTED_IMAGE_BYTES = 2 * 1024 * 1024;
 			if (bytes === 0) {
 				ctx.emit({
 					type: "notice",
@@ -598,12 +592,12 @@ The user referenced this terminal tab — a live PTY, not a transcript. Do not g
 				});
 				continue;
 			}
-			if (bytes > MAX_PASTED_IMAGE_BYTES) {
+			if (bytes > MAX_INLINE_IMAGE_BYTES) {
 				ctx.emit({
 					type: "notice",
 					level: "warning",
-					text: `图片过大已跳过（>2MB）：${att.name ?? "粘贴图片"}`,
-					textEn: `Image too large, skipped (>2MB): ${att.name ?? "pasted image"}`,
+					text: `图片过大已跳过（>${MAX_INLINE_IMAGE_MB}MB）：${att.name ?? "粘贴图片"}`,
+					textEn: `Image too large, skipped (>${MAX_INLINE_IMAGE_MB}MB): ${att.name ?? "pasted image"}`,
 				});
 				continue;
 			}
@@ -907,7 +901,7 @@ ${transcript}
 			out.push({
 				message: {
 					customType: "file",
-					content: [{ type: "image", data, mimeType: MIME[ext] ?? "image/png" }],
+					content: [{ type: "image", data, mimeType: imageMimeOfExt(ext) ?? "image/png" }],
 					display: true,
 					details: { name, path: rel, mode: "image", size: stat.size },
 				},

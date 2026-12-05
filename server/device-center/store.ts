@@ -26,10 +26,11 @@ import {
 
 import type { GroupRouterConfig, RouterJob } from "./group-router.js";
 import type { WorkItem, WorkItemEvent, WorkItemOutbox } from "./work-items.js";
+import type { TaskStatus } from "./task-status.js";
+import { isTerminalStatus } from "./task-status.js";
 export type { GroupRouterConfig, RouterJob } from "./group-router.js";
 export type { WorkItem, WorkItemEvent, WorkItemOutbox } from "./work-items.js";
-
-export type TaskStatus = "queued" | "waiting" | "running" | "completed" | "failed" | "interrupted";
+export type { TaskStatus } from "./task-status.js";
 export interface Handoff {
 	repository: string;
 	commit: string;
@@ -253,7 +254,7 @@ export const taskHasImmutableEvidence = (task: HubTask) =>
 	!!task.artifact ||
 	task.artifactProduced === true ||
 	(task.executionMode === "code" && task.executionCompleted === true);
-export const isTerminal = (status: TaskStatus) => ["completed", "failed", "interrupted"].includes(status);
+export const isTerminal = isTerminalStatus;
 export const hashSecret = (secret: string) => createHash("sha256").update(secret).digest("hex");
 export function secretMatches(secret: string, hash: string): boolean {
 	const actual = Buffer.from(hashSecret(secret), "hex");

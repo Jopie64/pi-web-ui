@@ -47,21 +47,13 @@ interface SnapshotBaseline {
 }
 
 /**
- * 内容键：把「除 messages 外的所有字段」序列化。
- *
- * `rev` / `version` 是每帧自增的计数而不是内容，必须剔掉——否则任何比较恒不相等，
- * 整条「未变不发」的闸就会失效。
+ * 内容键与「消息身份序列相等」都在内核树（`domains/snapshots/content-key.ts`）——那是口径本体，
+ * 本闸只是**用**它判定「这一帧与本 sink 上一帧是不是同一份内容」。这里保留同名再导，避免两套名字。
  */
-export function snapshotContentKey(light: SnapshotLight): string {
-	const { rev: _rev, version: _version, ...rest } = light;
-	return JSON.stringify(rest);
-}
+import { sameIdSequence, snapshotContentKey } from "../packages/keel/src/domains/snapshots/content-key.js";
+import { planSnapshot } from "../packages/keel/src/domains/snapshots/snapshot-plan.js";
 
-function sameIds(a: readonly string[], b: readonly string[]): boolean {
-	if (a.length !== b.length) return false;
-	for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-	return true;
-}
+export { sameIdSequence, snapshotContentKey };
 
 function isPrefix(shorter: readonly string[], longer: readonly string[]): boolean {
 	if (shorter.length > longer.length) return false;
@@ -90,19 +82,33 @@ export class SnapshotChannel {
 		options: { force?: boolean; since?: number } = {},
 	): SnapshotFrameKind {
 		const prev = this.baseline;
-		const sameConversation = prev?.conversationId === product.conversationId;
-		const unchanged = sameConversation && prev.contentKey === product.contentKey && sameIds(prev.ids, product.ids);
-		const sinceUsable =
+		const sameConversation = Boolean(prev && prev.conversationId === product.conversationId);
+		const unchanged = Boolean(
+			prev && sameConversation && prev.contentKey === product.contentKey && sameIdSequence(prev.ids, product.ids),
+		);
+		const sinceUsable = Boolean(
+			prev &&
 			sameConversation &&
 			(options.since === undefined || options.since === prev.rev) &&
-			isPrefix(prev.ids, product.ids);
-		const wantsFull = options.force === true || !sinceUsable;
+			isPrefix(prev.ids, product.ids),
+		);
+		// **决策表只有一份**（`domains/snapshots/snapshot-plan.ts` 的 `planSnapshot`，与 pi 引擎的发布器共用）：
+		// 本闸只负责「每 sink 一份基线 + 帧组装 + 交付回执」。上游（universal-session 的 throttled flush）
+		// 已经做过时间合并，所以这里 `immediate` 恒为 true——间隔闸不该在这一层再判一次。
+		const plan = planSnapshot({
+			lastEmit: { rev: prev?.rev ?? 0, at: prev ? 0 : null },
+			rev: product.rev,
+			changed: !unchanged,
+			sameConversation,
+			streaming: false,
+			forceFull: options.force === true || !sinceUsable,
+			immediate: true,
+			now: 0,
+		});
+		if (plan.kind === "skip") return "skipped";
 
-		if (unchanged && !wantsFull) return "skipped";
-
-		const kind: "delta" | "full" = wantsFull ? "full" : "delta";
 		const message: ServerMessage =
-			kind === "full"
+			plan.kind === "full"
 				? {
 						type: "snapshot",
 						state: { ...product.light, ...product.fullExtras?.(), messages: product.messages },
@@ -124,7 +130,7 @@ export class SnapshotChannel {
 			contentKey: product.contentKey,
 			ids: product.ids,
 		};
-		return kind;
+		return plan.kind;
 	}
 
 	/** 丢掉基线（下次一定是全量）。客户端视图被外部重置时用。 */
