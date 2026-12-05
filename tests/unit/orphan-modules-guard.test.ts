@@ -208,7 +208,6 @@ const KNOWN_ORPHANS: Record<string, string> = {
 	"server/session-list-index.ts": "旧版会话列表索引缓存，重写后未再接入",
 	"server/skill-maintenance.ts": "技能维护辅助模块，当前仅由单测覆盖",
 	"server/subagent-budget.ts": "旧版子代理预算模块，当前仅由单测覆盖",
-	"server/subagent-notify.ts": "旧版子代理通知格式化模块，当前仅由单测覆盖",
 	"server/subagent-task.ts": "旧版子代理任务状态模块，当前仅由单测覆盖",
 	"server/workspace-snapshot.ts": "工作区快照模块，当前仅由单测覆盖",
 };

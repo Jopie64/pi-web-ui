@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseReviewerVerdict, buildDiffFingerprint, GIT_DIFF_CAP } from "../../server/goal-service.js";
+import { parseReviewerVerdict, buildDiffFingerprint, GIT_DIFF_CAP } from "../../server/goal-run-rounds.js";
 
 describe("审查 verdict 解析（平衡 {...} 全扫、最后一个合法胜出，正则兜底）", () => {
 	it("从围栏/闲话包裹中提取唯一的平衡 JSON 对象", () => {

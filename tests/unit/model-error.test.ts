@@ -202,8 +202,6 @@ describe("单源守卫：没有第二份错误分类/清洗实现", () => {
 
 	it("气泡 / 通知 / verdict 都走同一个入口", () => {
 		expect(readServerSource("serialize.ts")).toContain("classifyModelError");
-		expect(readServerSource("subagent-helpers.ts")).toContain("classifyModelError");
-		expect(readServerSource("subagent-notify.ts")).toContain("formatModelErrorBrief");
 		expect(readServerSource("subagents.ts")).toContain("formatModelErrorBrief");
 	});
 
