@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_COMPOSER_COMPLETE_PROMPT } from "../../packages/keel/src/composer-complete-settings.js";
 import { startMockLlmServer } from "../lib/mock-llm.mjs";
 import { freePort, portUp } from "../lib/port-utils.mjs";
 import { killTree } from "../lib/process-cleanup.mjs";
@@ -21,6 +22,19 @@ async function pickFreePort() {
 	throw new Error("No free port >= 8900 found");
 }
 
+/**
+ * 输入框「幽灵补全」（`web/src/features/composer/use-composer-complete.ts`，450ms 防抖）
+ * 也会打同一个 `/chat/completions`。它的 system 提示词来自
+ * `packages/keel/src/composer-complete-settings.ts` 的 `DEFAULT_COMPOSER_COMPLETE_PROMPT`。
+ *
+ * 为什么 fixture 要在意它：mock LLM 的队列是 FIFO + `match` 命中即消费，补全请求若先到
+ * （首屏慢时 `expect(sendBtn).toBeEnabled()` 会等过 450ms），就会把为真实对话准备的条目吃掉，
+ * 真实对话于是拿到兜底文案「Mock LLM default reply.」——与流式/会话行断言无关的假失败。
+ * 兜底：给补全请求在队首放一条 sticky 的空回复，它只会命中补全请求，真实对话条目一律不被它消费。
+ */
+// 直接取默认提示词的首行：文案一改这里自动跟上（单行，能命中 mock 里的 JSON 序列化文本）。
+const COMPOSER_COMPLETE_PROMPT_MARKER = DEFAULT_COMPOSER_COMPLETE_PROMPT.split("\n")[0]!;
+
 export type KeelFixture = {
 	authToken: string | undefined;
 	initGit: boolean;
@@ -36,6 +50,8 @@ export const test = base.extend<KeelFixture>({
 	// oxlint-disable-next-line no-empty-pattern
 	mockLlm: async ({}, use) => {
 		const mock = await startMockLlmServer();
+		// 队首 sticky 条目：只命中输入框补全请求，永不消费、永不离开队列（见上方常量注释）。
+		mock.enqueue({ match: COMPOSER_COMPLETE_PROMPT_MARKER, sticky: true, text: "" });
 		try {
 			await use(mock);
 		} finally {
@@ -136,6 +152,19 @@ export const test = base.extend<KeelFixture>({
 		}
 	},
 });
+
+/**
+ * 只保留真实对话的请求（滤掉输入框补全这类同一端点的旁路请求）。
+ * 需要断言「发了几轮」时用它，别用 `mockLlm.requests.length`——补全请求会随首屏快慢时有时无。
+ */
+export function chatRequests(mock: { requests: unknown[] }): unknown[] {
+	return mock.requests.filter((body) => {
+		const messages = (body as { messages?: unknown })?.messages;
+		if (!Array.isArray(messages)) return true;
+		const blob = JSON.stringify(messages);
+		return !blob.includes(COMPOSER_COMPLETE_PROMPT_MARKER);
+	});
+}
 
 export async function openBarItem(page: Page, id: string): Promise<boolean> {
 	const direct = page.locator(`[data-bar-item="${id}"]:visible`).first();

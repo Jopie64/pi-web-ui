@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures.js";
+import { chatRequests, expect, test } from "./fixtures.js";
 
 test.describe("Mock LLM 全栈流式对话与工具调用 E2E", () => {
 	test("发送消息后流式渲染 Markdown 回复", async ({ page, appUrl, mockLlm }) => {
@@ -21,7 +21,7 @@ test.describe("Mock LLM 全栈流式对话与工具调用 E2E", () => {
 		await expect(page.locator("[data-chat-transcript]").getByText("请打个招呼")).toBeVisible();
 		await expect(page.getByText(/这是来自 Mock LLM 的/)).toBeVisible({ timeout: 15_000 });
 		await expect(page.getByText("流式回复")).toBeVisible();
-		expect(mockLlm.requests.length).toBeGreaterThanOrEqual(1);
+		expect(chatRequests(mockLlm).length).toBeGreaterThanOrEqual(1);
 	});
 
 	test("Mock LLM 触发真实 read 工具调用并完成多轮闭环", async ({ page, appUrl, mockLlm }) => {
@@ -48,7 +48,7 @@ test.describe("Mock LLM 全栈流式对话与工具调用 E2E", () => {
 		await sendBtn.click();
 
 		await expect(page.getByText(/已读取 hello\.ts/)).toBeVisible({ timeout: 20_000 });
-		expect(mockLlm.requests.length).toBe(2);
+		expect(chatRequests(mockLlm).length).toBe(2);
 	});
 
 	test("Mock LLM 返回错误后前端保持可用且可恢复继续对话", async ({ page, appUrl, mockLlm }) => {
@@ -132,6 +132,6 @@ test.describe("Mock LLM 全栈流式对话与工具调用 E2E", () => {
 		await sendBtn.click();
 
 		await expect(page.getByText(/bash 命令执行完成：hello-from-bash/)).toBeVisible({ timeout: 20_000 });
-		expect(mockLlm.requests.length).toBe(2);
+		expect(chatRequests(mockLlm).length).toBe(2);
 	});
 });
