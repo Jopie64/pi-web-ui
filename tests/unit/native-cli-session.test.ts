@@ -32,8 +32,12 @@ beforeEach(async () => {
 	await mkdir(os.home);
 	vi.stubEnv("CODEX_HOME", join(os.home, ".codex"));
 	vi.stubEnv("CLAUDE_CONFIG_DIR", join(os.home, ".claude"));
+	// cwd 必须落在**被 mock 的 home 之下**：codex 的项目配置扫描会从 cwd 向上找 `.codex/config.toml`，
+	// 而 Windows 的 %TEMP% 在真实用户目录里——cwd 用 temp 根会让扫描命中**真实用户的** ~/.codex，
+	// 于是我们注入的 hook 被当成「用户已声明」而跳过（本地红、Linux CI 绿的假红）。
+	await mkdir(join(os.home, "work"));
 	received = [];
-	ctx = { cwd: root, dataDir: root, onEvent: (event) => received.push(event) };
+	ctx = { cwd: join(os.home, "work"), dataDir: root, onEvent: (event) => received.push(event) };
 	launches = [];
 	vi.mocked(open).mockClear();
 });
@@ -158,7 +162,7 @@ describe("native CLI exact session binding", () => {
 		async (location) => {
 			const codexHome = join(root, "custom-codex-home");
 			vi.stubEnv("CODEX_HOME", codexHome);
-			const directory = location === "codex-home" ? codexHome : join(root, ".codex");
+			const directory = location === "codex-home" ? codexHome : join(os.home, "work", ".codex");
 			await mkdir(directory, { recursive: true });
 			const declarations = [
 				'"hooks".Stop=[]',

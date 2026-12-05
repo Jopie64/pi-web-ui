@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ENGINE_CATALOG, isBuiltinEngineId, isNativeCliEngineId } from "../../server/engine-catalog.js";
 import { DEFAULT_CLIENT_CAPABILITIES } from "../../server/universal/acp/index.js";
 import { extractAcpToolOutput } from "../../server/universal/acp/protocol-helpers.js";
+import { stubExecutable } from "../helpers/stub-executable.js";
 import {
 	buildOpenCodeCustomConfigEnv,
 	OpenCodeAcpDriver,
@@ -60,14 +61,15 @@ describe("OpenCode ACP engine wiring & driver", () => {
 
 	it("resolves opencode acp launch spec and strips opencode/ model prefix", async () => {
 		const root = tempDir();
+		const bin = stubExecutable(join(root, "bin", "opencode"));
 		const driver = new OpenCodeAcpDriver(root, {
-			executablePath: "/usr/local/bin/opencode",
+			executablePath: bin.base,
 			dataDir: root,
 		});
 		expect(driver.id).toBe("opencode");
 		expect(driver.name).toBe("OpenCode");
 		expect((driver as any).resolveLaunch(root)).toEqual({
-			file: "/usr/local/bin/opencode",
+			file: bin.resolved,
 			args: ["acp"],
 		});
 
@@ -134,13 +136,14 @@ describe("OpenCode ACP engine wiring & driver", () => {
 			},
 		});
 
+		const bin = stubExecutable(join(root, "bin", "opencode"));
 		const driver = new OpenCodeAcpDriver(root, {
-			executablePath: "/usr/local/bin/opencode",
+			executablePath: bin.base,
 			agentDir,
 			dataDir: root,
 		});
 		const launch = (driver as any).resolveLaunch(root);
-		expect(launch.file).toBe("/usr/local/bin/opencode");
+		expect(launch.file).toBe(bin.resolved);
 		expect(launch.args).toEqual(["acp"]);
 		expect(launch.env).toEqual(env);
 

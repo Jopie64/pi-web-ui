@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ENGINE_CATALOG, isBuiltinEngineId, isNativeCliEngineId } from "../../server/engine-catalog.js";
 import { DEFAULT_CLIENT_CAPABILITIES } from "../../server/universal/acp/index.js";
 import { extractAcpToolOutput } from "../../server/universal/acp/protocol-helpers.js";
+import { stubExecutable } from "../helpers/stub-executable.js";
 import {
 	buildDshCustomProvidersPatch,
 	DshAcpDriver,
@@ -94,14 +95,15 @@ describe("DSH ACP engine wiring & driver", () => {
 
 	it("resolves dsh acp launch spec and applies model before reasoning_effort in configureSession", async () => {
 		const root = tempDir();
+		const bin = stubExecutable(join(root, "bin", "dsh"));
 		const driver = new DshAcpDriver(root, {
-			executablePath: "/usr/local/bin/dsh",
+			executablePath: bin.base,
 			dataDir: root,
 		});
 		expect(driver.id).toBe("dsh");
 		expect(driver.name).toBe("DSH");
 		expect((driver as any).resolveLaunch(root)).toEqual({
-			file: "/usr/local/bin/dsh",
+			file: bin.resolved,
 			args: ["acp"],
 		});
 
@@ -205,13 +207,14 @@ describe("DSH ACP engine wiring & driver", () => {
 		]);
 		expect(patchSpec!.env).toEqual({ KEEL_DSH_API_KEY_0: "sk-local-secret" });
 
+		const bin = stubExecutable(join(root, "bin", "dsh"));
 		const driver = new DshAcpDriver(root, {
-			executablePath: "/usr/local/bin/dsh",
+			executablePath: bin.base,
 			agentDir,
 			dataDir: root,
 		});
 		const launch = (driver as any).resolveLaunch(root);
-		expect(launch.file).toBe("/usr/local/bin/dsh");
+		expect(launch.file).toBe(bin.resolved);
 		expect(launch.args[0]).toBe("acp");
 		expect(launch.args[1]).toBe("--patch");
 		const patchPath = launch.args[2];
@@ -241,8 +244,9 @@ describe("DSH ACP engine wiring & driver", () => {
 				deepseek: { type: "api_key", key: "sk-ds-from-auth" },
 			}),
 		);
+		const bin = stubExecutable(join(root, "bin", "dsh"));
 		const driver = new DshAcpDriver(root, {
-			executablePath: "/usr/local/bin/dsh",
+			executablePath: bin.base,
 			agentDir,
 			dataDir: root,
 		});

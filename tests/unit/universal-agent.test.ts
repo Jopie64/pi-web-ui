@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -447,11 +447,16 @@ describe("Universal Agent 底座体系单测", () => {
 			});
 
 			const promptPromise = session.prompt("start");
-			await new Promise((r) => setTimeout(r, 20));
-
-			const beforeAbort = sent.filter((m) => m.type === "conversations").at(-1) as
-				Extract<ServerMessage, { type: "conversations" }> | undefined;
-			expect(beforeAbort?.conversations.find((c) => c.id === "acp-sa-child-abort")?.isStreaming).toBe(true);
+			// 原生子代理行是**异步公告**的（建子会话 + 一次 conversations 帧）：固定 sleep 在满载时会
+			// 早于公告到达（整套并发跑时偶发红、单跑必绿）。轮询到公告出现为止，不赌机器快慢。
+			await vi.waitFor(
+				() => {
+					const frame = sent.filter((m) => m.type === "conversations").at(-1) as
+						Extract<ServerMessage, { type: "conversations" }> | undefined;
+					expect(frame?.conversations.find((c) => c.id === "acp-sa-child-abort")?.isStreaming).toBe(true);
+				},
+				{ timeout: 5_000 },
+			);
 
 			await session.abort();
 			await promptPromise;

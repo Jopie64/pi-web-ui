@@ -419,12 +419,16 @@ export async function prepareNativeCliSessionLaunch(
 		const configFiles = [join(process.env.CODEX_HOME || join(home, ".codex"), "config.toml")];
 		if (remote) {
 			const found = await exec(
-				`scan() { [ -f "$1" ] || return 0; for ev in ${EVENTS.join(" ")}; do if grep -q "$ev" "$1"; then printf '%s\\n' "$ev"; fi; done; }; scan "\${CODEX_HOME:-$HOME/.codex}/config.toml"; d=$PWD; n=0; while [ "$n" -lt 32 ]; do scan "$d/.codex/config.toml"; [ "$d" = / ] && break; d=\${d%/*}; [ -n "$d" ] || d=/; n=$((n+1)); done`,
+				`scan() { [ -f "$1" ] || return 0; for ev in ${EVENTS.join(" ")}; do if grep -q "$ev" "$1"; then printf '%s\\n' "$ev"; fi; done; }; scan "\${CODEX_HOME:-$HOME/.codex}/config.toml"; d=$PWD; n=0; while [ "$n" -lt 32 ]; do [ "$d" = "$HOME" ] && break; scan "$d/.codex/config.toml"; [ "$d" = / ] && break; d=\${d%/*}; [ -n "$d" ] || d=/; n=$((n+1)); done`,
 			);
 			for (const name of found.split("\n")) if (EVENTS.includes(name)) conflicts.add(name);
 		} else {
 			let current = path.resolve(ctx.cwd);
 			for (let depth = 0; depth < 32; depth++) {
+				// `$CODEX_HOME`（默认 `~/.codex`）已经扫过；再把 home 及以上当项目配置会让行为取决于
+				// 工作区位置——Windows 的 %TEMP% 就在用户目录里，会误把真实用户的全局 hooks 当“项目声明”
+				// 从而跳过我们注入的 hook（本地红、Linux CI 绿的那种假红）。
+				if (current === home) break;
 				configFiles.push(join(current, ".codex", "config.toml"));
 				const parent = path.dirname(current);
 				if (parent === current) break;
