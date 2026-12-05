@@ -15,6 +15,8 @@
 - **外部引擎的定时任务能在原对话里汇报（#1112）**：桥接的 `schedule` 绑定创建它的对话，触发时由 `EngineSeatService.wakeConversation` 投回（回合在跑就排队、绝不打断当前回复；只等「受理」，不把调度执行器挂在整轮上）；对话关着时如实转后台执行（`resumable: false`），工具描述与创建回执按可达性说实话，不再承诺做不到的「按转录恢复」或「永远无头执行」。
 - **中断回合的工具卡片不再永远「运行中」（#1113）**：通用引擎的回合收尾（用户 stop / 驱动报错 / ACP 超时）会给已发出但没返回的 `toolCall` 补一条终态结果（判据与文案复用 `dangling-tools.ts`，与 pi 修转录文件同一套）；前端把「无结果、无状态、消息不再流式、且整轮也停了」判成「已中断」，历史转录里的孤儿也能自愈，同时多工具回合不会把仍在执行的工具误报成中断。
 
+- **协议版本 v66 → v67**：补记 v0.130.1 之后 `QueuedPromptItem.attachments` 收窄为 `QueuedPromptAttachment`（队列只留引用、不再带内联字节）的 wire 变更，客户端/服务端按版本号自愈重连。
+
 ### Fixed
 
 - **外部引擎（agy / claude / codex）派单必崩（#1111）**：内部 MCP 桥不再把工具执行上下文传成 `undefined`，统一走 `bridgeToolContext(cwd)`；`conversation(action="spawn")` 在外部引擎会话里能正常派单，不再报 `Cannot read properties of undefined (reading 'cwd')`。
