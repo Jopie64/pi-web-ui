@@ -20,6 +20,7 @@
 - [后台任务（`pi-background-tasks` 通知与底栏管理）](#后台任务pi-background-tasks-通知与底栏管理issue-1061)
 - [HTTP 请求（`web/src/api-client.ts` 单源）](#http-请求websrcapi-clientts-单源)
 - [随手问独立小窗](#随手问独立小窗)
+- [会话 recap（issue #1066）](#会话-recapissue-1066)
 - [全局字号缩放（issue #1100）](#全局字号缩放issue-1100)
 - [主题切换](#主题切换)
 - [CSS 分层（`@layer guard, base, theme, drawer;`）](#css-分层layer-guard-base-theme-drawer)
@@ -209,6 +210,22 @@ pi 的 `schedule` 创建任务时单独持久化创建来源（稳定 SDK 会话
 - 未显式添加引用时，主会话只提供默认模型 ID。选中文字入口通过 `openQuickAsk` 事件发送文本快照，按独立解释模板插值后作为首条用户消息，不携带消息 ID、工具结果元数据或主会话提示词。
 
 验证：`tests/unit/quick-ask*.test.ts`（设置、模板、流式、菜单、快照边界、预算、图片与取消）、`tests/unit/quick-ask-context-switch.test.ts`（「当前对话」开关：开启即取快照、每轮刷新且只留最新一份、关掉/移除标签后不再携带）、`tests/quick-ask-ui-test.mjs`（桌面 / 移动端，入口与标题栏拖动、拖后防误触、轻点与键盘打开、位置保留与视口边界，A 设置保存恢复、翻译切换、真实文本 / 图片上传、文件 / 文件夹右键、当前对话显式引用、去重与重置隔离）；原有主对话引用流程保留在 `tests/quote-selection-ui-test.mjs`。
+
+## 会话 recap（issue #1066）
+
+**事实源**：`web/src/recap.ts`（设置 / 缓存 / 租约 / 请求单源）、`web/src/use-recap.ts`（触发与中止）、`web/src/components/RecapBar.tsx`（折叠一行 + 展开三段卡）、`server/recap.ts`（`POST /api/recap`）、`web/src/components/RecapSettings.tsx`（设置块）、`web/src/styles/recap.css`。
+
+- 默认关闭（opt-in）。开关与模型只落 localStorage（`keel.recap.settings.v1`），不进服务端 settings schema；模型必须显式选择，没有模型时只显示设置提示，**不做 first-available 兜底**。
+- `POST /api/recap` 收 `{ conversationId?, sessionFile?, clientId?, model }`，返回 `{ text, segments: {goal, now, next} | null, model, key, turns }`。会话快照走与随手问同一个 `readConversationSnapshot`（`server/index.ts` 单点装配）：有 clientId 时按 conversationId 读活跃会话，否则回落历史文件。
+- 只取 user/assistant 文本：首条用户消息当「目标」提示，尾部 8 轮当「现在」，总字符预算 6000；不发送工具结果、附件、文件内容。服务端强制单行化（去换行/控制字符、压空白）并截断：单段 120 字符、整段 240 字符。
+- 结构化输出失败不算失败：模型没给合法 JSON 时退回单行文本（`segments: null`），UI 自动退化成单段样式，不报错。
+- 触发边界只在 `use-recap.ts`：流式结束（`isStreaming` true→false）、切会话、页面回到可见时检查缓存是否落后；回答中不生成，页面隐藏只标过期并 abort 在飞请求。手动刷新忽略冷却；自动生成吃 40s 冷却 + 45s localStorage 租约（多标签页 best-effort）。
+- 缓存按会话 id 存 localStorage（`keel.recap.cache.v1`），带生成时的 `revision`（`stats.totalMessages`）；与当前值不同即显示「待更新」，切回会话先出缓存再补生成。空会话（`revision <= 0`）不渲染这一行，也不发注定 404 的请求；服务端同样在 0 轮对话时直接 404。
+- 展开态与开关/模型同住一份设置（`expanded`），组件重挂载不会丢；关掉开关时顺手清空本机缓存。生成中点击整行不会重复触发刷新。
+- 布局单源：`RecapBar` 是 ChatInput 里的第一条流内行（`.recap-slot`），高度由 `use-composer-resize.ts` 与附件行/快捷短语行一起量进 `--quick-row-h`，再由它算 `--composer-strip`。**不要再加 goalbar 式独立 slot**：那会为 `.messages-wrap` / `.scroll-bottom` 再造一套 `:has()` 特例。
+- 手机端行高不变，热区用伪元素撑到 40px；展开卡是流内卡片（不做浮层，避免压住输入框上沿），每段最多 3 行。
+
+验证：`tests/unit/recap.test.ts`（请求校验、单行化截断、转录预算、JSON 容错与整段回落、过期判定、租约窗口）。
 
 ## 全局字号缩放（issue #1100）
 
