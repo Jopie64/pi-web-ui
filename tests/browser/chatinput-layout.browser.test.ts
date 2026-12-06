@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 import { render } from "vitest-browser-react";
 import { createElement } from "react";
@@ -8,8 +8,9 @@ import { TemplateProvider } from "../../web/src/components/PromptTemplates.js";
 import { resetAppGlobals, setAppGlobals, setAppSend } from "../../web/src/app-globals.js";
 import { LanguageProvider } from "../../web/src/i18n.js";
 import { InMemoryWsSandbox } from "./snapshot-sandbox.js";
+import { saveRecapSettings } from "../../web/src/recap.js";
 
-function renderChatInput(onSend: (msg: unknown) => void) {
+function renderChatInput(onSend: (msg: unknown) => void, options: { recap?: boolean } = {}) {
 	setAppGlobals({ ready: true });
 	setAppSend((m) => {
 		onSend(m);
@@ -41,6 +42,7 @@ function renderChatInput(onSend: (msg: unknown) => void) {
 					providerKeys: {},
 					quickPhrases: [],
 					quickPhrasesEnabled: false,
+					recapContext: options.recap ? { conversationId: "conv-recap", clientId: "client-1", revision: 3 } : undefined,
 				}),
 			}),
 		),
@@ -92,6 +94,20 @@ describe("ChatInput 真实浏览器布局与沙盒原型", () => {
 		expect(rect.width).toBeGreaterThan(150);
 		expect(rect.right).toBeLessThanOrEqual(390);
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+	});
+
+	it("recap 行计入 --quick-row-h：开关一开，输入区上方的带子跟着长高", async () => {
+		await page.viewport(1280, 900);
+		localStorage.clear();
+		saveRecapSettings({ enabled: true, model: "openai/gpt-5" });
+		await renderChatInput(() => {}, { recap: true });
+
+		await vi.waitFor(() => {
+			const raw = getComputedStyle(document.documentElement).getPropertyValue("--quick-row-h");
+			expect(Number.parseFloat(raw)).toBeGreaterThan(20);
+		});
+		expect(document.querySelector(".recapbar")).not.toBeNull();
+		localStorage.clear();
 	});
 
 	it("内存 WS 快照沙盒在真实浏览器中可收发协议消息", async () => {
