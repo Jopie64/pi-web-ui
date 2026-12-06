@@ -39,6 +39,7 @@ import { createDirectoryStrict, DirectoryCreateError } from "./files-service.js"
 import { registerPromptTemplateRoutes } from "./prompt-templates.js";
 import { registerGlobalPromptRoutes } from "./global-prompt-files.js";
 import { createQuickAskRuntime, registerQuickAskRoutes } from "./quick-ask.js";
+import { registerRecapRoutes } from "./recap.js";
 import { registerComposerCompleteRoutes } from "./composer-complete.js";
 import { QuickAskError, readQuickAskHistoryConversation } from "./quick-ask-context.js";
 import { SandboxManager } from "./sandbox-service.js";
@@ -887,6 +888,22 @@ const quickAskSandboxes = new SandboxManager(DATA_DIR);
  * manager」——两份实例各自持有 `repo` 才是真正的并发写风险。
  */
 const piSandboxManager = new SandboxManager(DATA_DIR);
+/**
+ * 会话快照读取的唯一装配点：随手问上下文与 recap 共用。
+ * 有 owner 时走引擎的 `readQuickAskConversation`（按 conversationId 读活跃会话），
+ * 没有则回落到历史会话文件。改这里的语义会同时影响两处，别在调用方各写一份。
+ */
+const readConversationSnapshot = async (
+	source: { owner?: string; kind: "conversation"; conversationId?: string; sessionFile?: string },
+	clientId: string | undefined,
+	signal: AbortSignal,
+) => {
+	const owner = source.owner ?? clientId;
+	if (!owner) return readQuickAskHistoryConversation(source, signal);
+	const session = service.get(owner);
+	if (!session?.readQuickAskConversation) throw new QuickAskError(404, "Reference owner was not found");
+	return session.readQuickAskConversation(source, signal);
+};
 registerQuickAskRoutes(app, {
 	getSettings: () => sharedStateStore.getSettingsSnapshot(""),
 	getRuntime: (signal) => createQuickAskRuntime(getAgentDir(), signal),
@@ -898,14 +915,12 @@ registerQuickAskRoutes(app, {
 			const sandbox = quickAskSandboxes.getByCwd(cwd);
 			return { cwd, ...(sandbox ? { sandboxRoot: sandbox.path } : {}) };
 		},
-		readConversation: async (source, clientId, signal) => {
-			const owner = source.owner ?? clientId;
-			if (!owner) return readQuickAskHistoryConversation(source, signal);
-			const session = service.get(owner);
-			if (!session?.readQuickAskConversation) throw new QuickAskError(404, "Reference owner was not found");
-			return session.readQuickAskConversation(source, signal);
-		},
+		readConversation: readConversationSnapshot,
 	},
+});
+registerRecapRoutes(app, {
+	getRuntime: (signal) => createQuickAskRuntime(getAgentDir(), signal),
+	readConversation: readConversationSnapshot,
 });
 registerComposerCompleteRoutes(app, {
 	getSettings: () => sharedStateStore.getSettingsSnapshot(""),
