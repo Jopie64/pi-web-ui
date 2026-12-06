@@ -1,3 +1,11 @@
+/**
+ * 运行态边沿判定（完成/开始提示音、未读打勾的唯一来源）。
+ *
+ * 不变量：只有「本拍真实看到运行态翻转」才出 cue。切会话那一拍活动快照可能是缓存里的旧快照
+ * （`activeStreaming === null`），此时一律以会话摘要为准——否则「离开时还在跑、回来时早已结束」的
+ * 旧 `true` 会在回访历史会话时再响一次完成音。
+ * 不负责：播哪个音、怎么提醒（见 `web/src/app/use-app-notifications-tts.ts`）。
+ */
 interface StreamingCueFinished {
 	id: string;
 	title?: string;
@@ -24,7 +32,8 @@ export interface StreamingCueConversation {
 export function diffStreamingCues(
 	prevMap: Map<string, boolean> | null,
 	activeId: string | null,
-	activeStreaming: boolean,
+	/** `null` = 活动快照尚未被服务端确认（刚从缓存恢复），运行态交给会话摘要代言。 */
+	activeStreaming: boolean | null,
 	conversations: readonly StreamingCueConversation[],
 	prevActiveId?: string | null,
 	activeCompletionPending = false,
@@ -33,7 +42,7 @@ export function diffStreamingCues(
 	for (const c of conversations) {
 		currentMap.set(c.id, !!c.isStreaming || !!c.completionPending);
 	}
-	if (activeId) {
+	if (activeId && activeStreaming !== null) {
 		currentMap.set(activeId, activeStreaming || activeCompletionPending);
 	}
 
@@ -46,10 +55,9 @@ export function diffStreamingCues(
 	}
 
 	let startCue = false;
-	if (activeId && (prevActiveId === undefined || prevActiveId === activeId)) {
+	if (activeId && activeStreaming !== null && (prevActiveId === undefined || prevActiveId === activeId)) {
 		const prevActive = prevMap.get(activeId);
-		const nowActive = activeStreaming;
-		if (prevActive === false && nowActive === true) {
+		if (prevActive === false && activeStreaming === true) {
 			startCue = true;
 		}
 	}

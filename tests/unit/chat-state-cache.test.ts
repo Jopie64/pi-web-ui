@@ -122,6 +122,20 @@ describe("multi-conversation UiState cache", () => {
 		expect(s.transition).toBeNull();
 	});
 
+	it("marks a restored cached snapshot as unconfirmed until a live snapshot/delta lands", () => {
+		let s = makeChatState();
+		s = reduceSnapshots(s, { type: "snapshot", state: makeUiState("a", [makeMsg("a1")], { isStreaming: true }) })!;
+		expect(s.stateFromCache).toBe(false);
+		s = reduceSnapshots(s, { type: "snapshot", state: makeUiState("b", [makeMsg("b1")]) })!;
+
+		s = reduceSnapshots(s, { type: "switch_cached_state", conversationId: "a" })!;
+		expect(s.stateFromCache).toBe(true);
+		expect(s.state?.isStreaming).toBe(true);
+
+		s = reduceSnapshots(s, { type: "snapshot", state: makeUiState("a", [makeMsg("a1")], { rev: 4 }) })!;
+		expect(s.stateFromCache).toBe(false);
+	});
+
 	it("preserves already-loaded earlier messages when a windowed snapshot arrives after switching back", () => {
 		let s = makeChatState();
 		const msgs = [makeMsg("m0"), makeMsg("m1"), makeMsg("m2"), makeMsg("m3")];

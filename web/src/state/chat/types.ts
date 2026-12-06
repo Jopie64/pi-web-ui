@@ -165,6 +165,11 @@ export interface ChatState {
 	/** 每次成功握手 +1（重连 / 服务重启）：侧栏据此判断「该重新拉历史了」（#1041）。 */
 	connectionEpoch?: number;
 	state: UiState | null;
+	/**
+	 * 当前 `state` 是 `switch_cached_state` 从缓存恢复的旧快照，还没被服务端快照/增量确认。
+	 * 运行态类判断（提示音、未读）不得据此判边沿：缓存里的 `isStreaming` 可能早已过期。
+	 */
+	stateFromCache?: boolean;
 	/** 最近打开过的会话状态缓存（LRU），切回时瞬时展示并保留已翻页历史。 */
 	cachedStates?: Record<string, UiState>;
 	cachedStateOrder?: string[];

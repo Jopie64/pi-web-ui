@@ -39,6 +39,8 @@ pi 引擎的 `steeringMode` 与 `followUpMode` 默认均为 `all`：在各自交
 
 完成提示音、桌面通知和结束播报使用独立的工作状态边沿：`isStreaming || completionPending`。`completionPending` 在活动快照和运行会话摘要中发布，包含排队 steering/follow-up、提示投递窗口，以及子代理通知的聚合等待和异步投递；不会改变 `isStreaming` 的输出语义。子代理通知在异步结算工作树和投递期间持续占用待办计数，投递完成或失败后通过父对话当前持有方刷新状态。连续续跑直到队列排空才触发一次完成通知，前台、后台均适用。
 
+边沿判定的唯一实现是 `web/src/streaming-cues.ts` 的 `diffStreamingCues`：只有「这一拍真实看到运行态翻转」才出 cue。切回历史对话那一拍 `chat.state` 可能是 `switch_cached_state` 从缓存恢复的旧快照（`ChatState.stateFromCache`），它的 `isStreaming`/`completionPending` 可能还停在离开时的 `true`；因此这一拍活动对话的运行态按 `null`（未知）交给会话摘要代言，等服务端快照/增量到位（`stateFromCache` 清零）后才恢复快照优先。否则「离开时还在跑、回来时早已结束」的对话会在切回时把完成音再放一次、并误打未读。
+
 ## 手机系统通知与多设备
 
 React + Capacitor 手机客户端、Hub 账号隔离推送与设备切换见 [`mobile.md`](mobile.md)。手机通知由服务端 `onNotificationEvent` 权威事件触发，不依赖 WebSocket sinks；重试、压缩、人工等待与子任务依赖未收口时不得提前报告完成。

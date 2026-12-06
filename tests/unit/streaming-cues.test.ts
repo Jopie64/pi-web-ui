@@ -257,4 +257,41 @@ describe("diffStreamingCues", () => {
 		const res = diffStreamingCues(prev, "c1", true, convs);
 		expect(res.startCue).toBe(true);
 	});
+
+	it("【回归】切回已结束的历史会话：缓存旧快照的运行态未知，不得再响一次完成音", () => {
+		// 上一拍：该会话已在后台跑完（摘要 isStreaming=false），完成音已响过
+		const prev = new Map([
+			["history", false],
+			["other", false],
+		]);
+		const convs: StreamingCueConversation[] = [
+			{ id: "history", title: "历史会话", isStreaming: false },
+			{ id: "other", title: "当前会话", isStreaming: false },
+		];
+		// 切过去那一拍：state 刚从缓存恢复（运行态未知），即便缓存里还写着 isStreaming=true
+		const restored = diffStreamingCues(prev, "history", null, convs, "other");
+		expect(restored.startCue).toBe(false);
+		expect(restored.finishedConvs).toEqual([]);
+		expect(restored.nextMap.get("history")).toBe(false);
+		// 服务端快照到位（真已结束）
+		const live = diffStreamingCues(restored.nextMap, "history", false, convs, "history");
+		expect(live.startCue).toBe(false);
+		expect(live.finishedConvs).toEqual([]);
+	});
+
+	it("【回归】运行态未知时以摘要为准：仍在跑就不误判结束，真正结束时只响一次", () => {
+		const prev = new Map([["running", true]]);
+		const running: StreamingCueConversation[] = [{ id: "running", title: "在跑", isStreaming: true }];
+		const restored = diffStreamingCues(prev, "running", null, running, "other");
+		expect(restored.startCue).toBe(false);
+		expect(restored.finishedConvs).toEqual([]);
+		expect(restored.nextMap.get("running")).toBe(true);
+		const live = diffStreamingCues(restored.nextMap, "running", true, running, "running");
+		expect(live.finishedConvs).toEqual([]);
+		const done = diffStreamingCues(live.nextMap, "running", false, [{ id: "running", isStreaming: false }], "running");
+		expect(done.finishedConvs.map((c) => c.id)).toEqual(["running"]);
+		const again = diffStreamingCues(done.nextMap, "running", false, [{ id: "running", isStreaming: false }], "running");
+		expect(again.finishedConvs).toEqual([]);
+		expect(again.startCue).toBe(false);
+	});
 });

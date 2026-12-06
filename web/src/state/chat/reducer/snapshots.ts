@@ -159,6 +159,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				...state,
 				ready: true,
 				state: reconciled.state,
+				stateFromCache: false,
 				...nextCache,
 				optimisticQueue: reconciled.tracker,
 				transition: nextTransition,
@@ -193,6 +194,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 			return {
 				...state,
 				state: hit,
+				stateFromCache: true,
 				...nextCache,
 				transition: null,
 				reaskConversationId: nextReaskConversationId(state.reaskConversationId, hit),
@@ -219,6 +221,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				...state,
 				ready: true,
 				state: merged,
+				stateFromCache: false,
 				...upsertCachedState(state.cachedStates, state.cachedStateOrder, merged),
 				reaskConversationId: nextReaskConversationId(state.reaskConversationId, merged),
 				optimisticQueue: reconciled.tracker,

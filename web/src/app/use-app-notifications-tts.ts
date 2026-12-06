@@ -75,13 +75,18 @@ export function useAppNotificationsAndTts({
 
 	useEffect(() => {
 		const activeId = chat.state?.conversationId ?? null;
+		// 切会话瞬间 `chat.state` 可能是缓存里的旧快照：那一拍不当运行态证据，交给会话摘要代言。
+		const stateConfirmed = !chat.stateFromCache;
 		const cues = diffStreamingCues(
 			prevStreamingMapRef.current,
 			activeId,
-			chat.state?.isStreaming ?? false,
+			stateConfirmed ? (chat.state?.isStreaming ?? false) : null,
 			chat.conversations,
 			prevActiveIdRef.current,
-			!!chat.state?.completionPending || !!chat.state?.queue?.steering.length || !!chat.state?.queue?.followUp.length,
+			stateConfirmed &&
+				(!!chat.state?.completionPending ||
+					!!chat.state?.queue?.steering.length ||
+					!!chat.state?.queue?.followUp.length),
 		);
 		prevStreamingMapRef.current = cues.nextMap;
 		prevActiveIdRef.current = activeId;
@@ -151,6 +156,7 @@ export function useAppNotificationsAndTts({
 		}
 	}, [
 		chat.state?.conversationId,
+		chat.stateFromCache,
 		activeSessionId,
 		chat.state?.isStreaming,
 		chat.state?.completionPending,
