@@ -10,17 +10,39 @@
 
 ## [Unreleased]
 
+暂无未发布内容。
+
+## [0.131.0] - 2026-12-06
+
+### Added
+
+- **会话回顾行（#1066）**：输入框上方新增一条折叠行（当前目标 + 待更新提示），展开为「目标 / 现在 / 下一步」三段卡，可复制、可重新生成；一轮回答结束、切换会话、页面重新可见时按需生成，结果按会话缓存在本机（刷新先出缓存，40 秒冷却 + 45 秒多标签页租约），回答中不生成、页面隐藏即中止。设置 →「快捷短语与对话入口」里显式选模型（没选只提示、不猜模型），关掉开关会清空本机摘要。服务端 `POST /api/recap` 只读用户/助手文本（首条用户消息当目标、尾 8 轮当现状、预算 6000 字符），输出强制单行化截断（单段 120 字、整段 240 字），20 秒超时并随客户端断开中止。
+- **全局界面字号缩放（#1100）**：设置 → 显示新增字号档位滑杆与重置；界面字号与内联字号统一改走 `--fs-*` 令牌（`web/src/ui-scale.ts` 是取值 / 档位 / 持久化 / 快捷键 / 让路的唯一事实源）。桌面壳走整窗缩放、不再重复写 CSS 令牌（文字不会被放大两次），画布与文件预览登记让路，缩放快捷键由壳接管；壳比前端旧时自动退回网页内令牌路径。
+- **结构化派单 brief，`delegate_task` 下线**：`conversation(action="spawn", brief=…)` 成为唯一派单出口——六段 brief（任务 / 期望产出 / 所需工具 / 必做 / 禁做 / 上下文）归一化并做准入校验，模板必填、与 `tasks[]` 扇出互斥；旧工具名与验收夹具残留一并清理。
+- **附件随当前轮统一入队与重投（#1110）**：一次输入只构造一个 `PreparedUserTurn`，附件、图片、文字引用与正文同批投递，插话（steer）与追问（followUp）共用同一份内容，不再另送 `nextTurn` 旁注消息（避免附件跨轮缓冲）。服务端把上传内容立刻写入内容寻址附件库（`dataDir/attachments/<sha256>.<ext>`），队列快照只传播哈希与 URL，重投按哈希逐项恢复；多文件 / 多图各自独立校验与命名、按原顺序各存一项，不合并、不覆盖。
+
 ### Changed
 
 - **外部引擎的定时任务能在原对话里汇报（#1112）**：桥接的 `schedule` 绑定创建它的对话，触发时由 `EngineSeatService.wakeConversation` 投回（回合在跑就排队、绝不打断当前回复；只等「受理」，不把调度执行器挂在整轮上）；对话关着时如实转后台执行（`resumable: false`），工具描述与创建回执按可达性说实话，不再承诺做不到的「按转录恢复」或「永远无头执行」。
 - **中断回合的工具卡片不再永远「运行中」（#1113）**：通用引擎的回合收尾（用户 stop / 驱动报错 / ACP 超时）会给已发出但没返回的 `toolCall` 补一条终态结果（判据与文案复用 `dangling-tools.ts`，与 pi 修转录文件同一套）；前端把「无结果、无状态、消息不再流式、且整轮也停了」判成「已中断」，历史转录里的孤儿也能自愈，同时多工具回合不会把仍在执行的工具误报成中断。
-
 - **协议版本 v66 → v67**：补记 v0.130.1 之后 `QueuedPromptItem.attachments` 收窄为 `QueuedPromptAttachment`（队列只留引用、不再带内联字节）的 wire 变更，客户端/服务端按版本号自愈重连。
+- **引擎一致性收口**：子代理完成通知收成 `packages/keel/src/subagent-notices.ts` 唯一实现（pi 与通用引擎共用，通用引擎补齐 `noteConversation`）；席位脚手架收进 `server/universal/engine-seat-service.ts`（顺带修幽灵席位、`applyPluginMarkers` 空实现、`activeConversations` 口径）；上下文百分比统一取整封顶、思考档位 12 份 → 1、版本比较 8 份 → 1（预发布不再被判等价，rc → 正式版能升级）；删除 2,363 行零生产引用的旧引擎死代码链。
+- **内部单源化（前端 / 服务端）**：前端 HTTP 失败回执、剪贴板、时长格式化、语言存储键、叠栈层级、画布主题色收成单源；服务端内联图片上限、图片 MIME、工作区排除名单、插件代码目录、设备任务状态词表、路径归一键、延迟工具划分、出帧内容键各自收成一个事实源，并顺势修掉远程工作区误用 Windows 排除名单、延迟工具入参被忽略两处。判据、豁免与复核命令见新增的 `docs/single-source-remediation.md`。
 
 ### Fixed
 
 - **外部引擎（agy / claude / codex）派单必崩（#1111）**：内部 MCP 桥不再把工具执行上下文传成 `undefined`，统一走 `bridgeToolContext(cwd)`；`conversation(action="spawn")` 在外部引擎会话里能正常派单，不再报 `Cannot read properties of undefined (reading 'cwd')`。
 - **agy 模型被误标成不支持识图（#1114）**：`AgyDriver.listModels()` 按引擎级能力给模型条目补 `input: ["image"]` / `vision: true`（探测、缓存回放、内置兜底三条路径都覆盖；`models.json` 显式关掉识图的条目保持原样）；agy 会话粘贴图片不再误报「走视觉桥」，模型下拉也恢复视觉图标。
+- **切回缓存会话不再误报完成通知**：缓存命中那一拍不再把旧 `isStreaming` / `completionPending` 当运行态证据（交给会话摘要代言），「离开时还在跑、回来时早已结束」的会话切回时不会再放完成音、误打未读。
+- **codex 项目配置扫描不再越过 home**：向上找 `.codex/config.toml` 时停在 home（`$CODEX_HOME` 仍单独读），Windows 上 `%TEMP%` 位于用户目录内导致注入的 hook 被静默跳过的问题不再出现；远端扫描同规则。
+
+### i18n
+
+- 前端新增 key（32）：`toolInterrupted`、`uiScaleTitle`、`uiScaleDesc`、`uiScaleReset`、`recapTitle`、`recapDesc`、`recapEnabled`、`recapEnabledDesc`、`recapModel`、`recapModelDesc`、`recapNoModel`、`recapModelMissing`、`recapEmpty`、`recapLoading`、`recapFailed`、`recapStale`、`recapOpen`、`recapRefresh`、`recapRetry`、`recapCopy`、`recapCopied`、`recapGoal`、`recapNow`、`recapNext`、`recapSideQuery`、`recapStreamingHint`、`recapErrorModel`、`recapErrorEmpty`、`recapErrorFailed`、`recapCache`、`recapCacheDesc`、`recapCacheClear`
+- 前端删除 key（2）：`delegateTaskEnabledDesc`、`delegateTaskOffHint`
+- 前端中文变更（1）：`subagentMaxDepthDesc`
+- 前端英文变更（1）：`subagentMaxDepthDesc`
+- 服务端删除 key（32）：`delegate.validate.agent`、`delegate.validate.short`、`delegate.start.failed`、`delegate.started`、`goal.wizard.idle.timeout`、`goal.wizard.total.timeout`、`goal.wizard.draft.card`、`goal.wizard.max.questions`、`goal.wizard.question.title`、`goal.wizard.question.card`、`goal.wizard.cancelled.stop`、`goal.wizard.cancelled.best`、`goal.wizard.answer.card`、`goal.wizard.answer.return`、`goal.wizard.cancelled.aborted`、`goal.wizard.ask.failed`、`goal.review.pass`、`goal.review.fail`、`goal.role.blocked`、`subagents.notify.fallback`、`subagents.notify.header`、`subagents.notify.status.failed`、`subagents.notify.status.canceled`、`subagents.notify.status.done`、`subagents.notify.evidence`、`subagents.notify.goal`、`subagents.notify.worktree`、`subagents.notify.worktree.cleaned`、`subagents.notify.worktree.preserved`、`subagents.notify.worktree.path`、`subagents.notify.summary`、`subagents.notify.footer`
 
 ## [0.130.1] - 2026-12-04
 
@@ -2850,7 +2872,8 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.90.1]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.1
 [0.90.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.0
 [0.89.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.89.0
-[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.130.1...main
+[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.131.0...main
+[0.131.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.131.0
 [0.130.1]: https://github.com/xing-shuyin/keel/releases/tag/v0.130.1
 [0.130.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.130.0
 [0.129.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.129.0
