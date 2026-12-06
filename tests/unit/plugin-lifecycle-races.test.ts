@@ -25,7 +25,9 @@ describe("plugin lifecycle generations", () => {
 		deactivated: number;
 		cleanupHostOk: number;
 		cleanupHostBlocked: number;
-		staleRejected: number;
+		staleRegistered: number;
+		staleThrew: number;
+		isCurrentAfterDispose: boolean;
 		fail: boolean;
 		cleanupFails: boolean;
 	};
@@ -42,7 +44,9 @@ describe("plugin lifecycle generations", () => {
 			deactivated: 0,
 			cleanupHostOk: 0,
 			cleanupHostBlocked: 0,
-			staleRejected: 0,
+			staleRegistered: 0,
+			staleThrew: 0,
+			isCurrentAfterDispose: true,
 			fail: false,
 			cleanupFails: false,
 		};
@@ -67,19 +71,21 @@ export default async function(host) {
 		state.started.resolve();
 		await state.resume.promise;
 		host.effect("late-external", () => { state.lateCleaned++; });
+		// 失效后登记不抛：登记一律进已关闭的副作用栈 → 当场注销（注销单源）。
+		state.isCurrentAfterDispose = host.isCurrent();
 		for (const register of [
 			() => host.registerCommand({ name: "latecmd", run: () => "late" }),
 			() => host.events.on("race:late", () => {}),
 			() => host.registerAgentTool({ name: "late_tool", description: "late", execute: async () => "late" }),
 		]) {
-			try { register(); } catch { state.staleRejected++; }
+			try { if (typeof register() === "function") state.staleRegistered++; } catch { state.staleThrew++; }
 		}
 		if (state.fail) throw new Error("old activation failed");
 	}
 	return async () => {
 		state.deactivated++;
-		// 清理期必须还能碰宿主能力：dispose() 已推进 generation，若不豁免，
-		// 第一句 host.* 就会抛 "activation has been disposed"，后面的清理全部夭折。
+		// 清理期必须还能碰宿主能力：dispose() 已推进 generation，门面会把出站/会话类调用拒掉，
+		// 但 log / fs / storage 这类能力面照常可用（不再有「第一句 host.* 就抛」的坑）。
 		try {
 			host.log("cleanup ping");
 			state.cleanupHostOk++;
@@ -112,7 +118,7 @@ export default async function(host) {
 		expect(state.activations).toBe(1);
 	});
 
-	it("dispose immediately releases in-flight effects and rejects stale registrations", async () => {
+	it("dispose immediately releases in-flight effects and neutralizes stale registrations", async () => {
 		const loading = manager.ensureLoaded();
 		await state.started.promise;
 		await manager.dispose();
@@ -124,7 +130,12 @@ export default async function(host) {
 		state.resume.resolve();
 		expect(await loading).toEqual([]);
 		expect(state.lateCleaned).toBe(1);
-		expect(state.staleRejected).toBe(3);
+		// 失效后登记既不算错也不留痕迹：解绑函数照常返回，登记已被副作用栈当场注销。
+		expect(state.staleThrew).toBe(0);
+		expect(state.staleRegistered).toBe(3);
+		expect(state.isCurrentAfterDispose).toBe(false);
+		expect(manager.listCommands().map((c) => c.name)).not.toContain("latecmd");
+		expect(manager.busHandlers.has("race:late")).toBe(false);
 		expect(state.deactivated).toBe(1);
 		expect(manager["loaded"].size).toBe(0);
 		expect(manager["activatingEffects"].size).toBe(0);

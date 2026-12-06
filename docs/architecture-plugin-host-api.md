@@ -1,9 +1,10 @@
 # 插件宿主 API 清单
 
-宿主暴露给插件的全部能力边界：MCP 工具桥、目录授权与跨目录 fs、能力动态授权、定时任务、项目组装与会话 API、HTTP 请求的工作区归属、多根工作区，以及机器可读的注册面目录。插件内核见 [`architecture-plugins.md`](architecture-plugins.md)。
+宿主暴露给插件的全部能力边界：激活失效后的门面契约（拒而不抛）、MCP 工具桥、目录授权与跨目录 fs、能力动态授权、定时任务、项目组装与会话 API、HTTP 请求的工作区归属、多根工作区，以及机器可读的注册面目录。插件内核见 [`architecture-plugins.md`](architecture-plugins.md)。
 
 ## 目录
 
+- [激活失效后的门面契约（issue #1116）](#激活失效后的门面契约issue-1116)
 - [目录授权与跨目录 fs（issue #146）](#目录授权与跨目录-fsissue-146)
 - [能力动态授权（host.requestPermission）](#能力动态授权hostrequestpermission)
 - [定时任务持久化（host.schedule 的 persistent）](#定时任务持久化hostschedule-的-persistent)
@@ -14,6 +15,16 @@
 - [语音宿主 API（host.stt / host.tts）](#语音宿主-apihoststt--hosttts)
 - [注册面目录（机器可读，P2-7）](#注册面目录机器可读p2-7)
 - [群组工单宿主 API 与 Superagent 公开 Webhook](#群组工单宿主-api-与-superagent-公开-webhook)
+
+## 激活失效后的门面契约（issue #1116）
+
+插件拿到的 `host` 是活激活的代理（`server/plugin-facade.ts`，唯一单源）。reload、卸载、退役会推进代次，旧激活的 `host` 随之失效；**失效从不以抛异常表达**——插件把 `host` 捕进 `ws.onclose`、定时器、promise 续体后，失效期的调用落在没人能接的 async frame 里，抛出去会升级成进程级 `uncaughtException`。失效后按三类分派：
+
+- **登记类**（`register...` / `on...` / `route` / `schedule` / `effect`）：照常执行、返回解绑函数，但登记一律进插件自己的 `PluginEffectStack`；栈在 release 后是关闭的，`add()` 会当场执行注销。**注销只此一处**，门面不另设拒绝分支（两个真相必然漂移）。
+- **出站 / 会话 / UI 类**（`broadcast` / `notify` / `sendTo` / `events.emit` / `chat` / `chatWait` / `prompt` / `steer` / `abortRun` / `bash` / `execCommand` / `llm.complete` / `requestPermission` / `project.create` / `ui.*` / `leftPanel.*`）：**拒，但返回与正常返回同形状的值**（`() => {}`、`Promise<{ok:false,error}>`、`false`），因此 `const {ok} = await host.chat(...)` 这类写法不会在插件侧炸成 `TypeError`；同时留一条运行态诊断（`ignored <member>() after dispose`，每激活最多 8 条）供现场定位僵尸回调。名单是 `STALE_REFUSALS`，新增出站成员必须登记。
+- **能力面**（`fs` / `storage` / `secrets` / `settings` / 只读查询 / `fetch` / `assets` / `log` / `isCurrent`）：照常可用。判定依据是「会不会在宿主或客户端留下无法回滚的痕迹」：读与插件自有落盘不满足，出站与会话写入满足。
+
+插件自查用 `host.isCurrent()`：失效后返回 `false`，用于主动停掉自己的轮询/监听，而不是靠观察拒绝值。
 
 ## 目录授权与跨目录 fs（issue #146）
 

@@ -73,6 +73,7 @@ import { cleanupRemovedPlugins } from "./plugin-removal.js";
 import { prepareBundledPlugins } from "./plugin-bundled.js";
 import { materializePlugin } from "./plugin-materialize.js";
 import { migratePluginState, pluginCodeDir, pluginStateDir } from "./plugin-paths.js";
+import { guardPluginFacade } from "./plugin-facade.js";
 import { PluginInbox } from "./plugin-inbox.js";
 import { PluginLedgerStore } from "./plugin-ledger.js";
 import { DeliveryQueue } from "./plugin-delivery.js";
@@ -526,6 +527,11 @@ export interface PluginHost {
 	};
 	log(level?: string, ...args: unknown[]): void;
 	effect(label: string, dispose: () => void): () => void;
+	/**
+	 * 当前激活是否仍然有效。reload / 卸载后旧激活会失效：此后「出站 / 会话 / UI」类调用直接返回
+	 * 同形状拒绝值（`{ok:false}` / `() => {}` / `false`），不抛异常；其余能力照常可用。
+	 */
+	isCurrent(): boolean;
 	resolveInWorkspace(relOrAbsPath: string): string;
 	fetch(
 		input: string | URL | globalThis.Request,
@@ -1462,8 +1468,6 @@ export class PluginManager {
 	private loadingByScope = new Map<PluginLoadScope, Promise<UiPluginInfo[]>>();
 	private reloading: Promise<UiPluginInfo[]> | undefined;
 
-	/** 正在执行插件 deactivate 的同步栈深度（见 runDeactivate / guard） */
-	private deactivating = 0;
 	private activatingEffects = new Set<PluginEffectStack>();
 	private catalogEpoch = 0;
 	private globalCwd!: string;
@@ -2789,25 +2793,15 @@ export class PluginManager {
 
 	private runDeactivate(id: string, deactivate?: () => void): void {
 		if (!deactivate) return;
-		// 清理期的宿主调用必须放行：dispose() 会先推进 lifecycleGeneration，插件清理随之被
-		// 判成「已失效」，于是在第一句 host.* 上抛「activation has been disposed」，后面的
-		// off*/stop*/drop 全都不再执行（定时器、长连接、轮询就这么漏在 reload 里）。
-		// 只放行 deactivate 的同步段：await 之后仍按失效处理，避免旧激活在后台偷偷写状态。
-		this.deactivating += 1;
+		// 清理期不需要「放行开关」：门面失效后只拒出站/会话/UI 类调用，登记类由副作用栈收口，
+		// 清理里的 off*/stop*/drop 一律照常执行（契约见 server/plugin-facade.ts）。
 		try {
 			void Promise.resolve(deactivate()).catch((err: unknown) => {
 				console.error(`[plugin:${id}] deactivate failed:`, err);
 			});
 		} catch (err) {
 			console.error(`[plugin:${id}] deactivate failed:`, err);
-		} finally {
-			this.deactivating -= 1;
 		}
-	}
-
-	/** 是否正在跑插件 deactivate（同步段）：guard 据此放行清理期宿主调用 */
-	private inDeactivate(): boolean {
-		return this.deactivating > 0;
 	}
 
 	private deactivateEntry(id: string, p: LoadedPlugin): void {
@@ -3712,6 +3706,7 @@ export class PluginManager {
 			broadcast: (payload) => this.broadcast(info.id, payload),
 			notify: (level, text, textEn) => this.notifyAll(level, text, textEn),
 			sendTo: (clientId, payload) => this.sendTo(clientId, info.id, payload),
+			isCurrent: () => isCurrent(),
 			onMessage: (h) => {
 				handlers.add(h);
 				return () => handlers.delete(h);
@@ -4244,6 +4239,9 @@ export class PluginManager {
 				};
 
 				const removeEffect = effects.add(`bgTask:${id}`, cleanup);
+				// 失效激活的迟到登记：cleanup 已被副作用栈当场执行；再往下走会武装一个没人能停的心跳
+				// interval（无主定时器），故直接返回。
+				if (!isCurrent()) return { update: () => {}, unregister: () => {} };
 
 				if (typeof task?.check === "function") {
 					const checkFn = task.check;
@@ -4906,29 +4904,17 @@ export class PluginManager {
 				status: (spec) => getPluginAssetStatus(dir, spec),
 			},
 		};
-		const facades = new WeakMap<object, object>();
-		const guard = <T extends object>(target: T): T => {
-			const cached = facades.get(target);
-			if (cached) return cached as T;
-			const proxy = new Proxy(target, {
-				get: (obj, key) => {
-					const value = Reflect.get(obj, key);
-					if (typeof value === "function")
-						return (...args: unknown[]) => {
-							if (obj === host && key === "log" && !isCurrent()) return;
-							if (!(obj === host && key === "effect") && !isCurrent() && !self.inDeactivate())
-								throw new Error(`Plugin ${info.id} activation has been disposed`);
-							return Reflect.apply(value, obj, args);
-						};
-					if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype)
-						return guard(value);
-					return value;
-				},
-			});
-			facades.set(target, proxy);
-			return proxy;
-		};
-		const guardedHost = guard(host);
+		// 失效语义：只拒出站/会话/UI 类调用，返回同形状拒绝值；登记类交给副作用栈收口。
+		const staleNotes = new Set<string>();
+		const guardedHost = guardPluginFacade(host, {
+			isCurrent,
+			onRefuse: (path) => {
+				if (staleNotes.size >= 8 || staleNotes.has(path)) return;
+				staleNotes.add(path);
+				console.warn(`[plugin:${info.id}] activation disposed — ${path}() ignored`);
+				self.pushRuntimeDiag(info.id, `ignored ${path}() after dispose`);
+			},
+		});
 		this.activatingEffects.add(effects);
 		try {
 			const mod = (await import(pathToFileURL(join(dir, "index.mjs")).href + `?e=${this.epochCounter}`)) as {

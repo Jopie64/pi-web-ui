@@ -1,9 +1,7 @@
 <!-- prettier-ignore-start -->
 # AGENTS.md — keel 关键功能 → 事实源 → 文档
 
-> **本文件只做映射与索引，不写细则**：想知道某块能力怎么改、有哪些禁令，按下表去读 `docs/` 对应文档。
-> 新规则请写进对应 `docs/`（红线细则执行 [`docs/agent-rules.md`](docs/agent-rules.md)），**不要再往本文件堆段落**——体积与死链由 `tests/unit/agents-md.test.ts` 守卫。
-> 修改本文件后在 pi 里 `/reload`。
+> **本文件只做映射与索引，不写细则**：怎么改、有哪些禁令，按下表去读 `docs/` 对应文档；新规则写进对应 `docs/`（红线细则见 [`agent-rules.md`](docs/agent-rules.md)），**别再往这里堆段落**——体积与死链由 `tests/unit/agents-md.test.ts` 守卫。改完在 pi 里 `/reload`。
 
 ## 0. 是什么
 
@@ -31,7 +29,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | **压缩期入站投递** | `server/conversation-delivery.ts`★ · `packages/keel/src/app/core-engine.ts` | [`architecture-runtime.md`](docs/architecture-runtime.md#压缩期的入站投递一个门一个队列一个排空点issues929) |
 | 工具审批门禁与规则库 | `packages/keel/src/tool-approval.ts` | [`architecture-runtime.md`](docs/architecture-runtime.md#审批队列与共享展示) |
 | 桌面更新（状态机 / 单源结论） | `desktop/updater.ts`★ · `desktop/main.ts` · `desktop/preload.cts` · `web/src/desktop-updater.ts` · `web/src/update-verdict.ts`★ · `web/src/components/UpdateModal.tsx` | [`architecture-desktop-update.md`](docs/architecture-desktop-update.md) |
-| 桌面更新演进（壳/运行时双层 · 自有密钥 · 回滚） | 设计稿（P0 未落地），现有落点 `desktop/updater.ts` · `desktop/main.ts` | [`architecture-desktop-runtime.md`](docs/architecture-desktop-runtime.md) |
+| 桌面更新演进（壳/运行时双层 · 自有密钥 · 回滚） | 设计稿（未落地），现有落点 `desktop/updater.ts` · `desktop/main.ts` | [`architecture-desktop-runtime.md`](docs/architecture-desktop-runtime.md) |
 | Windows 系统集成（默认浏览器 / 文件关联 / 双击打开） | `desktop/system-integration.ts`★ · `desktop/main.ts` · `desktop/preload.cts` · `web/src/components/DesktopAppSettings.tsx` · `plugins/office/index.mjs`（工作区外/远程文档） | [`architecture-system-integration.md`](docs/architecture-system-integration.md) |
 | 内置浏览器 / 桌面三模式 / Web 原生桥 / 窗口级快捷键 | `browser/` · `desktop/browser-host.ts` · `desktop/window-shortcuts.ts`★ · `web/src/browser-control.ts` | [`architecture-browser.md`](docs/architecture-browser.md#窗口级快捷键与窗口状态只有一个真相) |
 | 凭据保险库（密码/TOTP/Passkey/扫码） | `browser/renderer/vault.ts`★ · `browser/runtime/totp.ts`★ · `browser/runtime/credentials-csv.ts`★ · `browser/runtime/passkeys.ts`★ · `browser/renderer/autofill.js`★ · `browser/runtime/qr.ts` · `browser/runtime/credentials.ts` · `desktop/browser-host.ts` · `browser/storage/index.ts` | [`architecture-browser.md`](docs/architecture-browser.md#凭据保险库密码--totp) |
@@ -43,15 +41,15 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | 终端右键引用（终端 / 输出文字） | `web/src/terminal-quote.ts`★ · `web/src/components/TerminalPanel.tsx`（标签/输出两处右键） · `web/src/components/TerminalContextMenu.tsx` · `server/attachments.ts` · `server/terminals.ts` | [`architecture-terminal.md`](docs/architecture-terminal.md#终端右键引用终端对象与引用输出文字) |
 | 命令执行防卡死 / 硬超时 / 后台托管 / Windows 批处理 shim 解析 | `server/bg-tasks/`★ · `scripts/safe-exec.mjs` · `server/process-utils.ts` · `server/command-spawn.ts` | [`development.md`](docs/development.md#命令执行防卡死) · [`agent-rules.md`](docs/agent-rules.md#七终端命令执行防卡死) |
 | 附件 / 图片预览 / OCR / 标注 / 系统截图 | `server/file-save.ts` · `web/src/components/ImageLightbox.tsx` · `plugins/image-ocr/` · `server/system-screenshot.ts` · `server/system-screenshot-macos.ts` | [`architecture-attachments.md`](docs/architecture-attachments.md) |
-| 插件体系 / UI 插槽 / MCP 项目运行态 | `server/plugins.ts` · `web/src/ui-slots.ts`★ · `server/mcp-project-runtime.ts` · `server/command-spawn.ts` | [`architecture-plugins.md`](docs/architecture-plugins.md) · [`architecture-plugin-ui.md`](docs/architecture-plugin-ui.md) · [`architecture-plugin-host-api.md`](docs/architecture-plugin-host-api.md) |
+| 插件体系 / UI 插槽 / MCP 项目运行态 | `server/plugins.ts` · `server/plugin-facade.ts`★（失效门面） · `web/src/ui-slots.ts`★ · `server/mcp-project-runtime.ts` · `server/command-spawn.ts` | [`architecture-plugins.md`](docs/architecture-plugins.md) · [`architecture-plugin-ui.md`](docs/architecture-plugin-ui.md) · [`architecture-plugin-host-api.md`](docs/architecture-plugin-host-api.md) |
 | 插件物化 / 状态目录 | `server/plugin-paths.ts`★ · `server/plugin-materialize.ts`★ · `server/fs-copy.ts`★ | [`architecture-plugins.md`](docs/architecture-plugins.md#插件目录代码是纯缓存状态独立存放plugin-pathsts--plugin-materializets) |
 | 统一 TTS / 系统语音 / 插件音色 / QQ 语音回复 | `server/tts-service.ts`★ · `server/tts-system.ts` · `server/tts-routes.ts` · `web/src/tts-client.ts` · `plugins/qq/voice.mjs` | [`architecture-tts.md`](docs/architecture-tts.md) |
 | 子代理 / 通信 / 工作树 / 过户 | `packages/keel/src/subagents.ts` · `subagent-notices.ts`★ · `#take_over_conversation` | [`architecture-runtime.md`](docs/architecture-runtime.md) · [`architecture-core.md`](docs/architecture-core.md) · [`root-cause-boundaries.md`](docs/root-cause-boundaries.md) |
 | 目标模式 2.0 / 委派 / 计划模式 | `server/goal-run-rounds.ts` · `packages/keel/src/delegate-mode.ts` · `packages/keel/src/plan-mode.ts` | [`goal-conversation-design.md`](docs/goal-conversation-design.md) · [`agent-rules.md`](docs/agent-rules.md#四架构与运行态约束) |
 | 无人值守 / 常驻执行者 / `alwaysOn` 插件 | `server/background-executors.ts`★ · `server/plugins.ts` · `manifest.alwaysOn` | [`unattended-operation.md`](docs/unattended-operation.md) |
-| 沙盒工作区 | `docs/architecture-sandbox.md` 列出的执行会话身份链 | [`architecture-sandbox.md`](docs/architecture-sandbox.md) |
+| 沙盒工作区 | — | [`architecture-sandbox.md`](docs/architecture-sandbox.md) |
 | 设备中心 / 群组 Bot / 远程桌面 / 文件同步 | `server/device-center/`（`hub-conversations.ts` · `task-recovery.ts` · `desktop*.ts`） | [`device-center.md`](docs/device-center.md) · [`device-collaboration.md`](docs/device-collaboration.md) · [`device-desktop.md`](docs/device-desktop.md) |
-| **Bot 独立化 / 私聊** | `server/device-center/bot-chat.ts`★（私聊=普通对话+会话级 Bot 能力）· `server/bot-draft-runner.ts`（一句话→草案）· `web/src/bot-create.ts`（＋新建入口）· `web/src/bot-import.ts` · `packages/keel/src/app/core-engine.ts` · `server/device-center/local.ts`★（房间引擎本机：`roomConfig()` / `bot-panel`）· `server/device-center/bots.ts`★（`LOCAL_BOT_SCOPE` 机器作用域）· `server/device-center/local-task-bridge.ts`★ · `server/device-center/bot-memory.ts`★ · `server/device-center/direct-rooms.ts`（仅 legacy 清理/校验）· `web/src/bot-chat.ts` · `web/src/components/BotEditDialog.tsx`· `web/src/components/AgentBotsSection.tsx`· `web/src/bot-reference.ts` | [`agent-bot-design.md`](docs/agent-bot-design.md) |
+| **Bot 独立化 / 私聊** | `server/device-center/bot-chat.ts`★（私聊=普通对话+会话级 Bot 能力）· `server/bot-draft-runner.ts` · `web/src/bot-create.ts` · `web/src/bot-import.ts` · `packages/keel/src/app/core-engine.ts` · `server/device-center/local.ts`★ · `server/device-center/bots.ts`★ · `server/device-center/local-task-bridge.ts`★ · `server/device-center/bot-memory.ts`★ · `server/device-center/direct-rooms.ts` · `web/src/bot-chat.ts` · `web/src/components/BotEditDialog.tsx`· `web/src/components/AgentBotsSection.tsx`· `web/src/bot-reference.ts` | [`agent-bot-design.md`](docs/agent-bot-design.md) |
 | Hub 在线升级 / 发布包验收 | `bin/hub-upgrade.mjs`★ · `server/device-center/hub-upgrade.ts` · `tests/hub-upgrade-release-test.mjs` | [`device-center.md`](docs/device-center.md#hub-在线升级) · [`release.md`](docs/release.md#hub-发布包升级验收) |
 | 画布协同 / 语音 / 自动触发 | `server/canvas/canvas-triggers.ts`★ · `server/stt-service.ts`★ · `server/workspace-handle.ts` | [`architecture-canvas.md`](docs/architecture-canvas.md) |
 | 导入其他引擎对话 | `server/conversation-import/`★ · `web/src/components/ImportConversationsModal.tsx` | [`architecture-ui.md`](docs/architecture-ui.md#导入其他引擎对话1053) |
@@ -66,7 +64,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | 主题 | 文档 | 常用入口 |
 | --- | --- | --- |
 | 开发工作流 / CI | [`development.md`](docs/development.md) | `npm run dev` · `npm run typecheck` · `npm run lint` · `npm test` · `npm run test:smoke` · `npm run ci:local`（本地复刻 CI 门禁） |
-| 测试规范 | [`development.md`](docs/development.md) | 端口 ≥8900、data-dir `mkdtemp`、禁 `pkill -f`、测试不自行重建 `dist`（旧套件已移出仓库） |
+| 测试规范 | [`development.md`](docs/development.md) | 端口 ≥8900、data-dir `mkdtemp`、禁 `pkill -f`、测试不自行重建 `dist` |
 | 发布 | [`release.md`](docs/release.md) | `npm run changelog:i18n` → commit → tag `vX.Y.Z`（自动出说明/桌面/扩展/手机 APK）→ `npm run release:npm` → `npm run release:check` |
 | 部署 | [`deployment.md`](docs/deployment.md) | `keel server install` · `docker compose up -d` |
 | 环境变量全表 | [`env-vars.md`](docs/env-vars.md) | `KEEL_PORT` · `KEEL_HOST` · `KEEL_DATA_DIR` · `KEEL_TOKEN` · `KEEL_SDK` |
@@ -81,8 +79,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | **提示词/工具** | 新增可开关工具三处联动（catalog / customTools / 注册单测） | `tool-registration` |
 | **服务端/运行态** | 压缩软上限双层监控；换模型只走 `applySessionModel` | — |
 | **服务端/运行态** | 出帧只走 `snapshot-channel`；禁在 emit 处手判全量/增量、禁把基线挂回会话级；`flushSnapshot(true)` 只留给「客户端没状态」 | `snapshot-channel` |
-| **内核/客户端** | 权威链只由 `desktop/kernel-authority.ts` 决定（npm-global → userData runtime → 包内自带）、元数据只由 `server/kernel-identity.ts` 推导；壳的内核判定只走 `desktop/kernel-mode.ts`（`planKernelBoot`：打包版默认服务优先，壳不拉 sidecar） | `kernel-single-source` |
-| **内核/客户端** | 一个数据目录只允许一个内核（锁只住 `shared/instance-lock.ts`）；壳要不要自拉内核只由 `desktop/kernel-mode.ts` 裁定；内核身份/形态只由 `server/kernel-identity.ts` 推导，`/api/health.kernel` 不带 pid/路径 | `kernel-single-source` |
+| **内核/客户端** | 权威链只由 `desktop/kernel-authority.ts` 决定（npm-global → userData runtime → 包内自带）；壳是否自拉内核只走 `desktop/kernel-mode.ts`（`planKernelBoot`：打包版服务优先、不拉 sidecar）；内核身份/形态只由 `server/kernel-identity.ts` 推导（`/api/health.kernel` 不带 pid/路径）；一个数据目录只允许一个内核（锁只住 `shared/instance-lock.ts`） | `kernel-single-source` |
 | **服务端/运行态** | Bot 私聊按“一对一”执行：固定指令走 chat 分支、工具授权按**执行会话**解析；同一 Bot 不并发；禁把私聊当群任务 | `bot-lease-wait` |
 | **服务端/运行态** | 入站投递只由 `deliveryMode()` 判定、门关入意图队列、门开排空；禁直连 `sendUserMessage`/`session.steer`，禁新增 `isCompacting` 直读 | `delivery-gate-single-source` |
 | **服务端/运行态** | 会话过户必须事务性回滚；跨 await 用稳定身份，禁读 active | `takeover-rollback` |
@@ -95,6 +92,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | **前端/样式** | 叠栈浮层禁写死 z-index，一律 `useOverlayZIndex()`；输入框上带子单源 `--composer-strip`，禁把短语行改回 `absolute` | `overlay-stack` · `messages-behind-composer` |
 | **服务端/运行态** | 喂一轮只有 `packages/keel/src/session-turns.ts` 一个出口：禁直连 `sendUserMessage` / `session.steer` / `session.prompt`；退役会话必须 fail-closed | `session-turn-single-source` |
 | **前端/状态** | 左栏「运行中对话 / 历史会话」行归属只由 `packages/keel/src/conversation-rows.ts`（`rowKind`）裁定、身份只走 `web/src/session-identity.ts`，禁在组件里另写临时键 | `session-identity` · `conversation-row-declared` |
+| **插件/依赖** | 失效插件的门面**拒而不抛**：出站/会话/UI 类返回同形状拒绝值，登记交副作用栈收口；新增出站成员必须进 `STALE_REFUSALS` | `plugin-stale-facade` |
 | **插件/依赖** | 宿主提供的包只进 `peerDependencies`（子进程副本进 `optionalDependencies`） | `extension-host-packages` |
 | **插件/依赖** | 复制黑名单只走 `server/fs-copy.ts` 按相对路径判定；插件代码目录可重建、状态只住 `plugin-data/<id>/` | `plugin-copy-single-source` · `plugin-bundled` |
 | **插件/依赖** | 插件市场 builtin 清单 `plugins/catalog.json` 只收本仓库 `plugins/<id>` 自带的插件；第三方插件登记到社区清单仓库 | `plugin-catalog-builtin-scope` |
@@ -106,6 +104,6 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 ## 4. 提交前三连验（CI 硬门禁）
 
 1. `npx prettier --write <改动文件>`
-2. `npm run typecheck`（5 个 tsconfig 零错误；单测 mock 用 `{} as any`）
+2. `npm run typecheck`（6 个 tsconfig 零错误；单测 mock 用 `{} as any`）
 3. `npx vitest run <相关单测>`
 <!-- prettier-ignore-end -->

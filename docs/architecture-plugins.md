@@ -44,7 +44,7 @@
 
 ## 生命周期约束
 
-插件管理器按代次区分 activating、loaded 与失效实例；reload 合并并发请求，立即撤销在途激活已注册的副作用。旧激活恢复后只能清理自身，不能回写新代次的注册表；失效 host 禁止继续注册，迟到异步资源也必须回收。工具同步的已应用名称集合属于每个 SDK session，不能放在跨会话共享的单一集合中。
+插件管理器按代次区分 activating、loaded 与失效实例；reload 合并并发请求，立即撤销在途激活已注册的副作用。旧激活恢复后只能清理自身，不能回写新代次的注册表：登记一律进已关闭的副作用栈（当场注销），出站/会话/UI 类调用返回同形状拒绝值而**不抛异常**（异步回调里没人接得住，会升级成进程级 `uncaughtException`，见 issue #1116 与 [`architecture-plugin-host-api.md`](architecture-plugin-host-api.md#激活失效后的门面契约issue-1116)），插件用 `host.isCurrent()` 自查；迟到异步资源也必须回收。工具同步的已应用名称集合属于每个 SDK session，不能放在跨会话共享的单一集合中。
 
 官方 live-preview 的隔离与专用访问路径见 [附件架构](architecture-attachments.md#活动内容隔离)。官方 SFTP 与远程工作区复用 `plugin-sdk/ssh-host-trust.mjs`，未知/变更主机密钥拒绝连接，可信配置见 [环境变量](env-vars.md#ssh-主机身份验证)。
 

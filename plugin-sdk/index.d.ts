@@ -508,6 +508,13 @@ export interface PluginHost {
 	onSettingsChanged(handler: (values: Record<string, unknown>) => void): () => void;
 	log(level?: "debug" | "info" | "warn" | "error", ...args: unknown[]): void;
 	effect(label: string, dispose: () => void): () => void;
+	/**
+	 * 当前激活是否仍然有效。reload / 卸载后旧激活失效：此时「出站 / 会话 / UI」类调用
+	 * （broadcast / sendTo / notify / chat / prompt / bash / ui.* …）直接返回同形状拒绝值，
+	 * 不抛异常；fs / storage / secrets / 只读查询照常可用。
+	 * 异步回调（ws.onclose、定时器、promise 续体）里先判这里，才能停掉自己的轮询/监听。
+	 */
+	isCurrent(): boolean;
 	resolveInWorkspace(relOrAbsPath: string): string;
 	fetch(input: string | URL | Request, init?: RequestInit & { timeoutMs?: number }): Promise<Response>;
 	assets: {

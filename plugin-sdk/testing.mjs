@@ -389,6 +389,8 @@ export function createMockHost(overrides) {
 			const entry = { label, dispose };
 			return remember(effectStore, entry);
 		},
+		// mock 只有一个代次：插件在 mock 里判 isCurrent() 总是 true，永不走失效分支。
+		isCurrent: () => true,
 		resolveInWorkspace: (relOrAbsPath) => {
 			const cwdValue = typeof overrides.cwd === "string" ? overrides.cwd : "/mock-workspace";
 			const target = resolve(cwdValue, String(relOrAbsPath ?? ""));
