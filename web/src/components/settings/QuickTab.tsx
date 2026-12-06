@@ -12,6 +12,7 @@ import {
 } from "../../../../packages/keel/src/composer-complete-settings";
 import { HintTip } from "../HintTip";
 import { ToggleRow } from "./ToggleRow";
+import { RecapSettings } from "../RecapSettings";
 
 type QuickSettingsSlice = Pick<
 	UiSettingsState,
@@ -386,6 +387,7 @@ export function QuickTab({
 					}}
 				/>
 			</div>
+			<RecapSettings models={models} />
 		</div>
 	);
 }

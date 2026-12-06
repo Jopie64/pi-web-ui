@@ -18,6 +18,9 @@ export interface UseComposerResizeOptions {
 	composerRef: RefObject<HTMLDivElement | null>;
 	attachRowRef: RefObject<HTMLDivElement | null>;
 	quickRowRef: RefObject<HTMLDivElement | null>;
+	/** 会话 recap 行；关闭功能时元素不存在，靠 `recapEnabled` 触发重测。 */
+	recapRowRef: RefObject<HTMLDivElement | null>;
+	recapEnabled: boolean;
 }
 
 export function useComposerResize({
@@ -30,6 +33,8 @@ export function useComposerResize({
 	composerRef,
 	attachRowRef,
 	quickRowRef,
+	recapRowRef,
+	recapEnabled,
 }: UseComposerResizeOptions) {
 	const [composerH, setComposerH] = useState<number | null>(() => {
 		try {
@@ -75,9 +80,11 @@ export function useComposerResize({
 	}, [text, composerH, maxH]);
 
 	useEffect(() => {
-		// 输入框上方的带子只有一个单源：附件行 / 快捷短语行，谁在就量谁，
+		// 输入框上方的带子只有一个单源：recap / 附件 / 快捷短语，谁在就量谁，
 		// 相邻间距 6px 与 CSS 的 margin-bottom 对齐（`--composer-strip` 由它算出来）。
-		const rows = [attachRowRef.current, quickRowRef.current].filter((el): el is HTMLDivElement => el !== null);
+		const rows = [recapRowRef.current, attachRowRef.current, quickRowRef.current].filter(
+			(el): el is HTMLDivElement => el !== null,
+		);
 		const root = document.documentElement;
 		if (rows.length === 0) {
 			root.style.removeProperty("--quick-row-h");
@@ -94,7 +101,7 @@ export function useComposerResize({
 			ro.disconnect();
 			root.style.removeProperty("--quick-row-h");
 		};
-	}, [attachmentsCount, quickPhrasesEnabled, quickPhrasesCount]);
+	}, [attachmentsCount, quickPhrasesEnabled, quickPhrasesCount, recapEnabled]);
 
 	return {
 		composerH,

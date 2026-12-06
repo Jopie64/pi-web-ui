@@ -2,6 +2,7 @@ import {
 	lazy,
 	Suspense,
 	useCallback,
+	useMemo,
 	type ComponentProps,
 	type CSSProperties,
 	type Dispatch,
@@ -357,6 +358,23 @@ export function WorkspaceShell({
 	const openEntryMenu = useUiEntryMenu();
 	const terminalDock = useTerminalDock();
 	const terminalSide = isMobile ? "bottom" : terminalDock.side;
+
+	// recap 只认会话身份 + 消息总数；对象保持引用稳定，否则 ChatInput 的 memo 每帧都失效。
+	const recapContext = useMemo(
+		() => ({
+			conversationId: chat.activeConversationId || chat.state?.conversationId || "",
+			sessionFile: chat.state?.sessionFile,
+			clientId: chat.state?.clientId ?? "",
+			revision: chat.state?.stats?.totalMessages ?? 0,
+		}),
+		[
+			chat.activeConversationId,
+			chat.state?.conversationId,
+			chat.state?.sessionFile,
+			chat.state?.clientId,
+			chat.state?.stats?.totalMessages,
+		],
+	);
 
 	// 心跳每 2s 会换新 ChatState 顶层对象；这两个回调若写成内联箭头，
 	// 会让 MessageList → Message → 数百个 ToolCallBlock 的 memo 全部失配（issue #1070）。
@@ -1219,6 +1237,7 @@ export function WorkspaceShell({
 														activeBotId={chat.state?.bot?.id ?? null}
 														goal={chat.goal}
 														goalModeEnabled={chat.settings?.goalModeEnabled !== false}
+														recapContext={recapContext}
 													/>
 												)}
 											</>

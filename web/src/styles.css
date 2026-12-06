@@ -29,6 +29,7 @@
 @import "./styles/icon-button.css" layer(base);
 @import "./styles/messages.css" layer(base);
 @import "./styles/composer.css" layer(base);
+@import "./styles/recap.css" layer(base);
 @import "./styles/quick-ask.css" layer(base);
 @import "./styles/workspace.css" layer(base);
 @import "./styles/dialogs.css" layer(base);

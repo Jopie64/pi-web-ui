@@ -51,6 +51,8 @@ import { UiEntryMenuAnchor } from "../ui-entry-menu";
 import { groupMessageTargets } from "../device-group-messages";
 import { subscribeBotReference } from "../bot-reference";
 import { subscribeBotAiDraftMode } from "../bot-create";
+import { RecapBar } from "./RecapBar";
+import { useRecapSettings, type RecapContext } from "../recap";
 import {
 	insertGroupMember,
 	registerGroupMemberSink,
@@ -170,6 +172,8 @@ interface ChatInputProps {
 	botDraftPrompt?: string;
 	botDraftDefaultPrompt?: string;
 	activeBotId?: string | null;
+	/** 会话 recap 的上下文；群组房间等没有真实会话的输入框不传，就不渲染。 */
+	recapContext?: RecapContext;
 }
 
 export const ChatInput = memo(function ChatInput({
@@ -228,6 +232,7 @@ export const ChatInput = memo(function ChatInput({
 	botDraftPrompt,
 	botDraftDefaultPrompt,
 	activeBotId,
+	recapContext,
 }: ChatInputProps) {
 	const t = useT();
 	const localReady = useAppField("ready");
@@ -280,6 +285,10 @@ export const ChatInput = memo(function ChatInput({
 	const composerRef = useRef<HTMLDivElement>(null);
 	const attachRowRef = useRef<HTMLDivElement>(null);
 	const quickRowRef = useRef<HTMLDivElement>(null);
+	const recapRowRef = useRef<HTMLDivElement>(null);
+	// 关闭 recap 时整行不渲染；测量钩子靠这个布尔值重算 `--quick-row-h`。
+	const recapSettings = useRecapSettings();
+	const recapEnabled = !!recapContext && recapSettings.enabled;
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const historyIndexRef = useRef(-1);
 	const draftRef = useRef("");
@@ -306,6 +315,8 @@ export const ChatInput = memo(function ChatInput({
 		composerRef,
 		attachRowRef,
 		quickRowRef,
+		recapRowRef,
+		recapEnabled,
 	});
 
 	const clearMenuRef = useRef<() => void>(() => {});
@@ -1162,6 +1173,7 @@ export const ChatInput = memo(function ChatInput({
 				handleFiles(e.dataTransfer?.files ?? null);
 			}}
 		>
+			{recapEnabled && recapContext && <RecapBar context={recapContext} streaming={streaming} rowRef={recapRowRef} />}
 			<ComposerAttachmentChips
 				attachRowRef={attachRowRef}
 				attachments={attachments}
