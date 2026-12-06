@@ -511,7 +511,7 @@ describe("上下左右四栏通用 BarItem 渲染测试", () => {
 		expect(css).toMatch(/\.side-dock\s+\.bar-item-text\s*\{[^}]*display:\s*none;/);
 		expect(css).toMatch(/\.bar-item\s*\{[^}]*border:\s*1px\s*solid\s*transparent/);
 		expect(css).toMatch(/\.bar-item\s*\{[^}]*border-radius:\s*7px/);
-		expect(css).toMatch(/\.statusbar\s+\.bar-item-text[^{]*\{[^}]*font-size:\s*11px/);
+		expect(css).toMatch(/\.statusbar\s+\.bar-item-text[^{]*\{[^}]*font-size:\s*var\(--fs-11\)/);
 	});
 
 	const buttonEntry = (extra: Partial<UiSlotEntry> = {}): UiSlotEntry => ({

@@ -27,7 +27,7 @@
 .scm-sync .btn {
 	height: 24px;
 	padding: 0 8px;
-	font-size: 11.5px;
+	font-size: var(--fs-11-5);
 	border-radius: 6px;
 	gap: 4px;
 	min-width: 0;
@@ -58,7 +58,7 @@
 
 .scm-sync-count {
 	font-family: var(--mono);
-	font-size: 10px;
+	font-size: var(--fs-10);
 	padding: 0 4px;
 	border-radius: 4px;
 	background: var(--bg-elev3);
@@ -72,7 +72,7 @@
 }
 
 .scm-view .scm-upstream-gone {
-	font-size: 10.5px;
+	font-size: var(--fs-10-5);
 	color: var(--amber);
 	white-space: nowrap;
 	overflow: hidden;
@@ -111,7 +111,7 @@
 	border: 0;
 	background: transparent;
 	color: var(--text);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	outline: none;
 }
 
@@ -152,7 +152,7 @@
 	background: color-mix(in srgb, var(--bg-elev) 94%, transparent);
 	backdrop-filter: blur(6px);
 	font-family: var(--mono);
-	font-size: 10px;
+	font-size: var(--fs-10);
 	letter-spacing: 0.06em;
 	text-transform: uppercase;
 	color: var(--text-faint);
@@ -166,7 +166,7 @@
 }
 
 .scm-group-count {
-	font-size: 9.5px;
+	font-size: var(--fs-9-5);
 	padding: 0 4px;
 	border-radius: 4px;
 	background: var(--bg-elev3);
@@ -175,7 +175,7 @@
 }
 
 .scm-group-stat {
-	font-size: 10px;
+	font-size: var(--fs-10);
 	flex: none;
 }
 
@@ -259,7 +259,7 @@
 	flex: none;
 	text-align: center;
 	font-family: var(--mono);
-	font-size: 10.5px;
+	font-size: var(--fs-10-5);
 	font-weight: 700;
 }
 
@@ -290,7 +290,7 @@
 	gap: 8px;
 	flex-wrap: wrap;
 	font-family: var(--mono);
-	font-size: 10.5px;
+	font-size: var(--fs-10-5);
 	color: var(--text-faint);
 	min-width: 0;
 }
@@ -359,7 +359,7 @@
 	border: 0;
 	background: transparent;
 	color: var(--text);
-	font-size: 13px;
+	font-size: var(--fs-13);
 	outline: none;
 }
 
@@ -369,7 +369,7 @@
 
 .scm-pal-kbd {
 	font-family: var(--mono);
-	font-size: 10px;
+	font-size: var(--fs-10);
 	padding: 1px 5px;
 	border: 1px solid var(--border);
 	border-radius: 4px;
@@ -388,7 +388,7 @@
 
 .scm-pal-group-title {
 	padding: 7px 12px 3px;
-	font-size: 10px;
+	font-size: var(--fs-10);
 	font-weight: 700;
 	letter-spacing: 0.07em;
 	text-transform: uppercase;
@@ -433,7 +433,7 @@
 }
 
 .scm-pal-row-label {
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -441,7 +441,7 @@
 
 .scm-pal-row-hint {
 	font-family: var(--mono);
-	font-size: 10.5px;
+	font-size: var(--fs-10-5);
 	color: var(--text-faint);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -451,7 +451,7 @@
 .scm-pal-badge {
 	flex: none;
 	font-family: var(--mono);
-	font-size: 10px;
+	font-size: var(--fs-10);
 	padding: 0 5px;
 	border-radius: 999px;
 	background: var(--bg-elev3);
@@ -466,7 +466,7 @@
 .scm-pal-empty {
 	padding: 18px 12px;
 	text-align: center;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-faint);
 }
 
@@ -477,7 +477,7 @@
 	padding: 7px 12px;
 	border-top: 1px solid var(--border-soft);
 	background: var(--bg-elev2);
-	font-size: 10.5px;
+	font-size: var(--fs-10-5);
 	color: var(--text-faint);
 	flex: none;
 	flex-wrap: wrap;
@@ -601,12 +601,12 @@
 @container scm-panel (max-width: 340px) {
 	.scm-view .scm-sync .btn {
 		padding: 0 6px;
-		font-size: 11px;
+		font-size: var(--fs-11);
 	}
 
 	.scm-view .gd-seg button {
 		padding: 4px 6px;
-		font-size: 11px;
+		font-size: var(--fs-11);
 	}
 
 	.scm-view .commit-row {

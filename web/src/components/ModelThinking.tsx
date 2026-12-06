@@ -203,7 +203,7 @@ export const ModelThinking = memo(function ModelThinking({
 		<>
 			<div className="dd-header">{t("thinkingLevel")}</div>
 			{isFixedReasoning && (
-				<div className="dd-item-notice" style={{ padding: "4px 10px", fontSize: "11px", opacity: 0.7 }}>
+				<div className="dd-item-notice" style={{ padding: "4px 10px", fontSize: "var(--fs-11)", opacity: 0.7 }}>
 					<HostIcon name="brain" /> {t("thinkingFixedNotice")}
 				</div>
 			)}

@@ -101,7 +101,9 @@ export function CandidatePickerModal({
 
 				<div className="candidate-list-scroll">
 					{filtered.length === 0 && (
-						<div style={{ padding: "32px 0", textAlign: "center", color: "var(--text-faint)", fontSize: 13 }}>
+						<div
+							style={{ padding: "32px 0", textAlign: "center", color: "var(--text-faint)", fontSize: "var(--fs-13)" }}
+						>
 							{t("noCandidateMatches")}
 						</div>
 					)}
@@ -124,7 +126,7 @@ export function CandidatePickerModal({
 									<div className="candidate-id-info">
 										<span className="candidate-id-name">{c.id}</span>
 										{c.name && c.name !== c.id && (
-											<span style={{ fontSize: 11.5, color: "var(--text-dim)" }}>{c.name}</span>
+											<span style={{ fontSize: "var(--fs-11-5)", color: "var(--text-dim)" }}>{c.name}</span>
 										)}
 									</div>
 								</div>

@@ -37,6 +37,9 @@ import { useFileSearchTree } from "../features/right-panel/use-file-search-tree"
 import { useFileUploads } from "../features/right-panel/use-file-uploads";
 import { useFileContextMenu } from "../features/right-panel/use-file-context-menu";
 
+/** 上传行：字号走全局令牌，其余只保证不撑破右栏。 */
+const UPLOAD_ROW_STYLE = { minWidth: 0, maxWidth: "100%", padding: "3px 0", fontSize: "var(--fs-12)" } as const;
+
 const LS_RP_SIZES = "pi-web-ui:rp-sizes";
 const LS_FILES_SHOW_HIDDEN = "pi-web-ui:files-show-hidden";
 type RpWeights = { files: number; widgets: number };
@@ -782,10 +785,7 @@ export const RightPanel = memo(function RightPanel({
 																					? t("fileUploadOutcomeUnknown")
 																					: t("fileUploadFailed", { error: upload.error || upload.name });
 																return (
-																	<div
-																		key={upload.id}
-																		style={{ minWidth: 0, maxWidth: "100%", padding: "3px 0", fontSize: 12 }}
-																	>
+																	<div key={upload.id} style={UPLOAD_ROW_STYLE}>
 																		<div
 																			style={{
 																				display: "flex",

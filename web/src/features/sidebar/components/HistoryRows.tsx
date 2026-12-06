@@ -304,7 +304,7 @@ export function GroupedHistorySessions({
 					<div
 						style={{
 							padding: "7px 12px 3px",
-							fontSize: "10.5px",
+							fontSize: "var(--fs-10-5)",
 							fontWeight: 600,
 							color: "var(--text-faint)",
 							letterSpacing: "0.3px",
@@ -315,7 +315,7 @@ export function GroupedHistorySessions({
 						}}
 					>
 						<span>{g.label}</span>
-						<span style={{ fontSize: "10px", opacity: 0.65 }}>{g.items.length}</span>
+						<span style={{ fontSize: "var(--fs-10)", opacity: 0.65 }}>{g.items.length}</span>
 					</div>
 					{g.items.map((s) => (
 						<HistorySessionRow key={s.path} session={s} {...rowProps} />

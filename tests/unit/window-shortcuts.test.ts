@@ -58,8 +58,16 @@ describe("窗口级快捷键判定（单源）", () => {
 		expect(matchWindowShortcut(key({ key: "0", control: true }), tab)).toEqual({ action: "zoom", delta: 0 });
 		// Ctrl+Shift+0 不是复原（留给页面）
 		expect(matchWindowShortcut(key({ key: "0", control: true, shift: true }), tab)).toBeNull();
-		// Agent 视图同样能缩放（内核界面也是内容）
-		expect(matchWindowShortcut(key({ key: "=", meta: true }), agent)).toEqual({ action: "zoom", delta: 0.5 });
+	});
+
+	it("Agent 视图是应用本体：缩放键改「全局字号」而不是页面缩放（#1100）", () => {
+		expect(matchWindowShortcut(key({ key: "=", meta: true }), agent)).toEqual({ action: "ui-scale", step: 1 });
+		expect(matchWindowShortcut(key({ key: "+", control: true, shift: true }), agent)).toEqual({
+			action: "ui-scale",
+			step: 1,
+		});
+		expect(matchWindowShortcut(key({ key: "-", control: true }), agent)).toEqual({ action: "ui-scale", step: -1 });
+		expect(matchWindowShortcut(key({ key: "0", control: true }), agent)).toEqual({ action: "ui-scale", step: 0 });
 	});
 
 	it("壳窗框不缩放：只吞键，不让 Chromium 的菜单加速键反手缩小窗框", () => {

@@ -250,7 +250,7 @@ export function DeviceDirectory({
 											borderRadius: "6px",
 											padding: "6px 10px",
 											color: "var(--text)",
-											fontSize: "12px",
+											fontSize: "var(--fs-12)",
 										}}
 									/>
 									<button type="submit" className="dc-button is-primary" disabled={savingId === device.id}>

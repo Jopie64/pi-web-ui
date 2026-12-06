@@ -32,15 +32,15 @@
 	color: var(--text-faint);
 }
 .term-empty-icon {
-	font-size: 34px;
+	font-size: var(--fs-34);
 	opacity: 0.5;
 }
 .term-empty-title {
-	font-size: 15px;
+	font-size: var(--fs-15);
 	color: var(--text-dim);
 }
 .term-empty-sub {
-	font-size: 12px;
+	font-size: var(--fs-12);
 }
 
 .panel-header-actions {
@@ -95,7 +95,7 @@
 	padding: 1px 4px;
 }
 .cmd-name {
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	font-weight: 600;
 	color: var(--text);
 	overflow: hidden;
@@ -104,13 +104,13 @@
 }
 .cmd-command {
 	font-family: var(--mono);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 .cmd-cwd {
-	font-size: 10px;
+	font-size: var(--fs-10);
 	color: var(--text-faint);
 	font-family: var(--mono);
 	overflow: hidden;
@@ -141,7 +141,7 @@
 	transition:
 		color 0.1s,
 		background 0.1s;
-	font-size: 11px;
+	font-size: var(--fs-11);
 }
 .cmd-act.del {
 	right: 6px;
@@ -200,7 +200,7 @@
 	padding: 6px 4px;
 }
 .cmd-form label {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	color: var(--text-faint);
 	margin-top: 4px;
 }
@@ -211,7 +211,7 @@
 	background: var(--bg-elev2);
 	color: var(--text);
 	font-family: var(--mono);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	padding: 5px 8px;
 	outline: none;
 }
@@ -220,7 +220,7 @@
 }
 .cmd-hint {
 	color: var(--text-faint);
-	font-size: 10.5px;
+	font-size: var(--fs-10-5);
 }
 .cmd-form-actions {
 	display: flex;
@@ -286,11 +286,11 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 }
 .term-tab-exit {
 	color: var(--text-faint);
-	font-size: 11px;
+	font-size: var(--fs-11);
 }
 
 .term-tab-close {
@@ -330,7 +330,7 @@
 	border-radius: 4px;
 	color: inherit;
 	font: inherit;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	padding: 0 4px;
 }
 
@@ -351,7 +351,7 @@
 	color: var(--text-dim);
 	cursor: pointer;
 	text-align: left;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	font-weight: 600;
 }
 .term-folder-header:hover {
@@ -372,7 +372,7 @@
 }
 .term-folder-count {
 	flex-shrink: 0;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	color: var(--text-faint);
 }
 .term-folder-body {
@@ -412,7 +412,7 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	font-size: 14px;
+	font-size: var(--fs-14);
 	font-weight: 600;
 	line-height: 1;
 	border-bottom: 1px solid var(--border-soft);
@@ -421,7 +421,7 @@
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
-	font-size: 16px;
+	font-size: var(--fs-16);
 	line-height: 1;
 }
 .tui-overlay-body {

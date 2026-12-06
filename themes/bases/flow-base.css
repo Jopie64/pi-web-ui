@@ -99,7 +99,7 @@
 .lp-section-title-text,
 .panel-section-title {
 	color: var(--text-faint);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	text-transform: uppercase;
 	letter-spacing: 0.05em;
 	font-weight: 600;
@@ -145,7 +145,7 @@
 	margin: 0;
 	line-height: 1.62;
 	letter-spacing: 0.012em;
-	font-size: 14px;
+	font-size: var(--fs-14);
 	color: var(--text);
 	word-break: break-word;
 }
@@ -223,7 +223,7 @@
 	border-collapse: collapse;
 	border: 1px solid var(--border);
 	margin: 0.4em 0;
-	font-size: 13.5px;
+	font-size: var(--fs-13-5);
 }
 
 .msg-body th,
@@ -238,7 +238,7 @@
 	border: 1px solid var(--border);
 	border-radius: 4px;
 	padding: 1px 4px;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	color: var(--text);
 }
 
@@ -249,7 +249,7 @@
 	margin: 0.42em 0;
 	padding: 10px 14px;
 	line-height: 1.45;
-	font-size: 13px;
+	font-size: var(--fs-13);
 }
 
 .toolcall,
@@ -272,7 +272,7 @@
 	border: 1px solid transparent;
 	border-radius: 999px;
 	font-family: var(--mono, monospace);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 500;
 	cursor: pointer;
 	white-space: nowrap;
@@ -405,7 +405,7 @@
 	background: transparent;
 	flex: none;
 	opacity: 0.85;
-	font-size: 10px;
+	font-size: var(--fs-10);
 }
 
 .toolcall-name,
@@ -417,7 +417,7 @@
 	align-items: center;
 	justify-content: center;
 	line-height: 1;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 500;
 	color: var(--text);
 	padding: 0;
@@ -468,7 +468,7 @@
 	vertical-align: middle;
 	width: 11px;
 	height: 11px;
-	font-size: 9px;
+	font-size: var(--fs-9);
 	flex: none;
 	margin: 0;
 	padding: 0;
@@ -499,7 +499,7 @@
 	vertical-align: middle;
 	width: 11px;
 	height: 11px;
-	font-size: 9.5px;
+	font-size: var(--fs-9-5);
 	margin: 0;
 	padding: 0;
 	flex: none;
@@ -535,7 +535,7 @@
 	line-height: 20px;
 	margin: 0;
 	padding: 0 7px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	border-radius: 6px;
 	background: var(--code-bg);
 	border: 1px solid var(--border);
@@ -895,7 +895,7 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	font-size: 13px;
+	font-size: var(--fs-13);
 	color: var(--text);
 	flex-shrink: 0;
 }
@@ -903,7 +903,7 @@
 .pi-we-inspector-title {
 	font-family: var(--mono, monospace);
 	font-weight: 700;
-	font-size: 14.5px;
+	font-size: var(--fs-14-5);
 	color: var(--text);
 	white-space: nowrap;
 	text-shadow: none;
@@ -911,7 +911,7 @@
 
 .pi-we-inspector-badge {
 	font-family: var(--mono, monospace);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	padding: 2px 7px;
 	border-radius: 4px;
 	background: color-mix(in srgb, var(--text) 8%, transparent);
@@ -950,7 +950,7 @@
 	border: 1px solid color-mix(in srgb, var(--text) 18%, transparent);
 	border-radius: 6px;
 	color: var(--text);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	padding: 5px 10px;
 	cursor: pointer;
 	display: inline-flex;
@@ -968,7 +968,7 @@
 
 .pi-we-inspector-close {
 	padding: 5px 8px;
-	font-size: 14px;
+	font-size: var(--fs-14);
 	line-height: 1;
 }
 
@@ -989,7 +989,7 @@
 }
 
 .pi-we-inspector-label {
-	font-size: 12px;
+	font-size: var(--fs-12);
 	font-weight: 600;
 	color: var(--text-dim);
 	text-transform: uppercase;
@@ -1005,7 +1005,7 @@
 	border-radius: 8px;
 	padding: 12px 14px;
 	font-family: var(--mono, monospace);
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	line-height: 1.55;
 	color: var(--text);
 	white-space: pre-wrap;
@@ -1021,7 +1021,7 @@
 	border: 1px solid rgba(168, 85, 247, 0.25);
 	border-radius: 8px;
 	padding: 14px 16px;
-	font-size: 13.5px;
+	font-size: var(--fs-13-5);
 	line-height: 1.68;
 	color: var(--text);
 	white-space: pre-wrap;
@@ -1049,7 +1049,7 @@
 }
 
 .pi-we-ins-preview-title {
-	font-size: 14px;
+	font-size: var(--fs-14);
 	font-weight: 600;
 	color: var(--text);
 	display: flex;
@@ -1058,7 +1058,7 @@
 }
 
 .pi-we-ins-preview-note {
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	line-height: 1.55;
 	color: var(--text-dim);
 	word-break: break-word;
@@ -1090,13 +1090,13 @@
 }
 
 .pi-we-ins-preview-icon {
-	font-size: 18px;
+	font-size: var(--fs-18);
 	line-height: 1;
 }
 
 .pi-we-ins-preview-name {
 	font-family: var(--mono, monospace);
-	font-size: 13px;
+	font-size: var(--fs-13);
 	font-weight: 600;
 	color: var(--text);
 	white-space: nowrap;
@@ -1105,7 +1105,7 @@
 }
 
 .pi-we-ins-preview-caption {
-	font-size: 11.5px;
+	font-size: var(--fs-11-5);
 	color: var(--text-dim);
 	white-space: nowrap;
 	overflow: hidden;
@@ -1124,7 +1124,7 @@
 	border: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
 	border-radius: 4px;
 	color: var(--text);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	padding: 3px 7px;
 	cursor: pointer;
 	text-decoration: none;
@@ -1233,7 +1233,7 @@
 	white-space: nowrap;
 }
 .flow-turn .thinking-wait {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-family: var(--mono, monospace);
 	border-radius: 999px;
 	background: color-mix(in srgb, var(--text) 5%, transparent);

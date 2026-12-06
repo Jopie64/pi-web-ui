@@ -27,7 +27,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	font-weight: 700;
 	letter-spacing: 0.6px;
 	text-transform: uppercase;
@@ -52,7 +52,7 @@
 	border-radius: 5px;
 	background: transparent;
 	color: var(--text-faint);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	padding: 4px 9px;
 	cursor: pointer;
 }
@@ -83,7 +83,7 @@
 	align-items: center;
 	gap: 6px;
 	font-family: var(--mono);
-	font-size: 13px;
+	font-size: var(--fs-13);
 	color: var(--text);
 	background: var(--bg-elev2);
 	border: 1px solid var(--border);
@@ -98,7 +98,7 @@
 }
 .scm-upstream {
 	color: var(--text-faint);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	white-space: nowrap;
 }
 
@@ -109,7 +109,7 @@
 	border-radius: 6px;
 	background: var(--bg-elev2);
 	color: var(--text);
-	font-size: 13px;
+	font-size: var(--fs-13);
 	padding: 0 10px;
 }
 .scm-commit-input:focus {
@@ -167,7 +167,7 @@ body.panel-resizing .scm-divider::after {
 	align-items: center;
 	justify-content: space-between;
 	padding: 8px 12px;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	font-weight: 600;
 	letter-spacing: 0.4px;
 	color: var(--text-faint);
@@ -179,7 +179,7 @@ body.panel-resizing .scm-divider::after {
 	width: calc(100% - 20px);
 	height: 26px;
 	padding: 0 8px;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text);
 	background: var(--bg-elev2);
 	border: 1px solid var(--border);
@@ -194,7 +194,7 @@ body.panel-resizing .scm-divider::after {
 }
 .scm-files-count {
 	font-family: var(--mono);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	color: var(--text-dim);
 	background: var(--bg-elev2);
 	border: 1px solid var(--border);
@@ -233,7 +233,7 @@ body.panel-resizing .scm-divider::after {
 	overflow: hidden;
 	white-space: pre;
 	font-family: var(--mono);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	line-height: 1.35;
 	color: var(--accent);
 }
@@ -247,7 +247,7 @@ body.panel-resizing .scm-divider::after {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	color: var(--text);
 }
 .scm-commit-meta,
@@ -256,7 +256,7 @@ body.panel-resizing .scm-divider::after {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-family: var(--mono);
-	font-size: 10.5px;
+	font-size: var(--fs-10-5);
 	color: var(--text-faint);
 }
 .scm-commit-refs {
@@ -268,7 +268,7 @@ body.panel-resizing .scm-divider::after {
 	align-items: center;
 	gap: 6px;
 	padding: 5px 10px;
-	font-size: 13px;
+	font-size: var(--fs-13);
 	cursor: pointer;
 	border-left: 2px solid transparent;
 }
@@ -296,7 +296,7 @@ body.panel-resizing .scm-divider::after {
 	border-radius: 4px;
 	background: var(--bg-elev2);
 	color: var(--text-dim);
-	font-size: 13px;
+	font-size: var(--fs-13);
 	line-height: 1;
 	display: inline-flex;
 	align-items: center;
@@ -316,13 +316,13 @@ body.panel-resizing .scm-divider::after {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-family: var(--mono);
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	color: var(--text);
 }
 
 .scm-file-stat {
 	font-family: var(--mono);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	flex-shrink: 0;
 }
 .scm-file-stat .add {
@@ -336,7 +336,7 @@ body.panel-resizing .scm-divider::after {
 	padding: 26px 16px;
 	text-align: center;
 	color: var(--text-faint);
-	font-size: 13px;
+	font-size: var(--fs-13);
 }
 
 .scm-diff {
@@ -355,7 +355,7 @@ body.panel-resizing .scm-divider::after {
 	padding: 8px 14px;
 	border-bottom: 1px solid var(--border-soft);
 	font-family: var(--mono);
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	color: var(--text-dim);
 	background: var(--bg-elev);
 	white-space: nowrap;
@@ -364,7 +364,7 @@ body.panel-resizing .scm-divider::after {
 }
 .scm-diff-loading {
 	color: var(--text-faint);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	flex-shrink: 0;
 }
 
@@ -377,7 +377,7 @@ body.panel-resizing .scm-divider::after {
 
 .scm-diff-section {
 	padding: 8px 14px 4px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 600;
 	letter-spacing: 0.4px;
 	text-transform: uppercase;
@@ -387,7 +387,7 @@ body.panel-resizing .scm-divider::after {
 .scm-diff-pre {
 	margin: 0;
 	font-family: var(--mono);
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	line-height: 1.55;
 }
 
@@ -420,7 +420,7 @@ body.panel-resizing .scm-divider::after {
 	border-radius: 8px;
 	background: var(--red-soft);
 	color: var(--red);
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 }
 
 .scm-gen-error {
@@ -430,7 +430,7 @@ body.panel-resizing .scm-divider::after {
 	border-radius: 6px;
 	background: var(--red-soft);
 	color: var(--red);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	cursor: pointer;
 	overflow-wrap: anywhere;
 }
@@ -441,7 +441,7 @@ body.panel-resizing .scm-divider::after {
 	align-items: center;
 	gap: 8px;
 	padding: 6px 14px;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-faint);
 	border-top: 1px solid var(--border-soft);
 }
@@ -458,7 +458,7 @@ body.panel-resizing .scm-divider::after {
 	border-radius: 6px;
 	background: var(--bg-elev2);
 	color: var(--text-dim);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	padding: 3px 10px;
 	cursor: pointer;
 }

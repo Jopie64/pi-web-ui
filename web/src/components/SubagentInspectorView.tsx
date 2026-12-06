@@ -603,7 +603,7 @@ export function SubagentInspectorView({
 								<FiLayers style={{ color: "var(--blue)" }} />
 								<span>{t("subagentInspector.envHeader")}</span>
 							</span>
-							<span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+							<span style={{ fontSize: "var(--fs-11)", color: "var(--text-dim)" }}>
 								{isEnvExpanded ? t("subagentInspector.collapse") : t("subagentInspector.expand")}
 							</span>
 						</div>
@@ -677,7 +677,7 @@ export function SubagentInspectorView({
 									<FiZap style={{ color: "var(--text-dim)" }} />
 									<span>{t("subagentInspector.associatedPromptHeader")}</span>
 								</span>
-								<span style={{ fontSize: 11, color: "var(--text-dim)" }}>
+								<span style={{ fontSize: "var(--fs-11)", color: "var(--text-dim)" }}>
 									{isPromptExpanded ? t("subagentInspector.collapse") : t("subagentInspector.expand")}
 								</span>
 							</div>

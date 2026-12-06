@@ -1,7 +1,7 @@
 .engine-badge {
 	padding: 0 5px;
 	border-radius: 3px;
-	font-size: 9.5px;
+	font-size: var(--fs-9-5);
 	font-weight: 700;
 	letter-spacing: 0.3px;
 	line-height: 1.6;
@@ -65,7 +65,7 @@
 	border-color: var(--accent);
 }
 .engine-picker-icon {
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--accent);
 	flex-shrink: 0;
 	display: inline-flex;
@@ -89,7 +89,7 @@
 	color: #10b981;
 }
 .engine-picker-name {
-	font-size: 12px;
+	font-size: var(--fs-12);
 	font-weight: 600;
 	color: var(--text);
 	white-space: nowrap;
@@ -108,7 +108,7 @@
 	box-shadow: none;
 	cursor: pointer;
 	user-select: none;
-	font-size: 10px;
+	font-size: var(--fs-10);
 	font-weight: 700;
 	letter-spacing: 0.4px;
 	transition:
@@ -118,12 +118,12 @@
 }
 .statusbar .engine-picker-btn .engine-picker-name,
 .footer .engine-picker-btn .engine-picker-name {
-	font-size: 10.5px;
+	font-size: var(--fs-10-5);
 	line-height: 1;
 }
 .statusbar .engine-picker-btn .engine-picker-icon,
 .footer .engine-picker-btn .engine-picker-icon {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	width: 11px;
 	height: 11px;
 	color: inherit;
@@ -135,7 +135,7 @@
 }
 .statusbar .engine-picker-btn .engine-badge,
 .footer .engine-picker-btn .engine-badge {
-	font-size: 10px;
+	font-size: var(--fs-10);
 	font-weight: 700;
 	letter-spacing: 0.5px;
 	line-height: 1;
@@ -202,11 +202,11 @@
 	align-items: center;
 	gap: 6px;
 	font-weight: 600;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text);
 }
 .engine-picker-subtitle {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	color: var(--text-dim);
 	margin-top: 3px;
 	line-height: 1.35;
@@ -241,11 +241,11 @@
 }
 .engine-picker-item-name {
 	font-weight: 600;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	color: var(--text);
 }
 .engine-picker-item-icon {
-	font-size: 13px;
+	font-size: var(--fs-13);
 	color: var(--accent);
 	flex-shrink: 0;
 	display: inline-flex;
@@ -261,7 +261,7 @@
 	color: #10b981;
 }
 .engine-picker-item-tag {
-	font-size: 10px;
+	font-size: var(--fs-10);
 	padding: 1px 5px;
 	border-radius: 3px;
 	background: var(--bg-elev3);
@@ -292,7 +292,7 @@
 	align-items: center;
 	gap: 4px;
 	padding: 2px 8px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 500;
 	border-radius: 4px;
 	border: 1px solid rgba(139, 92, 246, 0.35);
@@ -315,7 +315,7 @@
 	align-items: center;
 	gap: 4px;
 	padding: 2px 8px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 500;
 	border-radius: 4px;
 	border: 1px solid color-mix(in srgb, var(--green) 40%, transparent);
@@ -343,7 +343,7 @@
 	align-items: center;
 	gap: 4px;
 	padding: 2px 8px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 500;
 	border-radius: 4px;
 	border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
@@ -382,7 +382,7 @@
 .engine-install-icon,
 .engine-update-icon,
 .engine-uninstall-icon {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	flex-shrink: 0;
 }
 .engine-picker-item-tag.uninstalling {
@@ -399,7 +399,7 @@
 .engine-picker-check {
 	margin-left: auto;
 	color: var(--accent);
-	font-size: 14px;
+	font-size: var(--fs-14);
 	flex-shrink: 0;
 }
 .engine-picker-update-btn ~ .engine-picker-check,
@@ -407,7 +407,7 @@
 	margin-left: 8px;
 }
 .engine-picker-item-desc {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	color: var(--text-dim);
 	margin-top: 4px;
 	line-height: 1.4;

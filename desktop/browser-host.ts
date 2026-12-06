@@ -313,6 +313,7 @@ export class DesktopBrowserHost {
 		"pi-desktop:browser-set-startup-mode",
 		"pi-desktop:browser-get-state",
 		"pi-desktop:browser-reference-ready",
+		"pi-desktop:ui-scale-set",
 		"pi-desktop:browser-create-tab",
 		"pi-browser:capture-visible-tab",
 		"pi-browser:translate",
@@ -425,6 +426,12 @@ export class DesktopBrowserHost {
 			if (!this.agent || event.sender !== this.agent.webContents) return false;
 			this.agentReferenceReady = true;
 			return true;
+		});
+		// 全局字号（#1100）：界面是唯一写入方（改值 + 落盘全在 web/src/ui-scale.ts），壳只按该值缩放整窗。
+		ipcMain.handle("pi-desktop:ui-scale-set", (event, scale: unknown) => {
+			if (event.senderFrame !== event.sender.mainFrame) return false;
+			if (!this.agent || event.sender !== this.agent.webContents) return false;
+			return this.applyUiScale(scale);
 		});
 		ipcMain.handle("pi-browser:page-call", async (event, request: unknown) => {
 			if (!this.controller(event))
@@ -1208,6 +1215,9 @@ export class DesktopBrowserHost {
 			case "zoom":
 				contents.setZoomLevel(clampZoomLevel(action.delta === 0 ? 0 : contents.getZoomLevel() + action.delta));
 				return;
+			case "ui-scale":
+				this.agent?.webContents.send("pi-desktop:ui-scale-step", action.step);
+				return;
 			case "swallow":
 				return;
 			case "focus-address":
@@ -1227,6 +1237,20 @@ export class DesktopBrowserHost {
 				this.setMode(action.mode);
 				return;
 		}
+	}
+
+	/**
+	 * 应用级字号（#1100）：值由界面持有（`web/src/ui-scale.ts`），壳只把它变成整窗缩放。
+	 * 这里只做数值合法性兜底（NaN / 离谱值会让 `setZoomFactor` 抛错或把窗口缩成一块）；
+	 * 档位与 75%–200% 的范围是界面的事，不在这里复制一份。
+	 */
+	private applyUiScale(scale: unknown): boolean {
+		const value = typeof scale === "number" ? scale : Number.NaN;
+		if (!Number.isFinite(value) || value < 0.5 || value > 3) return false;
+		const view = this.agent?.webContents;
+		if (!view || view.isDestroyed()) return false;
+		view.setZoomFactor(value);
+		return true;
 	}
 
 	forwardAgentShortcut(input: Input): boolean {

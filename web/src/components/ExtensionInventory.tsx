@@ -99,7 +99,7 @@ export default function ExtensionInventory({
 					<div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
 						<span
 							style={{
-								fontSize: 11,
+								fontSize: "var(--fs-11)",
 								fontWeight: 700,
 								padding: "1px 7px",
 								borderRadius: 999,
@@ -113,7 +113,7 @@ export default function ExtensionInventory({
 						<strong style={{ overflowWrap: "anywhere" }}>{mcp ? mcp.base : e.name}</strong>
 						<span
 							style={{
-								fontSize: 11,
+								fontSize: "var(--fs-11)",
 								padding: "1px 7px",
 								borderRadius: 999,
 								background: e.enabled ? "#dcfce7" : "#fee2e2",
@@ -126,7 +126,7 @@ export default function ExtensionInventory({
 						{health ? (
 							<span
 								style={{
-									fontSize: 11,
+									fontSize: "var(--fs-11)",
 									padding: "1px 7px",
 									borderRadius: 999,
 									background: health.bg,
@@ -137,21 +137,23 @@ export default function ExtensionInventory({
 								{health.label}
 							</span>
 						) : null}
-						{mcp?.scope ? <span style={{ fontSize: 11, opacity: 0.65 }}>MCP · {mcp.scope}</span> : null}
-						{e.version ? <span style={{ fontSize: 11, opacity: 0.65 }}>v{e.version}</span> : null}
+						{mcp?.scope ? <span style={{ fontSize: "var(--fs-11)", opacity: 0.65 }}>MCP · {mcp.scope}</span> : null}
+						{e.version ? <span style={{ fontSize: "var(--fs-11)", opacity: 0.65 }}>v{e.version}</span> : null}
 						{typeof e.toolCount === "number" ? (
-							<span style={{ fontSize: 11, opacity: 0.65 }}>
+							<span style={{ fontSize: "var(--fs-11)", opacity: 0.65 }}>
 								{t("extensionInventory.toolCount", { count: e.toolCount })}
 							</span>
 						) : null}
 					</div>
 					{e.description ? (
-						<div style={{ fontSize: 12, opacity: 0.75, marginTop: 3, overflowWrap: "anywhere" }}>{e.description}</div>
+						<div style={{ fontSize: "var(--fs-12)", opacity: 0.75, marginTop: 3, overflowWrap: "anywhere" }}>
+							{e.description}
+						</div>
 					) : null}
 					{e.error ? (
 						<div
 							style={{
-								fontSize: 12,
+								fontSize: "var(--fs-12)",
 								marginTop: 4,
 								padding: "6px 8px",
 								borderRadius: 6,
@@ -166,7 +168,9 @@ export default function ExtensionInventory({
 						</div>
 					) : null}
 					{!switchable && !e.name.startsWith("__load_error__") ? (
-						<div style={{ fontSize: 12, opacity: 0.65, marginTop: 3 }}>{t("extensionInventory.notSwitchable")}</div>
+						<div style={{ fontSize: "var(--fs-12)", opacity: 0.65, marginTop: 3 }}>
+							{t("extensionInventory.notSwitchable")}
+						</div>
 					) : null}
 				</div>
 				<div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
@@ -249,19 +253,19 @@ export default function ExtensionInventory({
 				<p className="set-empty">{t("extensionInventory.noMatches")}</p>
 			) : (
 				<>
-					<div style={{ fontSize: 12, fontWeight: 700, margin: "8px 0 4px" }}>
+					<div style={{ fontSize: "var(--fs-12)", fontWeight: 700, margin: "8px 0 4px" }}>
 						{t("extensionInventory.cliGroup", { count: cli.length })}
 					</div>
 					<div className="set-list">
 						{cli.length === 0 ? <p className="set-empty">{t("extensionInventory.none")}</p> : cli.map(renderRow)}
 					</div>
-					<div style={{ fontSize: 12, fontWeight: 700, margin: "8px 0 4px" }}>
+					<div style={{ fontSize: "var(--fs-12)", fontWeight: 700, margin: "8px 0 4px" }}>
 						{t("extensionInventory.webuiGroup", { count: webui.length })}
 					</div>
 					<div className="set-list">
 						{webui.length === 0 ? <p className="set-empty">{t("extensionInventory.none")}</p> : webui.map(renderRow)}
 					</div>
-					<div style={{ fontSize: 12, fontWeight: 700, margin: "8px 0 4px" }}>
+					<div style={{ fontSize: "var(--fs-12)", fontWeight: 700, margin: "8px 0 4px" }}>
 						{t("extensionInventory.externalGroup", { count: external.length })}
 					</div>
 					<div className="set-list">

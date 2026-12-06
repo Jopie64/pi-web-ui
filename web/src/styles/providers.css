@@ -55,7 +55,7 @@
 .provider-oauth-status {
 	flex: 1;
 	min-width: 180px;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	color: var(--auth-green);
 }
 .provider-oauth-message,
@@ -63,7 +63,7 @@
 .provider-oauth-device,
 .provider-oauth-error {
 	width: 100%;
-	font-size: 12px;
+	font-size: var(--fs-12);
 }
 .provider-oauth-event,
 .provider-oauth-device {
@@ -81,7 +81,7 @@
 	border-radius: 5px;
 	background: var(--bg-elev);
 	color: var(--text);
-	font-size: 14px;
+	font-size: var(--fs-14);
 	font-weight: 700;
 	letter-spacing: 0.08em;
 }
@@ -121,7 +121,7 @@
 	border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
 }
 .provider-key-item .provider-key-dot {
-	font-size: 10px;
+	font-size: var(--fs-10);
 	color: var(--accent);
 }
 .provider-key-item .provider-key-label {
@@ -137,7 +137,7 @@
 	height: 24px;
 }
 .provider-key-empty {
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-faint);
 }
 .provider-add-key {
@@ -165,12 +165,12 @@
 	min-width: 0;
 }
 .provider-name {
-	font-size: 13.5px;
+	font-size: var(--fs-13-5);
 	font-weight: 600;
 	color: var(--text);
 }
 .provider-sub {
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-dim);
 	white-space: nowrap;
 	overflow: hidden;

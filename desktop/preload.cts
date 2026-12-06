@@ -67,6 +67,14 @@ contextBridge.exposeInMainWorld("piDesktop", {
 		},
 	},
 	openHub: (url: string): Promise<boolean> => ipcRenderer.invoke("pi-desktop:open-hub", url),
+	uiScale: {
+		set: (scale: number): Promise<boolean> => ipcRenderer.invoke("pi-desktop:ui-scale-set", scale),
+		onStep: (cb: (step: number) => void) => {
+			const listener = (_event: IpcRendererEvent, step: number) => cb(step);
+			ipcRenderer.on("pi-desktop:ui-scale-step", listener);
+			return () => ipcRenderer.removeListener("pi-desktop:ui-scale-step", listener);
+		},
+	},
 	setTitleBarOverlay: (opts: { color?: string; symbolColor?: string }) =>
 		ipcRenderer.invoke("pi-desktop:set-title-bar-overlay", opts),
 	onFullScreenChange: (cb: (isFullScreen: boolean) => void) => {

@@ -20,6 +20,7 @@
 - [后台任务（`pi-background-tasks` 通知与底栏管理）](#后台任务pi-background-tasks-通知与底栏管理issue-1061)
 - [HTTP 请求（`web/src/api-client.ts` 单源）](#http-请求websrcapi-clientts-单源)
 - [随手问独立小窗](#随手问独立小窗)
+- [全局字号缩放（issue #1100）](#全局字号缩放issue-1100)
 - [主题切换](#主题切换)
 - [CSS 分层（`@layer guard, base, theme, drawer;`）](#css-分层layer-guard-base-theme-drawer)
 - [中央列几何（消息列与输入框永远等宽对齐）](#中央列几何消息列与输入框永远等宽对齐)
@@ -208,6 +209,15 @@ pi 的 `schedule` 创建任务时单独持久化创建来源（稳定 SDK 会话
 - 未显式添加引用时，主会话只提供默认模型 ID。选中文字入口通过 `openQuickAsk` 事件发送文本快照，按独立解释模板插值后作为首条用户消息，不携带消息 ID、工具结果元数据或主会话提示词。
 
 验证：`tests/unit/quick-ask*.test.ts`（设置、模板、流式、菜单、快照边界、预算、图片与取消）、`tests/unit/quick-ask-context-switch.test.ts`（「当前对话」开关：开启即取快照、每轮刷新且只留最新一份、关掉/移除标签后不再携带）、`tests/quick-ask-ui-test.mjs`（桌面 / 移动端，入口与标题栏拖动、拖后防误触、轻点与键盘打开、位置保留与视口边界，A 设置保存恢复、翻译切换、真实文本 / 图片上传、文件 / 文件夹右键、当前对话显式引用、去重与重置隔离）；原有主对话引用流程保留在 `tests/quote-selection-ui-test.mjs`。
+
+## 全局字号缩放（issue #1100）
+
+- **一个值、两处应用**：值只在 `web/src/ui-scale.ts`（localStorage `pi-web-ui:ui-scale`，75%–200%，档位梯子 `0.75/0.8/0.9/1/1.1/1.25/1.5/1.75/2`）。Web 端把它写成 `<html>` 上的 `--ui-scale`；桌面壳里由 `web/src/desktop.ts` 的 `getDesktopUiScaleBridge()` 交给壳做**整窗** Chromium 缩放（`webContents.setZoomFactor`），且**不再**写 `--ui-scale`——两边都做就是双重放大。壳比前端旧（没有 `piDesktop.uiScale`）时自动退回 CSS 路径。
+- **为什么是令牌而不是整页 zoom**：界面字号原本是 1800 多处硬编码 px，只改根 `font-size` 对它们无效；CSS `zoom` 会把 `position: fixed` 的浮层算进缩放容器，而全站浮层（`useFloatingPanel`、`useOverlayZIndex` 的叠栈层、Portal 菜单）全靠 `getBoundingClientRect` 的视口坐标定位，一缩放就错位。所以：绝对字号一律写 `var(--fs-<原 px>)`（值在 `web/src/styles/ui-scale.css`：`calc(<原 px> * var(--ui-scale))`），根 `font-size` 同步缩放让 em/rem 字号（含内联 rem 样式与插件）一起跟随。默认倍率 1 时令牌算出来就是原值，100% 的渲染与改造前逐像素一致。
+- **快捷键只有一份语义**：Web 走 `installUiScaleShortcuts()` 的 window keydown（`Ctrl/Cmd` + `=`/`+`/`-`/`_`/`0`，逐档步进，`0` 复位）；桌面壳的按键先被主进程 `preventDefault`，判定仍在 `desktop/window-shortcuts.ts`，Agent 视图判成 `ui-scale` 档位后经 IPC 回到界面改**同一份值**——界面是唯一写入方，壳只负责缩放。浏览器自带缩放会截走 `Ctrl+-`（Firefox 连 `Ctrl+=` 也截），所以 Web 端快捷键是锦上添花，设置页滑杆才是保底入口。
+- **自带缩放的视图让路**：画布（`Ctrl+0` = 适应视图）挂载期调 `registerZoomKeyOwner()` 登记，全局快捷键见到就整体让路，否则同一个 `Ctrl+0` 会既复位字号又复位视图。画布（`styles/canvas.css`）与文件预览（`styles/file-preview.css`）的字号是**内容坐标**（各自有 canvas viewport / `--fp-zoom`），所以它们的 px 不参与全局倍率——否则就是双重缩放。终端是 CSS 之外的唯一消费者：xterm 的 `fontSize` 是 JS 选项，按同一份倍率算（`scaledFontPx()`），改完必须重新 fit 并把新的 `cols/rows` 回报 PTY，否则终端里的程序还按旧尺寸排版。
+- **主题无关**：主题层压过 base 层，主题若写死 px 字号或自己定义 `--ui-scale`/`--fs-*`，「切主题保持倍率」当场失效。主题里改字号同样写 `var(--fs-*)`（`themes/bases/flow-base.css` 已收口），插件可用 `var(--ui-scale)` 或 `var(--fs-*)` 跟随。
+- 守卫：`tests/unit/font-scale-tokens.test.ts`（裸 px 字号 / 主题定义倍率 / 未定义令牌）、`tests/unit/ui-scale.test.ts`（夹取、档位、落盘、让路）、`tests/browser/ui-scale.browser.test.ts`（真 Chromium：文字真的变大、内容视图不跟随、完整 App 在 150% 下无横向溢出）。
 
 ## 主题切换
 

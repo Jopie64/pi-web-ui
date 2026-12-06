@@ -234,6 +234,7 @@ web/src/
 ├── state/              # 聊天状态单源（chat-types / chat-state / session-cache / chat-reducer-* / use-chat-controller）
 ├── features/           # 业务垂直切片（settings / sidebar / messages / composer）
 ├── styles/             # 分层子样式（canvas.css 等，由 styles.css 经 @import ... layer(base) 引入）
+│   └── ui-scale.css    # ★ 全局字号令牌表（--fs-* = 原 px × --ui-scale，issue #1100）
 ├── main.tsx            # 入口：首帧前应用主题防闪烁 + initAuthToken
 ├── use-chat.ts         # ★ useChat() 兼容门面（实际状态机与控制器在 state/）
 ├── app-globals.ts      # ★ 全局运行态 store（engine/managed/tabs/版本号 + 全局发送器 appSend）
@@ -308,6 +309,7 @@ web/src/
 ├── rollback-state.ts   # 回滚（workspace-snapshot）前端状态
 ├── scm-commit-history.ts / scm-history-filter.ts / scm-quote.ts / scm-sidebar.ts # SCM 面板辅助模块
 ├── scrollbar-gutter.ts # 滚动条槽位
+├── ui-scale.ts         # ★ 全局字号缩放单源（值/档位/持久化/快捷键/让路登记；Web 写 --ui-scale，桌面壳走整窗缩放）
 ├── shortcut-stack.ts   # 快捷键栈
 ├── stream-markdown.ts  # 流式 Markdown 渲染
 ├── swipe-drawer.ts / use-swipe-drawer.ts # 手机端抽屉横滑手势（纯判定 + DOM 粘合）

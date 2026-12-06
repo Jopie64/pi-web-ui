@@ -10,6 +10,7 @@ import { applyFavicon } from "./favicon-settings";
 import { setupDesktopWindowDecorations } from "./desktop";
 import { initAuthToken } from "./auth-token";
 import { installScrollbarGutterVar } from "./scrollbar-gutter";
+import { initUiScale } from "./ui-scale";
 import { appBase } from "./base-url";
 import { installChunkRecovery } from "./chunk-recovery";
 import { isMobileRuntime } from "./mobile-runtime";
@@ -114,6 +115,7 @@ function renderApp() {
 applyFavicon();
 setupDesktopWindowDecorations();
 installScrollbarGutterVar();
+initUiScale();
 
 if (opaquePortalEnvironment) void restorePortalTheme(window).then(renderApp);
 else renderApp();

@@ -18,7 +18,7 @@ const CHIP_STYLE: CSSProperties = {
 	display: "inline-flex",
 	alignItems: "center",
 	gap: 4,
-	fontSize: 11,
+	fontSize: "var(--fs-11)",
 	color: "var(--accent, #38bdf8)",
 	background: "var(--accent-soft, rgba(56, 189, 248, 0.1))",
 	padding: "2px 8px",

@@ -54,7 +54,7 @@
 	border: 1px solid var(--border);
 	background: var(--bg-elev, #1b1d24);
 	color: var(--text);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 .browser-control-modal .bc-cite {
@@ -65,7 +65,7 @@
 	border: 1px solid rgba(139, 92, 246, 0.45);
 	background: var(--accent-soft);
 	color: var(--text);
-	font-size: 11.5px;
+	font-size: var(--fs-11-5);
 	cursor: pointer;
 }
 .browser-control-modal .bc-cite:hover {
@@ -80,7 +80,7 @@
 	border-radius: 7px;
 	background: rgba(148, 163, 184, 0.12);
 	color: var(--text-dim, #cbd5e1);
-	font-size: 13px;
+	font-size: var(--fs-13);
 	line-height: 1.6;
 }
 .browser-control-modal .bc-note.warn {
@@ -89,7 +89,7 @@
 }
 .browser-control-modal .bc-section {
 	margin: 14px 0 6px;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-dim, #94a3b8);
 }
 .browser-control-modal .bc-pages,
@@ -108,7 +108,7 @@
 	padding: 7px 10px;
 	border: 1px solid rgba(148, 163, 184, 0.22);
 	border-radius: 7px;
-	font-size: 13px;
+	font-size: var(--fs-13);
 }
 .browser-control-modal .bc-title {
 	font-weight: 600;
@@ -121,7 +121,7 @@
 	flex: 1;
 	min-width: 0;
 	color: var(--text-dim, #94a3b8);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	font-family: ui-monospace, Consolas, monospace;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -129,7 +129,7 @@
 }
 .browser-control-modal .bc-open {
 	margin-left: auto;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-dim, #94a3b8);
 	white-space: nowrap;
 }
@@ -138,7 +138,7 @@
 	color: #4ade80;
 }
 .browser-control-modal .bc-examples li {
-	font-size: 13px;
+	font-size: var(--fs-13);
 	color: var(--text-dim, #cbd5e1);
 	padding-left: 14px;
 	position: relative;
@@ -155,7 +155,7 @@
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	font-size: 13px;
+	font-size: var(--fs-13);
 	color: var(--text-dim, #cbd5e1);
 	line-height: 1.6;
 }

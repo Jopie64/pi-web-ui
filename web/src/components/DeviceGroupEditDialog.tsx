@@ -216,12 +216,14 @@ export function DeviceGroupEditDialog({
 									borderRadius: "6px",
 									padding: "6px 10px",
 									color: "var(--text)",
-									fontSize: "13px",
+									fontSize: "var(--fs-13)",
 								}}
 							/>
 						</div>
 						<div style={{ marginBottom: "12px" }}>
-							<label style={{ display: "block", marginBottom: "6px", fontSize: "12px", color: "var(--text-dim)" }}>
+							<label
+								style={{ display: "block", marginBottom: "6px", fontSize: "var(--fs-12)", color: "var(--text-dim)" }}
+							>
 								{t("deviceGroupManagerSelectMembers")}
 							</label>
 							<div
@@ -238,7 +240,7 @@ export function DeviceGroupEditDialog({
 								}}
 							>
 								{bots.length === 0 ? (
-									<p style={{ margin: 0, fontSize: "12px", color: "var(--text-faint)" }}>
+									<p style={{ margin: 0, fontSize: "var(--fs-12)", color: "var(--text-faint)" }}>
 										{t("deviceGroupManagerNoBots")}
 									</p>
 								) : (
@@ -250,7 +252,7 @@ export function DeviceGroupEditDialog({
 												alignItems: "center",
 												gap: "8px",
 												cursor: "pointer",
-												fontSize: "12px",
+												fontSize: "var(--fs-12)",
 											}}
 										>
 											<input
@@ -294,7 +296,7 @@ export function DeviceGroupEditDialog({
 										borderRadius: "6px",
 										padding: "6px 10px",
 										color: "var(--text)",
-										fontSize: "13px",
+										fontSize: "var(--fs-13)",
 									}}
 								>
 									<option value="">{t("deviceGroupManagerNoPrimary")}</option>

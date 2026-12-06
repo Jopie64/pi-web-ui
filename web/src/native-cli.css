@@ -55,7 +55,7 @@
 	background: var(--bg-elev);
 	color: var(--text);
 	font: inherit;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	cursor: pointer;
 }
 
@@ -78,7 +78,7 @@
 	min-width: 0;
 	max-width: 100%;
 	padding: 4px 4px 8px;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-muted);
 	overflow-wrap: anywhere;
 	word-break: break-word;

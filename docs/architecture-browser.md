@@ -74,9 +74,10 @@ Agent 可通过 `piDesktop.browser` 与宿主同步模式与标签状态。
 顺序即优先级，四条容易踩的：
 
 - **`F5` 不带修饰键**，必须排在「必须带 Ctrl/Cmd」的门槛之前，否则永远进不来。
-- **缩放键位自己接管**：Chromium 隐藏菜单里放大是 `CmdOrCtrl+Plus`，而美式键盘上 `+` 本身就是 `Shift+=`，主行的 `Ctrl+=` 匹配不到 → 只有缩小能用。现在 `Ctrl+=` / `Ctrl++` / `Ctrl+-` / `Ctrl+_` / `Ctrl+0` 全部走判定层，档位夹在 `-2 ~ 6`（≈0.69x~2.99x，1.2^level）。
+- **缩放键位自己接管**：Chromium 隐藏菜单里放大是 `CmdOrCtrl+Plus`，而美式键盘上 `+` 本身就是 `Shift+=`，主行的 `Ctrl+=` 匹配不到 → 只有缩小能用。现在 `Ctrl+=` / `Ctrl++` / `Ctrl+-` / `Ctrl+_` / `Ctrl+0` 全部走判定层。
 - **壳自绘窗框不缩放**：标签栏 / 地址栏放大而页面不动是 Chromium 里不存在的状态，缩放键落在壳页面上时只吞键（顺带压掉菜单加速键，否则 `Ctrl+-` 会从另一条路把窗框缩小）。
-- **缩放是「当前视图 + 当前会话」**：`webContents.setZoomLevel` 按视图各存一份，重开窗口回到 100%。刻意不落 settings——真要做成全局偏好，那是「应用级 zoom」，得同时决定壳窗框、面板、各标签页的口径，不是加个字段就完事。
+- **Agent 视图与标签页是两个口径（#1100）**：Agent 视图就是应用本体，缩放键判成 `{ action: "ui-scale", step }` 转给界面，改的是**持久化的全局字号**（`web/src/ui-scale.ts`，步进走档位梯子，`0` = 复位）；界面再调 `piDesktop.uiScale.set` → 壳用 `webContents.setZoomFactor` 缩放整窗。标签页里的页面仍按浏览器语义做 `setZoomLevel` 页面缩放（档位夹在 `-2 ~ 6`，≈0.69x~2.99x，1.2^level），那份是「当前视图 + 当前会话」的临时缩放，不落 settings。
+- **界面是唯一写入方**：壳只发档位、不自己改值也不自己记偏好——否则设置页滑杆与快捷键会各说一套（真值在 `localStorage` 的 `pi-web-ui:ui-scale`）。
 
 **窗口置顶（`alwaysOnTop`）** 同样只有一个真相：状态住在窗口上，两个绘制者（壳自绘窗框 / 内核界面的 `WindowControls`）都只是视图。因此 `desktop/main.ts` 在 `always-on-top-changed` 上 `broadcastDesktop()` 一条 `pi-desktop:window-always-on-top-change`，两侧都**订阅广播**而不是「挂载时查一次」——否则在 A 里切换、切到 B 仍显示旧状态（`maximize` 一直是这个口径）。IPC 走 `assertTrustedDesktopRequest`，桥方法在两侧都是**可选 + 能力探测**：壳与内核前端各自独立更新，老壳没有这两个方法时只是少一颗图钉，不能整块窗框跟着抛错。macOS 用系统红绿灯、窗框整组隐藏，置顶目前只有 Windows / Linux 有入口。
 

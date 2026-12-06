@@ -19,16 +19,16 @@
 
 ## 一、全局必读（★★★）
 
-| 文档                                                 | 主题                                                                                                                                                       | 何时读                             |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| [`architecture-core.md`](architecture-core.md)       | 核心架构内核：快照驱动、协议单源、安全边界、异步归属与持久化、命令/搜索/恢复状态、对话通信与任务完成、多对话并发、全局运行态                               | 任何跨端、协议、并发改动           |
-| [`architecture-ui.md`](architecture-ui.md)           | 界面状态与样式：计时与完成通知、侧栏历史与项目排序、工作树入口、消息操作、底栏用量与上下文曲线、后台任务通知与底栏状态、随手问、主题、CSS 分层、中央列几何 | 动样式/主题/布局、侧栏与通知       |
-| [`architecture-runtime.md`](architecture-runtime.md) | 运行态：压缩期入站投递、子代理结算与派发预算、运行账本、问卷队列、引擎检测与 Codex/Claude 接入、工具/审批/后台任务桥接                                     | 动投递、子代理、审批与工具桥接     |
-| [`architecture-plugins.md`](architecture-plugins.md) | 插件内核：形态、协议、manifest、宿主扩展点、能力模型、内置插件与生命周期、MCP 项目运行态                                                                   | 动插件内核、权限与能力声明         |
-| [`architecture-tts.md`](architecture-tts.md)         | 统一 TTS 引擎中心：系统音色、插件注册、音频合成、网页播报与 QQ 自动语音回复                                                                                | 语音、TTS 引擎与音色、QQ 回复改动  |
-| [`agent-rules.md`](agent-rules.md)                   | 编码红线细则：协议与数据安全、工具提示词三处分离、UI 样式与对比度、运行态铁律、边界指针表                                                                  | 提交前自查；改样式/提示词/运行态前 |
-| [`development.md`](development.md)                   | 开发工作流：常用命令、CI 矩阵、编码约定、AGENTS.md 索引约定、斜杠命令目录、测试规范                                                                        | 每天；动测试或无把握的写法时       |
-| [`directory-reference.md`](directory-reference.md)   | 目录树参考：每个文件干什么（★ 标单源/入口）                                                                                                                | 找文件、判断该改哪一层             |
+| 文档                                                 | 主题                                                                                                                                                                     | 何时读                             |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| [`architecture-core.md`](architecture-core.md)       | 核心架构内核：快照驱动、协议单源、安全边界、异步归属与持久化、命令/搜索/恢复状态、对话通信与任务完成、多对话并发、全局运行态                                             | 任何跨端、协议、并发改动           |
+| [`architecture-ui.md`](architecture-ui.md)           | 界面状态与样式：计时与完成通知、侧栏历史与项目排序、工作树入口、消息操作、底栏用量与上下文曲线、后台任务通知与底栏状态、随手问、全局字号缩放、主题、CSS 分层、中央列几何 | 动样式/主题/布局、侧栏与通知       |
+| [`architecture-runtime.md`](architecture-runtime.md) | 运行态：压缩期入站投递、子代理结算与派发预算、运行账本、问卷队列、引擎检测与 Codex/Claude 接入、工具/审批/后台任务桥接                                                   | 动投递、子代理、审批与工具桥接     |
+| [`architecture-plugins.md`](architecture-plugins.md) | 插件内核：形态、协议、manifest、宿主扩展点、能力模型、内置插件与生命周期、MCP 项目运行态                                                                                 | 动插件内核、权限与能力声明         |
+| [`architecture-tts.md`](architecture-tts.md)         | 统一 TTS 引擎中心：系统音色、插件注册、音频合成、网页播报与 QQ 自动语音回复                                                                                              | 语音、TTS 引擎与音色、QQ 回复改动  |
+| [`agent-rules.md`](agent-rules.md)                   | 编码红线细则：协议与数据安全、工具提示词三处分离、UI 样式与对比度、运行态铁律、边界指针表                                                                                | 提交前自查；改样式/提示词/运行态前 |
+| [`development.md`](development.md)                   | 开发工作流：常用命令、CI 矩阵、编码约定、AGENTS.md 索引约定、斜杠命令目录、测试规范                                                                                      | 每天；动测试或无把握的写法时       |
+| [`directory-reference.md`](directory-reference.md)   | 目录树参考：每个文件干什么（★ 标单源/入口）                                                                                                                              | 找文件、判断该改哪一层             |
 
 ## 二、模块专题（★★）
 
@@ -91,7 +91,7 @@
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | 改跨端协议 / 快照 / 会话     | `architecture-core.md` → `agent-rules.md`（协议与数据安全）                                                                 |
 | 加或改工具                   | `agent-rules.md`（工具与提示词）→ `tool-context-budget.md` → `architecture-system-prompt.md`                                |
-| 改样式 / 主题 / 布局         | `agent-rules.md`（UI 布局与样式）→ `architecture-ui.md`（主题、CSS 分层、中央列几何）                                       |
+| 改样式 / 主题 / 布局         | `agent-rules.md`（UI 布局与样式）→ `architecture-ui.md`（主题、CSS 分层、中央列几何、全局字号缩放）                         |
 | 动终端 / bash                | `architecture-terminal.md` → `agent-rules.md`（命令与恢复状态边界）                                                         |
 | 动画布 / 图形工作流          | `architecture-canvas.md` → `root-cause-boundaries.md`                                                                       |
 | 动 Bot 独立化 / 记忆         | `agent-bot-design.md` → `device-collaboration.md` → `tool-context-budget.md`                                                |

@@ -25,6 +25,7 @@ import type { ThemeInfo } from "../../theme";
 import { saveTitleSettings, useProjectTitle } from "../../title-settings";
 import { formatTokenDraft, parseTokenInput } from "../../token-input";
 import type { UiSettingsState } from "../../types";
+import { resetUiScale, saveUiScale, UI_SCALE_MAX, UI_SCALE_MIN, useUiScale } from "../../ui-scale";
 import { fileToWallpaperUrl, sanitizeWallpaperUrl, saveWallpaperSettings, useWallpaperSettings } from "../../wallpaper";
 import { AuthSessionSection } from "../AuthSessionSection";
 import { CommunityThemesSection } from "../CommunityThemesSection";
@@ -89,6 +90,7 @@ export function DisplayTab({
 	const projectTitle = useProjectTitle();
 	const faviconSettings = useFaviconSettings();
 	const wallpaper = useWallpaperSettings();
+	const uiScale = useUiScale();
 
 	const [wallpaperDraft, setWallpaperDraft] = useState(wallpaper.url);
 	const wallpaperFocus = useRef(false);
@@ -706,6 +708,25 @@ export function DisplayTab({
 						</div>
 					)}
 				</div>
+				<hr className="set-sep" />
+				<FieldRow label={t("uiScaleTitle")} tip={t("uiScaleDesc")} htmlFor="ui-scale">
+					<div className="ui-scale-row">
+						<input
+							id="ui-scale"
+							className="ui-scale-range"
+							type="range"
+							min={Math.round(UI_SCALE_MIN * 100)}
+							max={Math.round(UI_SCALE_MAX * 100)}
+							step={5}
+							value={Math.round(uiScale * 100)}
+							onChange={(e) => saveUiScale(Number(e.target.value) / 100)}
+						/>
+						<output className="ui-scale-value">{Math.round(uiScale * 100)}%</output>
+						<button type="button" className="btn" onClick={() => resetUiScale()}>
+							{t("uiScaleReset")}
+						</button>
+					</div>
+				</FieldRow>
 				{onThemeChange && onReloadThemes && (
 					<>
 						<hr className="set-sep" />

@@ -1,0 +1,38 @@
+/*
+ * 全局界面字号的**令牌表**（issue #1100）：界面 CSS 里所有绝对字号都写令牌（`--fs-<原 px>`），
+ * 值 = 原 px × `--ui-scale`（0.75–2，由 web/src/ui-scale.ts 写在 <html> 上）。
+ * 根 font-size 同步缩放，让 em/rem 字号（含内联样式与插件）一起跟随。
+ * 画布（styles/canvas.css）与文件预览（styles/file-preview.css）自带缩放，不参与 —— 它们的 px 是内容坐标。
+ * 禁在主题里定义 `--ui-scale` 或 `--fs-*`：那会让「独立于主题」当场失效（守卫：tests/unit/font-scale-tokens.test.ts）。
+ */
+:root {
+	--ui-scale: 1;
+	font-size: calc(16px * var(--ui-scale));
+	--fs-9: calc(9px * var(--ui-scale));
+	--fs-9-5: calc(9.5px * var(--ui-scale));
+	--fs-10: calc(10px * var(--ui-scale));
+	--fs-10-5: calc(10.5px * var(--ui-scale));
+	--fs-11: calc(11px * var(--ui-scale));
+	--fs-11-5: calc(11.5px * var(--ui-scale));
+	--fs-12: calc(12px * var(--ui-scale));
+	--fs-12-5: calc(12.5px * var(--ui-scale));
+	--fs-13: calc(13px * var(--ui-scale));
+	--fs-13-5: calc(13.5px * var(--ui-scale));
+	--fs-14: calc(14px * var(--ui-scale));
+	--fs-14-5: calc(14.5px * var(--ui-scale));
+	--fs-15: calc(15px * var(--ui-scale));
+	--fs-16: calc(16px * var(--ui-scale));
+	--fs-17: calc(17px * var(--ui-scale));
+	--fs-18: calc(18px * var(--ui-scale));
+	--fs-19: calc(19px * var(--ui-scale));
+	--fs-20: calc(20px * var(--ui-scale));
+	--fs-21: calc(21px * var(--ui-scale));
+	--fs-22: calc(22px * var(--ui-scale));
+	--fs-24: calc(24px * var(--ui-scale));
+	--fs-25: calc(25px * var(--ui-scale));
+	--fs-26: calc(26px * var(--ui-scale));
+	--fs-28: calc(28px * var(--ui-scale));
+	--fs-32: calc(32px * var(--ui-scale));
+	--fs-34: calc(34px * var(--ui-scale));
+	--fs-40: calc(40px * var(--ui-scale));
+}

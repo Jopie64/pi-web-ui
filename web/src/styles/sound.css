@@ -50,14 +50,14 @@
 }
 
 .sound-name {
-	font-size: 13px;
+	font-size: var(--fs-13);
 	color: var(--text);
 	white-space: nowrap;
 	flex-shrink: 0;
 }
 
 .sound-desc {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	color: var(--text-faint);
 	white-space: nowrap;
 	overflow: hidden;
@@ -74,7 +74,7 @@
 }
 
 .sound-hint {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	line-height: 1.5;
 	color: var(--text-faint);
 	padding: 0 10px 6px;
@@ -108,7 +108,7 @@
 	border-radius: 6px;
 	background: var(--bg-elev);
 	color: var(--text-dim);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	padding: 2px 8px;
 	cursor: pointer;
 	transition:
@@ -144,7 +144,7 @@
 	cursor: pointer;
 }
 .sound-vol-num {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	color: var(--text-faint);
 	min-width: 34px;
 	text-align: right;

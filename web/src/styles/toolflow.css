@@ -14,7 +14,7 @@
 	display: flex;
 	gap: 6px;
 	margin-left: auto;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-dim);
 }
 .toolflow-count {
@@ -45,7 +45,7 @@
 	border: none;
 	outline: none;
 	color: var(--text);
-	font-size: 13px;
+	font-size: var(--fs-13);
 }
 .toolflow-cat {
 	border: 1px solid var(--border-soft);
@@ -60,22 +60,22 @@
 	align-items: center;
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--border-soft);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-dim);
 }
 .toolflow-chead b {
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	color: var(--text);
 }
 .toolflow-chead .sub {
 	color: var(--text-faint);
-	font-size: 11px;
+	font-size: var(--fs-11);
 }
 .toolflow-chead .nums {
 	margin-left: auto;
 	display: flex;
 	gap: 8px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 }
 .toolflow-flow {
 	display: flex;
@@ -103,7 +103,7 @@
 }
 .toolflow-chip .nm {
 	font-family: ui-monospace, Menlo, monospace;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -112,7 +112,7 @@
 	align-items: center;
 }
 .toolflow-chip .st {
-	font-size: 10px;
+	font-size: var(--fs-10);
 	margin-top: 3px;
 	color: var(--text-dim);
 	display: flex;
@@ -162,7 +162,7 @@
 	cursor: not-allowed;
 }
 .toolflow-chip .plug {
-	font-size: 9px;
+	font-size: var(--fs-9);
 	color: var(--accent);
 	border: 1px solid var(--accent);
 	border-radius: 4px;
@@ -174,7 +174,7 @@
 	position: absolute;
 	top: 5px;
 	right: 6px;
-	font-size: 10px;
+	font-size: var(--fs-10);
 	color: var(--text-faint);
 	background: none;
 	border: none;

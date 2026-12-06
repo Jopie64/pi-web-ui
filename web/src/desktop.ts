@@ -57,6 +57,16 @@ export interface DesktopSystemIntegrationBridge {
 	openWithSystem: (path: string) => Promise<boolean>;
 }
 
+/**
+ * 全局字号缩放的壳侧落地端（issue #1100）：壳用整窗 Chromium 缩放执行同一份倍率。
+ * 两个方法都按可选处理——壳可能比界面旧，没有就退回 CSS 令牌路径。
+ */
+export interface DesktopUiScaleBridge {
+	set: (scale: number) => Promise<boolean>;
+	/** 壳把 Ctrl+= / Ctrl+- / Ctrl+0 的档位转过来（判定单源在 desktop/window-shortcuts.ts）。 */
+	onStep?: (cb: (step: number) => void) => (() => void) | void;
+}
+
 /** 浏览器外壳右键「引用到输入框」推过来的东西：标签页（标题 + 地址）与可选的选段。 */
 export interface DesktopBrowserReference {
 	tabId?: string;
@@ -77,6 +87,7 @@ export interface DesktopShellWindow {
 		updater?: unknown;
 		browser?: DesktopBrowserBridge;
 		systemIntegration?: DesktopSystemIntegrationBridge;
+		uiScale?: DesktopUiScaleBridge;
 		onOpenFiles?: (cb: (payload: { files: string[] }) => void) => () => void;
 		/** 浏览器标签页 / 选中文字「引用到输入框」（外壳右键 → 主进程 → 这里） */
 		onBrowserReference?: (cb: (payload: DesktopBrowserReference) => void) => () => void;
@@ -128,6 +139,15 @@ export function getDesktopSystemIntegrationBridge(win?: unknown): DesktopSystemI
 		(typeof window === "undefined" ? undefined : (window as unknown as DesktopShellWindow));
 	const bridge = w?.piDesktop?.systemIntegration;
 	return bridge && typeof bridge.get === "function" && typeof bridge.apply === "function" ? bridge : null;
+}
+
+/** 字号缩放的壳桥：只有注入且带 set 才算可用（旧版壳什么都不做）。 */
+export function getDesktopUiScaleBridge(win?: unknown): DesktopUiScaleBridge | null {
+	const w =
+		(win as DesktopShellWindow | undefined) ??
+		(typeof window === "undefined" ? undefined : (window as unknown as DesktopShellWindow));
+	const bridge = w?.piDesktop?.uiScale;
+	return bridge && typeof bridge.set === "function" ? bridge : null;
 }
 
 /** 主进程推来的「双击文件」事件（shell 页与 Agent 页都装了 preload，只有 Agent 页会订阅）。 */

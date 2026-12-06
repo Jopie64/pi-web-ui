@@ -59,7 +59,7 @@ export function RollbackDialog() {
 				</div>
 
 				<div className="tool-info-body" style={{ padding: "16px 20px" }}>
-					<p style={{ margin: "0 0 16px 0", fontSize: 14, lineHeight: 1.6 }}>{t("rollbackConfirm")}</p>
+					<p style={{ margin: "0 0 16px 0", fontSize: "var(--fs-14)", lineHeight: 1.6 }}>{t("rollbackConfirm")}</p>
 
 					<label
 						style={{
@@ -82,10 +82,10 @@ export function RollbackDialog() {
 							style={{ marginTop: 3, cursor: "pointer" }}
 						/>
 						<div>
-							<div style={{ fontWeight: 600, fontSize: 13, color: "var(--text, #e2e8f0)" }}>
+							<div style={{ fontWeight: 600, fontSize: "var(--fs-13)", color: "var(--text, #e2e8f0)" }}>
 								{t("rollbackRestoreWorkspace")}
 							</div>
-							<div style={{ fontSize: 12, color: "var(--text-dim, #9aa1b4)", marginTop: 2 }}>
+							<div style={{ fontSize: "var(--fs-12)", color: "var(--text-dim, #9aa1b4)", marginTop: 2 }}>
 								{t("rollbackRestoreWorkspaceTip")}
 							</div>
 						</div>

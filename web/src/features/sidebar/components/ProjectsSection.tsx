@@ -511,7 +511,7 @@ export function ProjectsSection({
 										focusComposer();
 									}}
 								>
-									<FiMessageSquare style={{ fontSize: "13px" }} />
+									<FiMessageSquare style={{ fontSize: "var(--fs-13)" }} />
 									<span>{t("newChatAction")}</span>
 								</button>
 								{onCreateCli && (!tabs || tabs.includes("terminal")) && (
@@ -523,7 +523,7 @@ export function ProjectsSection({
 											onCreateCli(cwd);
 										}}
 									>
-										<FiTerminal style={{ fontSize: "13px" }} />
+										<FiTerminal style={{ fontSize: "var(--fs-13)" }} />
 										<span>{t("nativeCliCreateCustom")}</span>
 									</button>
 								)}
@@ -536,7 +536,7 @@ export function ProjectsSection({
 										setProjectPickerOpen(true);
 									}}
 								>
-									<FiHardDrive style={{ fontSize: "13px" }} />
+									<FiHardDrive style={{ fontSize: "var(--fs-13)" }} />
 									<span>{t("openLocalProject")}</span>
 								</button>
 								<button
@@ -548,7 +548,7 @@ export function ProjectsSection({
 										setProjectPickerOpen(true);
 									}}
 								>
-									<FiServer style={{ fontSize: "13px" }} />
+									<FiServer style={{ fontSize: "var(--fs-13)" }} />
 									<span>{t("openRemoteProject")}</span>
 								</button>
 								{onOpenSandboxModal && (
@@ -560,7 +560,7 @@ export function ProjectsSection({
 											onOpenSandboxModal();
 										}}
 									>
-										<LuFlaskConical style={{ fontSize: "13px" }} />
+										<LuFlaskConical style={{ fontSize: "var(--fs-13)" }} />
 										<span>{t("sandboxNewShort")}</span>
 									</button>
 								)}

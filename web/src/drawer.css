@@ -313,7 +313,7 @@
 		border-radius: 5px;
 		background: transparent;
 		color: var(--text-faint);
-		font-size: 11.5px;
+		font-size: var(--fs-11-5);
 		cursor: pointer;
 	}
 
@@ -364,7 +364,7 @@
 		padding: 0 8px;
 		border-radius: 6px;
 		color: var(--text-faint);
-		font-size: 11.5px;
+		font-size: var(--fs-11-5);
 		max-width: 190px;
 		position: relative;
 		background: transparent;
@@ -403,7 +403,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--fs-11);
 	}
 
 	.td-tab .td-dot {
@@ -462,7 +462,7 @@
 	}
 
 	.td-tab .td-exit {
-		font-size: 9.5px;
+		font-size: var(--fs-9-5);
 		color: var(--red);
 		flex: none;
 	}
@@ -475,7 +475,7 @@
 		border-radius: 4px;
 		color: var(--text);
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--fs-11);
 		padding: 1px 4px;
 	}
 
@@ -488,7 +488,7 @@
 		flex: none;
 		border-radius: 6px;
 		color: var(--text-faint);
-		font-size: 11px;
+		font-size: var(--fs-11);
 		background: transparent;
 		border: 0;
 		cursor: pointer;
@@ -500,7 +500,7 @@
 	}
 
 	.td-group .td-caret {
-		font-size: 9px;
+		font-size: var(--fs-9);
 		transition: rotate 0.2s ease;
 	}
 
@@ -510,7 +510,7 @@
 
 	.td-group .td-count {
 		font-family: var(--mono);
-		font-size: 9.5px;
+		font-size: var(--fs-9-5);
 		padding: 1px 4px;
 		border-radius: 4px;
 		background: var(--bg-elev3);
@@ -573,7 +573,7 @@
 		height: 24px;
 		padding: 0 2px;
 		font-family: var(--mono);
-		font-size: 10px;
+		font-size: var(--fs-10);
 		background: transparent;
 		color: var(--text-faint);
 	}
@@ -682,11 +682,11 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--fs-11);
 	}
 
 	.term-drawer .td-tabs .term-tab-exit {
-		font-size: 9.5px;
+		font-size: var(--fs-9-5);
 		color: var(--red);
 		flex: none;
 		margin-left: 2px;
@@ -729,12 +729,12 @@
 		border-radius: 4px;
 		color: var(--text);
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--fs-11);
 		padding: 1px 4px;
 	}
 
 	.term-drawer .td-empty-hint {
-		font-size: 11px;
+		font-size: var(--fs-11);
 		color: var(--text-faint);
 		padding: 0 6px;
 		white-space: nowrap;
@@ -804,13 +804,13 @@
 	}
 
 	.term-drawer .td-empty .td-empty-title {
-		font-size: 12.5px;
+		font-size: var(--fs-12-5);
 		color: var(--text-dim);
 	}
 
 	.term-drawer .td-empty .td-empty-sub {
 		font-family: var(--mono);
-		font-size: 10.5px;
+		font-size: var(--fs-10-5);
 	}
 
 	/* ============================ 底部抽屉：全宽 + 多标签 ============================ */
@@ -844,7 +844,7 @@
 		border-radius: 6px;
 		background: transparent;
 		color: var(--text-faint);
-		font-size: 11.5px;
+		font-size: var(--fs-11-5);
 		white-space: nowrap;
 		cursor: pointer;
 	}
@@ -983,7 +983,7 @@
 		background: var(--bg-elev2);
 		border: 1px solid var(--border);
 		font-family: var(--mono);
-		font-size: 11px;
+		font-size: var(--fs-11);
 		color: var(--text-dim);
 		min-width: 0;
 		max-width: 190px;
@@ -1086,7 +1086,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-family: var(--mono);
-		font-size: 11.5px;
+		font-size: var(--fs-11-5);
 	}
 
 	.gd-branch-text.mono {
@@ -1134,7 +1134,7 @@
 
 	.gd-branch-empty {
 		padding: 8px;
-		font-size: 11.5px;
+		font-size: var(--fs-11-5);
 		color: var(--text-faint);
 	}
 
@@ -1173,7 +1173,7 @@
 	.gd-titlebar .gd-actions .btn {
 		height: 24px;
 		padding: 0 7px;
-		font-size: 11px;
+		font-size: var(--fs-11);
 	}
 
 	.gd-seg {
@@ -1194,7 +1194,7 @@
 		height: 24px;
 		padding: 0 10px;
 		border-radius: 6px;
-		font-size: 11.5px;
+		font-size: var(--fs-11-5);
 		color: var(--text-faint);
 		background: transparent;
 		border: 0;
@@ -1218,7 +1218,7 @@
 
 	.gd-seg button .n {
 		font-family: var(--mono);
-		font-size: 9.5px;
+		font-size: var(--fs-9-5);
 		padding: 0 4px;
 		border-radius: 4px;
 		background: var(--bg-elev3);
@@ -1279,7 +1279,7 @@
 		border: 0;
 		background: transparent;
 		color: var(--text);
-		font-size: 12.5px;
+		font-size: var(--fs-12-5);
 		padding: 8px 10px 4px;
 		min-height: 34px;
 	}
@@ -1348,7 +1348,7 @@
 	.gd-commit-bar .commit-row .btn {
 		height: 24px;
 		padding: 0 8px;
-		font-size: 11px;
+		font-size: var(--fs-11);
 	}
 
 	.gd-commit-bar .gd-foot {
@@ -1356,7 +1356,7 @@
 		align-items: center;
 		gap: 8px;
 		margin-top: 6px;
-		font-size: 10.5px;
+		font-size: var(--fs-10-5);
 		color: var(--text-faint);
 		min-width: 0;
 	}
@@ -1369,7 +1369,7 @@
 		background: transparent;
 		border: 0;
 		cursor: pointer;
-		font-size: 10.5px;
+		font-size: var(--fs-10-5);
 		min-width: 0;
 	}
 
@@ -1392,7 +1392,7 @@
 	}
 
 	.scm-view .scm-file-path {
-		font-size: 11px;
+		font-size: var(--fs-11);
 	}
 
 	/* ============================ 手机端：全屏 sheet ============================ */

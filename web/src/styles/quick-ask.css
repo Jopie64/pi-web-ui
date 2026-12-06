@@ -65,7 +65,7 @@
 	box-shadow:
 		0 14px 44px #0003,
 		0 2px 8px #0002;
-	font-size: 14px;
+	font-size: var(--fs-14);
 	line-height: 1.7;
 }
 .quick-ask-header {
@@ -93,7 +93,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	color: var(--text-dim);
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 500;
 }
 .quick-ask-header-actions {
@@ -154,12 +154,12 @@
 	padding: 7px 11px;
 	border-radius: 9px 9px 2px 9px;
 	background: var(--bg-elev);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	white-space: pre-wrap;
 }
 .quick-ask-answer {
 	color: var(--text);
-	font-size: 14px;
+	font-size: var(--fs-14);
 	line-height: 1.8;
 }
 .quick-ask-answer .md {
@@ -185,11 +185,11 @@
 	min-width: 0;
 	padding: 5px 0;
 	color: var(--text-muted);
-	font-size: 12px;
+	font-size: var(--fs-12);
 }
 .quick-ask-empty strong {
 	color: var(--text);
-	font-size: 14px;
+	font-size: var(--fs-14);
 	font-weight: 550;
 }
 .quick-ask-empty p {
@@ -204,7 +204,7 @@
 	gap: 7px;
 	margin: 6px 0 0;
 	color: var(--text-muted);
-	font-size: 10px;
+	font-size: var(--fs-10);
 }
 .quick-ask-stream-status > span {
 	width: 6px;
@@ -216,7 +216,7 @@
 .quick-ask-stopped {
 	margin: 6px 0;
 	color: var(--text-muted);
-	font-size: 11px;
+	font-size: var(--fs-11);
 }
 .quick-ask-error {
 	min-width: 0;
@@ -228,12 +228,12 @@
 	word-break: break-word;
 	background: color-mix(in srgb, var(--red-text) 5%, var(--bg-elev2));
 	color: var(--red-text);
-	font-size: 12px;
+	font-size: var(--fs-12);
 }
 .quick-ask-error p {
 	margin: 4px 0 0;
 	color: var(--text-dim);
-	font-size: 11px;
+	font-size: var(--fs-11);
 }
 .quick-ask-suggestions {
 	display: flex;
@@ -251,7 +251,7 @@
 	background: transparent;
 	color: var(--text-dim);
 	font: inherit;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	cursor: pointer;
 }
 .quick-ask-chip:hover {
@@ -278,7 +278,7 @@
 	background: transparent;
 	color: var(--text-dim);
 	font: inherit;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	overflow-wrap: anywhere;
 	word-break: break-word;
 	cursor: pointer;
@@ -321,7 +321,7 @@
 	background: transparent;
 	color: var(--text);
 	font: inherit;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	line-height: 1.7;
 }
 .quick-ask-composer textarea:focus-visible {
@@ -343,7 +343,7 @@
 	background: var(--bg-elev2);
 	color: var(--text);
 	box-shadow: 0 8px 28px #0003;
-	font-size: 11px;
+	font-size: var(--fs-11);
 }
 .quick-ask-menu-row {
 	display: flex;
@@ -370,7 +370,7 @@
 	padding: 7px 7px 2px;
 	border-top: 1px solid var(--border);
 	color: var(--text-muted);
-	font-size: 10px;
+	font-size: var(--fs-10);
 }
 .quick-ask-model > span {
 	min-width: 0;
@@ -405,7 +405,7 @@
 	min-width: 0;
 	padding: 5px 7px 2px;
 	color: var(--text-muted);
-	font-size: 9px;
+	font-size: var(--fs-9);
 	overflow-wrap: anywhere;
 	word-break: break-word;
 }
@@ -448,7 +448,7 @@
 	background: transparent;
 	color: var(--text-dim);
 	font: inherit;
-	font-size: 10px;
+	font-size: var(--fs-10);
 	cursor: pointer;
 }
 .quick-ask-references {
@@ -482,7 +482,7 @@
 	border-radius: 5px;
 	background: var(--bg-elev);
 	color: var(--text-dim);
-	font-size: 9px;
+	font-size: var(--fs-9);
 	line-height: 1.5;
 }
 .quick-ask-reference-tag > svg {
@@ -518,7 +518,7 @@
 	background: var(--bg-elev);
 	color: var(--text-dim);
 	font: inherit;
-	font-size: 9px;
+	font-size: var(--fs-9);
 	cursor: pointer;
 }
 .quick-ask-user .quick-ask-references {
@@ -529,7 +529,7 @@
 	overflow-wrap: anywhere;
 	word-break: break-word;
 	color: var(--text-dim);
-	font-size: 12px;
+	font-size: var(--fs-12);
 }
 .quick-ask-reference-status,
 .quick-ask-reference-error {
@@ -538,7 +538,7 @@
 	overflow-wrap: anywhere;
 	word-break: break-word;
 	color: var(--text-muted);
-	font-size: 11px;
+	font-size: var(--fs-11);
 }
 .quick-ask-reference-error {
 	color: var(--red-text);

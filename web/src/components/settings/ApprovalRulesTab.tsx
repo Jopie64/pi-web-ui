@@ -62,7 +62,7 @@ export function ApprovalRulesTab({ approvalRules }: { approvalRules?: UiApproval
 
 			{ruleDraft && (
 				<div className="rule-editor">
-					<div className="set-section-title" style={{ fontSize: 13, marginBottom: 4 }}>
+					<div className="set-section-title" style={{ fontSize: "var(--fs-13)", marginBottom: 4 }}>
 						{ruleIsNew ? t("approvalRuleNew") : `${t("approvalRuleEdit")} · ${ruleDraft.label}`}
 					</div>
 					<FieldRow label={t("approvalRuleLabel")}>
@@ -190,7 +190,7 @@ export function ApprovalRulesTab({ approvalRules }: { approvalRules?: UiApproval
 							{t("approvalRuleEnabled")}
 						</label>
 					</div>
-					{ruleError && <div style={{ color: "var(--red, #ef4444)", fontSize: 12 }}>{ruleError}</div>}
+					{ruleError && <div style={{ color: "var(--red, #ef4444)", fontSize: "var(--fs-12)" }}>{ruleError}</div>}
 					<div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
 						<button
 							type="button"
@@ -253,7 +253,7 @@ export function ApprovalRulesTab({ approvalRules }: { approvalRules?: UiApproval
 													? t("approvalRuleActionAllow")
 													: t("approvalRuleActionAsk")}
 										</span>
-										<strong style={{ fontSize: 13 }}>
+										<strong style={{ fontSize: "var(--fs-13)" }}>
 											{isZhLocale(locale) ? rule.label : rule.labelEn || rule.label}
 										</strong>
 										{isBuiltin && <span className="tpl-badge">{t("approvalRuleBuiltin")}</span>}
@@ -261,13 +261,13 @@ export function ApprovalRulesTab({ approvalRules }: { approvalRules?: UiApproval
 									</div>
 									<div className="set-hint" style={{ marginTop: 6, display: "flex", flexDirection: "column", gap: 3 }}>
 										<div style={{ display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
-											<span style={{ opacity: 0.85, fontSize: 11, fontFamily: "var(--mono)" }}>
+											<span style={{ opacity: 0.85, fontSize: "var(--fs-11)", fontFamily: "var(--mono)" }}>
 												[{rule.field} · {rule.match}]
 											</span>
 											{rule.match !== "outside_workspace" && <code className="rule-pattern-code">{rule.value}</code>}
 										</div>
 										{(rule.reason || rule.reasonEn) && (
-											<div style={{ opacity: 0.75, fontSize: 11 }}>
+											<div style={{ opacity: 0.75, fontSize: "var(--fs-11)" }}>
 												{isZhLocale(locale) ? rule.reason : rule.reasonEn || rule.reason}
 											</div>
 										)}

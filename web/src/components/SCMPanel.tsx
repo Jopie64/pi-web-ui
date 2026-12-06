@@ -478,7 +478,7 @@ export function ScmPanel({
 							<button
 								type="button"
 								className="scm-act"
-								style={{ width: "auto", padding: "0 6px", fontSize: 11 }}
+								style={{ width: "auto", padding: "0 6px", fontSize: "var(--fs-11)" }}
 								title={t("scmStashListTip")}
 								disabled={notRepo || stashLoading}
 								onClick={handleStashList}
@@ -505,7 +505,7 @@ export function ScmPanel({
 											<button
 												type="button"
 												className="scm-act"
-												style={{ width: "auto", padding: "0 5px", fontSize: 10.5 }}
+												style={{ width: "auto", padding: "0 5px", fontSize: "var(--fs-10-5)" }}
 												title={t("scmStashPopTip")}
 												onClick={() => handleStashPopWithRef(entry.ref)}
 											>
@@ -514,7 +514,7 @@ export function ScmPanel({
 											<button
 												type="button"
 												className="scm-act"
-												style={{ width: "auto", padding: "0 5px", fontSize: 10.5 }}
+												style={{ width: "auto", padding: "0 5px", fontSize: "var(--fs-10-5)" }}
 												title={t("scmStashApplyTip")}
 												onClick={() => handleStashApplyWithRef(entry.ref)}
 											>
@@ -523,7 +523,7 @@ export function ScmPanel({
 											<button
 												type="button"
 												className="scm-act"
-												style={{ width: "auto", padding: "0 5px", fontSize: 10.5 }}
+												style={{ width: "auto", padding: "0 5px", fontSize: "var(--fs-10-5)" }}
 												title={t("scmStashDropTip")}
 												onClick={() => handleStashDropWithRef(entry.ref)}
 											>
@@ -664,7 +664,7 @@ export function ScmPanel({
 								<button
 									type="button"
 									className="scm-act"
-									style={{ width: "auto", padding: "0 6px", fontSize: 11 }}
+									style={{ width: "auto", padding: "0 6px", fontSize: "var(--fs-11)" }}
 									title={t("scmDiffPrevTip")}
 									aria-label={t("scmDiffPrev")}
 									disabled={!prevFile}
@@ -675,7 +675,7 @@ export function ScmPanel({
 								<button
 									type="button"
 									className="scm-act"
-									style={{ width: "auto", padding: "0 6px", fontSize: 11 }}
+									style={{ width: "auto", padding: "0 6px", fontSize: "var(--fs-11)" }}
 									title={t("scmDiffNextTip")}
 									aria-label={t("scmDiffNext")}
 									disabled={!nextFile}
@@ -692,7 +692,7 @@ export function ScmPanel({
 								style={{
 									width: "auto",
 									padding: "0 6px",
-									fontSize: 11,
+									fontSize: "var(--fs-11)",
 									...(effectiveDiffView === "inline"
 										? { background: "var(--accent-soft)", borderColor: "var(--accent)" }
 										: {}),
@@ -708,7 +708,7 @@ export function ScmPanel({
 								style={{
 									width: "auto",
 									padding: "0 6px",
-									fontSize: 11,
+									fontSize: "var(--fs-11)",
 									...(effectiveDiffView === "side"
 										? { background: "var(--accent-soft)", borderColor: "var(--accent)" }
 										: {}),
@@ -725,7 +725,7 @@ export function ScmPanel({
 										display: "inline-flex",
 										alignItems: "center",
 										gap: 4,
-										fontSize: 11,
+										fontSize: "var(--fs-11)",
 										fontWeight: 400,
 										cursor: "pointer",
 									}}
@@ -741,7 +741,7 @@ export function ScmPanel({
 									style={{
 										width: "auto",
 										padding: "0 6px",
-										fontSize: 11,
+										fontSize: "var(--fs-11)",
 										...(showBlame ? { background: "var(--accent-soft)", borderColor: "var(--accent)" } : {}),
 									}}
 									title={t("scmBlameTip")}

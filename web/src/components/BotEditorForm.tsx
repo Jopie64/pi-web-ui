@@ -258,7 +258,7 @@ export function BotEditorForm({
 					}}
 				>
 					<span>{label}</span>
-					{count !== undefined && count > 0 && <span style={{ fontSize: "11px", opacity: 0.65 }}>{count}</span>}
+					{count !== undefined && count > 0 && <span style={{ fontSize: "var(--fs-11)", opacity: 0.65 }}>{count}</span>}
 				</button>
 			))}
 		</div>
@@ -317,14 +317,14 @@ export function BotEditorForm({
 								flexWrap: "wrap",
 							}}
 						>
-							<span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-dim)" }}>
+							<span style={{ fontSize: "var(--fs-12)", fontWeight: 500, color: "var(--text-dim)" }}>
 								{t("localBotPromptComposition")}
 							</span>
 							<div style={{ display: "inline-flex", gap: "4px", flexWrap: "wrap" }}>
 								<button
 									type="button"
 									className="dc-button"
-									style={{ padding: "3px 8px", fontSize: "11px" }}
+									style={{ padding: "3px 8px", fontSize: "var(--fs-11)" }}
 									disabled={busy}
 									onClick={() => updateSections([...BOT_PROMPT_SECTION_ORDER])}
 								>
@@ -333,7 +333,7 @@ export function BotEditorForm({
 								<button
 									type="button"
 									className="dc-button"
-									style={{ padding: "3px 8px", fontSize: "11px" }}
+									style={{ padding: "3px 8px", fontSize: "var(--fs-11)" }}
 									disabled={busy}
 									onClick={() => updateSections([])}
 								>
@@ -342,7 +342,7 @@ export function BotEditorForm({
 								<button
 									type="button"
 									className="dc-button"
-									style={{ padding: "3px 8px", fontSize: "11px" }}
+									style={{ padding: "3px 8px", fontSize: "var(--fs-11)" }}
 									disabled={busy}
 									onClick={() => updateSections([...DEFAULT_WITH_GLOBAL])}
 								>
@@ -389,14 +389,14 @@ export function BotEditorForm({
 								gap: "8px",
 							}}
 						>
-							<span style={{ fontSize: "12px", fontWeight: 500, color: "var(--text-dim)" }}>
+							<span style={{ fontSize: "var(--fs-12)", fontWeight: 500, color: "var(--text-dim)" }}>
 								{t("localBotPromptFullPreview")}
 								{promptPreview ? ` (≈${promptPreview.totalTokens} tokens)` : ""}
 							</span>
 							<button
 								type="button"
 								className="dc-button"
-								style={{ padding: "3px 8px", fontSize: "11px" }}
+								style={{ padding: "3px 8px", fontSize: "var(--fs-11)" }}
 								disabled={!promptPreview?.full}
 								onClick={() => {
 									if (promptPreview?.full) void copyPrompt(promptPreview.full);
@@ -421,7 +421,7 @@ export function BotEditorForm({
 								minHeight: isInline ? undefined : "88px",
 								opacity: previewLoading ? 0.75 : 1,
 								fontFamily: "var(--mono)",
-								fontSize: "11.5px",
+								fontSize: "var(--fs-11-5)",
 								lineHeight: 1.5,
 								padding: "8px 10px",
 								background: "var(--bg-elev)",

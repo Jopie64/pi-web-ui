@@ -103,7 +103,7 @@ export function AuthSessionSection() {
 					</button>
 				)}
 			</div>
-			{error && <div style={{ color: "var(--red-text)", fontSize: 12, marginBottom: 8 }}>{error}</div>}
+			{error && <div style={{ color: "var(--red-text)", fontSize: "var(--fs-12)", marginBottom: 8 }}>{error}</div>}
 			{data.sessions.length > 0 && (
 				<div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
 					{data.sessions.map((s) => (
@@ -117,7 +117,7 @@ export function AuthSessionSection() {
 								padding: "6px 10px",
 								borderRadius: 6,
 								background: "var(--bg-elev2)",
-								fontSize: 12,
+								fontSize: "var(--fs-12)",
 								minWidth: 0,
 							}}
 						>

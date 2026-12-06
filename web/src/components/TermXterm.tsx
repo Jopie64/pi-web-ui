@@ -9,6 +9,7 @@ import { useI18n } from "../i18n";
 import { appSend } from "../app-globals";
 import type { TerminalOwnerKind } from "../terminal-bridge";
 import { terminalQuoteText, terminalViewportText } from "../terminal-quote";
+import { scaledFontPx, useUiScale } from "../ui-scale";
 
 function stripExitBanner(data: string): { clean: string; exitCode: number | null } {
 	let exitCode: number | null = null;
@@ -54,6 +55,9 @@ interface TermXtermProps {
 	) => () => void;
 }
 
+/** xterm 基准字号；实际用的是它 × 全局倍率（`scaledFontPx`）。 */
+const TERM_FONT_PX = 13;
+
 export function TermXterm({
 	conversationId,
 	terminalId,
@@ -65,6 +69,7 @@ export function TermXterm({
 	onReady,
 	onContextRequest,
 }: TermXtermProps) {
+	const uiScale = useUiScale();
 	const containerRef = useRef<HTMLDivElement>(null);
 	const termRef = useRef<{ term: Terminal; fit: FitAddon } | null>(null);
 	const onReadyRef = useRef(onReady);
@@ -80,7 +85,7 @@ export function TermXterm({
 		const term = new Terminal({
 			theme: buildTermTheme(),
 			fontFamily: '"SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace',
-			fontSize: 13,
+			fontSize: scaledFontPx(TERM_FONT_PX),
 			cursorBlink: true,
 			scrollback: 8000,
 		});
@@ -288,6 +293,25 @@ export function TermXterm({
 		return () => cancelAnimationFrame(raf);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [active]);
+
+	useEffect(() => {
+		const inst = termRef.current;
+		const container = containerRef.current;
+		if (!inst) return;
+		inst.term.options.fontSize = scaledFontPx(TERM_FONT_PX, uiScale);
+		if (!container || container.offsetWidth <= 0 || container.offsetHeight <= 0) return;
+		try {
+			inst.fit.fit();
+			appSend({
+				type: "terminal_resize",
+				terminalId,
+				conversationId: routeConversationId,
+				ownerKind,
+				cols: inst.term.cols,
+				rows: inst.term.rows,
+			});
+		} catch {}
+	}, [uiScale]);
 
 	const { t } = useI18n();
 	const lastRunning = useRef<boolean | undefined>(undefined);

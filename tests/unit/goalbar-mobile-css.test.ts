@@ -131,7 +131,7 @@ describe("目标条窄屏排版", () => {
 	it("手机：标题独占首行 + 动作按钮平分宽度", () => {
 		expect(bodyOf(".goalbar-lead", true)).toMatch(/flex:\s*1 1 100%/);
 		expect(bodyOf(".goalbar-row > .goalbar-btn", true)).toMatch(/flex:\s*1 1 auto/);
-		expect(bodyOf(".goalbar-lead", true)).toMatch(/font-size:\s*12\.5px/);
+		expect(bodyOf(".goalbar-lead", true)).toMatch(/font-size:\s*var\(--fs-12-5\)/);
 	});
 
 	it("手机：配置 chip 并排一行（模型/轮数同款方框，分隔线隐藏）", () => {

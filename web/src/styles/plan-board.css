@@ -7,7 +7,7 @@
 	background: var(--bg-elev);
 	border: 1px solid var(--border);
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
-	font-size: 13px;
+	font-size: var(--fs-13);
 	position: relative;
 	overflow: hidden;
 }
@@ -30,13 +30,13 @@
 	flex: none;
 	display: inline-flex;
 	align-items: center;
-	font-size: 13px;
+	font-size: var(--fs-13);
 }
 
 .plan-board-mini-text {
 	flex: 1 1 auto;
 	min-width: 0;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text);
 	white-space: nowrap;
 	overflow: hidden;
@@ -45,7 +45,7 @@
 
 .plan-board-mini-count {
 	flex: none;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 600;
 	color: var(--text-dim);
 	font-variant-numeric: tabular-nums;
@@ -107,7 +107,7 @@
 	color: inherit;
 	cursor: pointer;
 	padding: 0 1px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	line-height: 1;
 }
 .delegate-badge-open:hover {
@@ -144,7 +144,7 @@
 	overscroll-behavior: contain;
 	-webkit-overflow-scrolling: touch;
 	padding: 4px 28px 4px 6px;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	line-height: 1.5;
 	overflow-wrap: anywhere;
 	word-break: break-word;
@@ -159,17 +159,17 @@
 }
 
 .plan-board-markdown h1 {
-	font-size: 14px;
+	font-size: var(--fs-14);
 	margin: 6px 0 4px;
 }
 
 .plan-board-markdown h2 {
-	font-size: 13px;
+	font-size: var(--fs-13);
 	margin: 6px 0 4px;
 }
 
 .plan-board-markdown h3 {
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	margin: 4px 0 2px;
 }
 
@@ -220,7 +220,7 @@
 	background: none;
 	color: var(--text-dim);
 	cursor: pointer;
-	font-size: 13px;
+	font-size: var(--fs-13);
 	transition: color 0.12s ease;
 }
 .plan-board-status:hover {
@@ -261,7 +261,7 @@
 }
 .plan-board-row-idx {
 	flex: none;
-	font-size: 11.5px;
+	font-size: var(--fs-11-5);
 	color: var(--text-dim);
 	font-variant-numeric: tabular-nums;
 }
@@ -320,7 +320,7 @@
 	border: none;
 	background: transparent;
 	color: var(--text);
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	font-family: inherit;
 	outline: none;
 }

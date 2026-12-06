@@ -97,6 +97,9 @@ interface ModelConfigModalProps {
 	onClose: () => void;
 }
 
+/** 侧栏 meta（模型数 / key 数）：10.5px 走全局字号令牌。 */
+const META_STYLE = { fontSize: "var(--fs-10-5)", color: "var(--text-faint)", fontFamily: "var(--mono)" } as const;
+
 export function ModelConfigModal({
 	providers,
 	providerStatus,
@@ -216,7 +219,7 @@ export function ModelConfigModal({
 									borderRadius: 6,
 									background: "rgba(251, 191, 36, 0.08)",
 									border: "1px solid rgba(251, 191, 36, 0.3)",
-									fontSize: 11.5,
+									fontSize: "var(--fs-11-5)",
 									color: "var(--amber)",
 								}}
 								title={t("defaultModelLabel", { model: defaultModel })}
@@ -240,7 +243,7 @@ export function ModelConfigModal({
 										border: "none",
 										color: "var(--amber)",
 										cursor: "pointer",
-										fontSize: 10,
+										fontSize: "var(--fs-10)",
 										padding: "0 2px",
 										opacity: 0.7,
 									}}
@@ -279,7 +282,7 @@ export function ModelConfigModal({
 						style={{
 							padding: "6px 20px",
 							background: "var(--bg-elev2)",
-							fontSize: 12,
+							fontSize: "var(--fs-12)",
 							borderBottom: "1px solid var(--border-soft)",
 						}}
 					>
@@ -308,7 +311,7 @@ export function ModelConfigModal({
 						<div className="studio-sidebar-section">
 							<span className="studio-sidebar-title">{t("customProvidersCount", { n: providers.length })}</span>
 							{providers.length === 0 && (
-								<div style={{ fontSize: 11.5, color: "var(--text-faint)", padding: "6px 8px" }}>
+								<div style={{ fontSize: "var(--fs-11-5)", color: "var(--text-faint)", padding: "6px 8px" }}>
 									{t("noCustomProviders")}
 								</div>
 							)}
@@ -329,9 +332,7 @@ export function ModelConfigModal({
 											<span className="studio-nav-dot configured" />
 											<span>{p.name || p.providerId}</span>
 										</span>
-										<span style={{ fontSize: 10.5, color: "var(--text-faint)", fontFamily: "var(--mono)" }}>
-											{p.models.length}m
-										</span>
+										<span style={META_STYLE}>{p.models.length}m</span>
 									</div>
 								);
 							})}
@@ -355,11 +356,7 @@ export function ModelConfigModal({
 											<span className={`studio-nav-dot ${p.configured ? "configured" : ""}`} />
 											<span>{p.name}</span>
 										</span>
-										{pkeys.length > 0 && (
-											<span style={{ fontSize: 10.5, color: "var(--text-faint)", fontFamily: "var(--mono)" }}>
-												{pkeys.length}k
-											</span>
-										)}
+										{pkeys.length > 0 && <span style={META_STYLE}>{pkeys.length}k</span>}
 									</div>
 								);
 							})}
@@ -518,7 +515,7 @@ export function ModelConfigModal({
 
 								<div style={{ marginTop: 8 }}>
 									<div className="model-section-head">
-										<span className="form-section-title" style={{ fontSize: 13, fontWeight: 600 }}>
+										<span className="form-section-title" style={{ fontSize: "var(--fs-13)", fontWeight: 600 }}>
 											{t("modelMatrixCount", { n: editing.models.filter((m) => m.id.trim()).length })}
 										</span>
 										<div className="model-section-actions">
@@ -913,7 +910,7 @@ export function ModelConfigModal({
 																	{m.customExtraBody && (
 																		<span
 																			style={{
-																				fontSize: "10.5px",
+																				fontSize: "var(--fs-10-5)",
 																				color: validateJsonString(m.customExtraBody, t).valid
 																					? "var(--green, #22c55e)"
 																					: "var(--red, #ef4444)",
@@ -1072,7 +1069,7 @@ export function ModelConfigModal({
 
 										{p.supportsApiKey && (
 											<div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-												<span style={{ fontSize: 12.5, fontWeight: 600 }}>{t("apiKeyManagement")}</span>
+												<span style={{ fontSize: "var(--fs-12-5)", fontWeight: 600 }}>{t("apiKeyManagement")}</span>
 												<div className="provider-keys">
 													{pkeys.length === 0 && <div className="provider-key-empty">{t("noKeyYet")}</div>}
 													{pkeys.map((k) => (
@@ -1138,7 +1135,7 @@ export function ModelConfigModal({
 													border: "1px dashed var(--border-soft)",
 												}}
 											>
-												<span style={{ fontSize: 12, fontWeight: 600, display: "block", marginBottom: 8 }}>
+												<span style={{ fontSize: "var(--fs-12)", fontWeight: 600, display: "block", marginBottom: 8 }}>
 													{t("addBuiltinOverlay")}
 												</span>
 												<div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -1167,7 +1164,11 @@ export function ModelConfigModal({
 												</div>
 												{appendMsg && (
 													<span
-														style={{ fontSize: 12, color: appendMsg.ok ? "var(--green)" : "var(--red)", marginTop: 6 }}
+														style={{
+															fontSize: "var(--fs-12)",
+															color: appendMsg.ok ? "var(--green)" : "var(--red)",
+															marginTop: 6,
+														}}
 													>
 														{appendMsg.text}
 													</span>

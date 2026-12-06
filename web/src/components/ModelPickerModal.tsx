@@ -93,7 +93,7 @@ export const ModelPickerModal = memo(function ModelPickerModal({
 						<button
 							type="button"
 							className="ghost dd-header-btn"
-							style={{ border: 0, cursor: "pointer", fontSize: 16 }}
+							style={{ border: 0, cursor: "pointer", fontSize: "var(--fs-16)" }}
 							onClick={onClose}
 							title={t("close")}
 						>

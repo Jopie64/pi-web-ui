@@ -1144,7 +1144,7 @@ export function WorkspaceShell({
 																border: "1px solid var(--border)",
 																background: "var(--bg-elev2)",
 																color: "var(--text-muted)",
-																fontSize: "13px",
+																fontSize: "var(--fs-13)",
 															}}
 														>
 															<span>请先打开一个项目再开始对话</span>

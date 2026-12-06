@@ -45,7 +45,7 @@ function renderSideCell(cell: SideCell, showNos: boolean, key: string | number) 
 				background: bg,
 				color: fg,
 				fontFamily: "var(--mono)",
-				fontSize: "12.5px",
+				fontSize: "var(--fs-12-5)",
 				lineHeight: 1.55,
 			}}
 		>

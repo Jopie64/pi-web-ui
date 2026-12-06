@@ -13,7 +13,7 @@
 	background: var(--bg-elev);
 	border: 1px solid var(--border);
 	border-radius: 10px;
-	font-size: 12px;
+	font-size: var(--fs-12);
 }
 .question-queue-item {
 	display: flex;
@@ -127,7 +127,7 @@
 
 .dialog-badge {
 	flex-shrink: 0;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 700;
 	color: var(--accent);
 	border: 1px solid var(--accent);
@@ -139,7 +139,7 @@
 .question-conv-title {
 	flex-shrink: 1;
 	min-width: 0;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 600;
 	color: var(--text-dim);
 	background: var(--bg-elev);
@@ -154,7 +154,7 @@
 
 .question-timer {
 	flex-shrink: 0;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	color: var(--text-dim);
 	font-variant-numeric: tabular-nums;
 	white-space: nowrap;
@@ -162,7 +162,7 @@
 
 .question-progress {
 	flex-shrink: 0;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 700;
 	color: var(--text-dim);
 	font-variant-numeric: tabular-nums;
@@ -172,7 +172,7 @@
 .dialog-title {
 	flex: 1;
 	min-width: 0;
-	font-size: 13px;
+	font-size: var(--fs-13);
 	font-weight: 700;
 	color: var(--text);
 	white-space: nowrap;
@@ -181,7 +181,7 @@
 }
 
 .dialog-prompt {
-	font-size: 13px;
+	font-size: var(--fs-13);
 	color: var(--text);
 	line-height: 1.5;
 	white-space: pre-wrap;
@@ -197,7 +197,7 @@
 	border: none;
 	color: var(--text-faint);
 	cursor: pointer;
-	font-size: 14px;
+	font-size: var(--fs-14);
 	line-height: 1;
 	padding: 5px 8px;
 	border-radius: 6px;
@@ -227,7 +227,7 @@
 	border: none;
 	color: var(--text-faint);
 	cursor: pointer;
-	font-size: 13px;
+	font-size: var(--fs-13);
 	line-height: 1;
 	padding: 4px 6px;
 	border-radius: 6px;
@@ -243,7 +243,7 @@
 .question-collapsed-preview {
 	flex: 1;
 	min-width: 0;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-dim);
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -280,7 +280,7 @@
 .dialog-opt-badge {
 	flex-shrink: 0;
 	font-family: var(--mono);
-	font-size: 10.5px;
+	font-size: var(--fs-10-5);
 	font-weight: 700;
 	line-height: 1;
 	padding: 2px 5px;
@@ -322,7 +322,7 @@
 	background: none;
 	border: none;
 	padding: 2px 4px;
-	font-size: 11.5px;
+	font-size: var(--fs-11-5);
 	color: var(--text-faint);
 	cursor: pointer;
 	display: inline-flex;
@@ -342,7 +342,7 @@
 }
 .dialog-reject-input {
 	flex: 1;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	padding: 6px 10px;
 }
 
@@ -361,7 +361,7 @@
 	border-bottom: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
 	color: var(--amber-text, #f59e0b);
 	padding: 5px 10px;
-	font-size: 11.5px;
+	font-size: var(--fs-11-5);
 	font-weight: 600;
 	display: flex;
 	align-items: center;
@@ -374,7 +374,7 @@
 	padding: 5px 10px;
 	background: var(--bg-elev2);
 	border-bottom: 1px solid var(--border-soft);
-	font-size: 11.5px;
+	font-size: var(--fs-11-5);
 }
 .dialog-cmd-tag {
 	display: flex;
@@ -384,7 +384,7 @@
 	color: var(--text-dim);
 }
 .dialog-cmd-badge {
-	font-size: 10px;
+	font-size: var(--fs-10);
 	padding: 1px 5px;
 	border-radius: 999px;
 	background: var(--bg);
@@ -402,7 +402,7 @@
 	border: 1px solid var(--border-soft);
 	border-radius: 4px;
 	padding: 2px 7px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	color: var(--text-dim);
 	cursor: pointer;
 	display: inline-flex;
@@ -417,7 +417,7 @@
 }
 .dialog-cmd-code {
 	font-family: var(--mono);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	line-height: 1.5;
 	padding: 6px 0;
 	max-height: 180px;
@@ -454,7 +454,7 @@
 	padding-right: 12px;
 	color: var(--text-faint);
 	user-select: none;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	line-height: 1.5;
 }
 .cmd-line-text {
@@ -484,7 +484,7 @@
 	background: var(--bg-elev);
 	color: var(--text);
 	padding: 9px 12px;
-	font-size: 13px;
+	font-size: var(--fs-13);
 	line-height: 1.5;
 	cursor: pointer;
 	white-space: pre-wrap;
@@ -503,11 +503,11 @@
 
 .dialog-hint {
 	color: var(--text-faint);
-	font-size: 13px;
+	font-size: var(--fs-13);
 }
 
 .dialog-body {
-	font-size: 13px;
+	font-size: var(--fs-13);
 	color: var(--text-dim);
 	white-space: pre-wrap;
 	word-break: break-word;
@@ -519,7 +519,7 @@
 .dialog-option .md,
 .dialog-body .md,
 .dialog-prompt .md {
-	font-size: 13px;
+	font-size: var(--fs-13);
 	line-height: 1.5;
 }
 .dialog-option .md p,
@@ -545,7 +545,7 @@
 	background: var(--bg);
 	color: var(--text);
 	font-family: var(--sans);
-	font-size: 14px;
+	font-size: var(--fs-14);
 	padding: 9px 12px;
 	outline: none;
 }
@@ -570,7 +570,7 @@
 	background: var(--accent);
 	color: var(--accent-contrast, #fff);
 	cursor: pointer;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	font-weight: 600;
 	line-height: 1.3;
 	transition:
@@ -585,7 +585,7 @@
 	cursor: default;
 }
 .question-submit-enter {
-	font-size: 12px;
+	font-size: var(--fs-12);
 	opacity: 0.9;
 }
 .question-skip {
@@ -595,7 +595,7 @@
 	background: none;
 	color: var(--text-dim);
 	cursor: pointer;
-	font-size: 12.5px;
+	font-size: var(--fs-12-5);
 	font-weight: 500;
 }
 .question-skip:hover {
@@ -609,7 +609,7 @@
 	background: none;
 	color: var(--text-faint);
 	cursor: pointer;
-	font-size: 12px;
+	font-size: var(--fs-12);
 }
 .dialog-dismiss-inline:hover {
 	color: var(--text);
@@ -622,7 +622,7 @@
 	gap: 5px;
 	min-width: 0;
 	max-width: 100%;
-	font-size: 11.5px;
+	font-size: var(--fs-11-5);
 	color: var(--text-dim);
 	overflow-wrap: anywhere;
 	word-break: break-word;
@@ -662,7 +662,7 @@
 	background: none;
 	color: var(--text);
 	cursor: pointer;
-	font-size: 13px;
+	font-size: var(--fs-13);
 }
 .dialog-prev:hover:not(:disabled) {
 	background: var(--bg-elev);
@@ -698,7 +698,7 @@
 	height: 20px;
 	margin-top: 1px;
 	color: var(--text-dim);
-	font-size: 16px;
+	font-size: var(--fs-16);
 }
 .question-head-dot {
 	position: absolute;
@@ -715,7 +715,7 @@
 	align-items: center;
 	gap: 4px;
 	margin-right: 4px;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-dim);
 	font-variant-numeric: tabular-nums;
 }
@@ -730,7 +730,7 @@
 	background: none;
 	color: var(--text-dim);
 	cursor: pointer;
-	font-size: 13px;
+	font-size: var(--fs-13);
 	padding: 0;
 }
 .question-step-arrow:hover:not(:disabled) {
@@ -744,7 +744,7 @@
 .question-progress {
 	min-width: 28px;
 	text-align: center;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	color: var(--text-dim);
 }
 .question-meta-row {
@@ -755,7 +755,7 @@
 	padding: 0 2px;
 }
 .question-header-tag {
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 600;
 	color: var(--accent);
 	background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -813,7 +813,7 @@
 	border-radius: 5px;
 	border: 1px solid var(--border);
 	color: transparent;
-	font-size: 12px;
+	font-size: var(--fs-12);
 }
 .question-select-mark.active {
 	border-color: var(--accent);
@@ -865,7 +865,7 @@
 	border: none;
 	background: transparent;
 	color: var(--text);
-	font-size: 13px;
+	font-size: var(--fs-13);
 	line-height: 1.45;
 	padding: 2px 0;
 	outline: none;
@@ -906,7 +906,7 @@
 }
 .dialog-inline .question-head,
 .dialog-inline .question-head .md {
-	font-size: 13.5px;
+	font-size: var(--fs-13-5);
 	font-weight: 600;
 	color: var(--text);
 	line-height: 1.45;
@@ -916,7 +916,7 @@
 	flex: none;
 	width: 1.5em;
 	color: var(--accent);
-	font-size: 12px;
+	font-size: var(--fs-12);
 	line-height: 1.5;
 	user-select: none;
 }
@@ -949,7 +949,7 @@
 	flex: 0 1 auto;
 	min-width: 0;
 	max-width: 100%;
-	font-size: 12px;
+	font-size: var(--fs-12);
 	line-height: 1.4;
 	color: var(--text-dim);
 	white-space: nowrap;
@@ -959,7 +959,7 @@
 }
 
 .dialog-inline .md {
-	font-size: 13px;
+	font-size: var(--fs-13);
 	line-height: 1.55;
 	min-width: 0;
 	max-width: 100%;
@@ -1023,7 +1023,7 @@
 }
 .question-preview-label {
 	margin-bottom: 6px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-weight: 700;
 	color: var(--accent);
 	letter-spacing: 0.06em;
@@ -1052,7 +1052,7 @@
 	gap: 5px;
 	padding: 2px 9px;
 	border-radius: 12px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	background: var(--bg);
 	border: 1px solid var(--border-soft);
 	color: var(--text-dim);
@@ -1081,7 +1081,7 @@
 	width: 15px;
 	height: 15px;
 	border-radius: 50%;
-	font-size: 10px;
+	font-size: var(--fs-10);
 	font-weight: 700;
 	background: var(--border-soft);
 	color: var(--text);
@@ -1104,7 +1104,7 @@
 .question-recommended-badge {
 	display: inline-flex;
 	align-items: center;
-	font-size: 10px;
+	font-size: var(--fs-10);
 	font-weight: 600;
 	line-height: 1;
 	padding: 2px 6px;
@@ -1124,7 +1124,7 @@
 	height: 20px;
 	padding: 0 5px;
 	margin-top: 1px;
-	font-size: 11px;
+	font-size: var(--fs-11);
 	font-family: var(--mono);
 	font-weight: 600;
 	border-radius: 5px;

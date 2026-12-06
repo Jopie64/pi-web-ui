@@ -542,7 +542,7 @@ export function DirectoryBrowser({
 								{localError && (
 									<div
 										className="project-picker-error"
-										style={{ color: "var(--red)", fontSize: "11px", marginTop: "4px" }}
+										style={{ color: "var(--red)", fontSize: "var(--fs-11)", marginTop: "4px" }}
 									>
 										{localError}
 									</div>

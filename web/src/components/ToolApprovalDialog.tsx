@@ -194,7 +194,7 @@ function ApprovalDialog({ approval, onDefer }: ToolApprovalDialogProps & { onDef
 								border: "1px solid rgba(99, 102, 241, 0.25)",
 								marginBottom: 12,
 								color: "var(--text, #e2e8f0)",
-								fontSize: 12.5,
+								fontSize: "var(--fs-12-5)",
 								display: "flex",
 								alignItems: "center",
 								gap: 6,
@@ -214,7 +214,7 @@ function ApprovalDialog({ approval, onDefer }: ToolApprovalDialogProps & { onDef
 								border: "1px solid rgba(245, 158, 11, 0.3)",
 								marginBottom: 16,
 								color: "var(--amber, #f59e0b)",
-								fontSize: 13,
+								fontSize: "var(--fs-13)",
 								lineHeight: 1.5,
 								fontWeight: 500,
 							}}
@@ -224,7 +224,7 @@ function ApprovalDialog({ approval, onDefer }: ToolApprovalDialogProps & { onDef
 								{isZhLocale(locale) ? approval.reason || approval.reasonEn : approval.reasonEn || approval.reason}
 							</div>
 							{approval.category && (
-								<div style={{ marginTop: 6, fontSize: 12, opacity: 0.85 }}>
+								<div style={{ marginTop: 6, fontSize: "var(--fs-12)", opacity: 0.85 }}>
 									{t("toolApprovalCategory")}：
 									{isZhLocale(locale) ? approval.category.label : approval.category.labelEn}
 								</div>
@@ -283,10 +283,10 @@ function ApprovalDialog({ approval, onDefer }: ToolApprovalDialogProps & { onDef
 								marginBottom: 6,
 							}}
 						>
-							<span style={{ fontSize: 13, fontWeight: 600, color: "var(--text, #e2e8f0)" }}>
+							<span style={{ fontSize: "var(--fs-13)", fontWeight: 600, color: "var(--text, #e2e8f0)" }}>
 								{t("toolApprovalParams")}
 							</span>
-							<span style={{ fontSize: 11, color: "var(--text-dim, #9aa1b4)" }}>
+							<span style={{ fontSize: "var(--fs-11)", color: "var(--text-dim, #9aa1b4)" }}>
 								{t("toolApprovalEditPlaceholder")}
 							</span>
 						</div>
@@ -300,7 +300,7 @@ function ApprovalDialog({ approval, onDefer }: ToolApprovalDialogProps & { onDef
 							style={{
 								width: "100%",
 								fontFamily: "var(--mono, monospace)",
-								fontSize: 12,
+								fontSize: "var(--fs-12)",
 								lineHeight: 1.5,
 								padding: 10,
 								borderRadius: 6,
@@ -313,7 +313,9 @@ function ApprovalDialog({ approval, onDefer }: ToolApprovalDialogProps & { onDef
 								resize: "vertical",
 							}}
 						/>
-						{parseError && <div style={{ color: "var(--red, #ef4444)", fontSize: 12, marginTop: 4 }}>{parseError}</div>}
+						{parseError && (
+							<div style={{ color: "var(--red, #ef4444)", fontSize: "var(--fs-12)", marginTop: 4 }}>{parseError}</div>
+						)}
 					</div>
 
 					<div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 10 }}>

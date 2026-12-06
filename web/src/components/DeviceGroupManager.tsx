@@ -322,13 +322,15 @@ function DeviceGroupManagerContent() {
 								borderRadius: "6px",
 								padding: "6px 10px",
 								color: "var(--text)",
-								fontSize: "13px",
+								fontSize: "var(--fs-13)",
 							}}
 						/>
 					</div>
 
 					<div style={{ marginBottom: "12px" }}>
-						<label style={{ display: "block", marginBottom: "6px", fontSize: "12px", color: "var(--text-dim)" }}>
+						<label
+							style={{ display: "block", marginBottom: "6px", fontSize: "var(--fs-12)", color: "var(--text-dim)" }}
+						>
 							{t("deviceGroupManagerSelectMembers")}
 						</label>
 						<div
@@ -345,14 +347,20 @@ function DeviceGroupManagerContent() {
 							}}
 						>
 							{bots.length === 0 ? (
-								<p style={{ margin: 0, fontSize: "12px", color: "var(--text-faint)" }}>
+								<p style={{ margin: 0, fontSize: "var(--fs-12)", color: "var(--text-faint)" }}>
 									{t("deviceGroupManagerNoBotsCreate")}
 								</p>
 							) : (
 								bots.map((bot) => (
 									<label
 										key={bot.id}
-										style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", fontSize: "12px" }}
+										style={{
+											display: "flex",
+											alignItems: "center",
+											gap: "8px",
+											cursor: "pointer",
+											fontSize: "var(--fs-12)",
+										}}
 									>
 										<input
 											type="checkbox"
@@ -392,7 +400,7 @@ function DeviceGroupManagerContent() {
 									borderRadius: "6px",
 									padding: "6px 10px",
 									color: "var(--text)",
-									fontSize: "13px",
+									fontSize: "var(--fs-13)",
 								}}
 							>
 								<option value="">{t("deviceGroupManagerNoPrimary")}</option>
@@ -468,13 +476,18 @@ function DeviceGroupManagerContent() {
 												borderRadius: "6px",
 												padding: "6px 10px",
 												color: "var(--text)",
-												fontSize: "13px",
+												fontSize: "var(--fs-13)",
 											}}
 										/>
 									</div>
 									<div style={{ marginBottom: "12px" }}>
 										<label
-											style={{ display: "block", marginBottom: "6px", fontSize: "12px", color: "var(--text-dim)" }}
+											style={{
+												display: "block",
+												marginBottom: "6px",
+												fontSize: "var(--fs-12)",
+												color: "var(--text-dim)",
+											}}
 										>
 											{t("deviceGroupManagerSelectMembers")}
 										</label>
@@ -492,7 +505,7 @@ function DeviceGroupManagerContent() {
 											}}
 										>
 											{bots.length === 0 ? (
-												<p style={{ margin: 0, fontSize: "12px", color: "var(--text-faint)" }}>
+												<p style={{ margin: 0, fontSize: "var(--fs-12)", color: "var(--text-faint)" }}>
 													{t("deviceGroupManagerNoBots")}
 												</p>
 											) : (
@@ -504,7 +517,7 @@ function DeviceGroupManagerContent() {
 															alignItems: "center",
 															gap: "8px",
 															cursor: "pointer",
-															fontSize: "12px",
+															fontSize: "var(--fs-12)",
 														}}
 													>
 														<input
@@ -544,7 +557,7 @@ function DeviceGroupManagerContent() {
 													borderRadius: "6px",
 													padding: "6px 10px",
 													color: "var(--text)",
-													fontSize: "13px",
+													fontSize: "var(--fs-13)",
 												}}
 											>
 												<option value="">{t("deviceGroupManagerNoPrimary")}</option>
@@ -583,7 +596,7 @@ function DeviceGroupManagerContent() {
 			{loading && <p role="status">{t("loading")}</p>}
 
 			{!loading && rooms.length === 0 && (
-				<p style={{ color: "var(--text-faint)", fontSize: "13px", padding: "12px 0" }}>
+				<p style={{ color: "var(--text-faint)", fontSize: "var(--fs-13)", padding: "12px 0" }}>
 					{t("deviceGroupManagerEmpty")}
 				</p>
 			)}
@@ -710,7 +723,7 @@ function DeviceGroupManagerContent() {
 											borderRadius: "6px",
 											padding: "6px 10px",
 											color: "var(--text)",
-											fontSize: "12px",
+											fontSize: "var(--fs-12)",
 										}}
 									/>
 									<button type="submit" className="dc-button is-primary" disabled={busy || !renameValue.trim()}>

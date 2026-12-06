@@ -309,7 +309,7 @@ export function DeviceGroups({
 									background: "transparent",
 									color: "var(--text)",
 									width: "100%",
-									fontSize: "12px",
+									fontSize: "var(--fs-12)",
 									outline: "none",
 								}}
 							/>
@@ -345,17 +345,17 @@ export function DeviceGroups({
 									>
 										{room.name}
 										{result.matchedBy === "bot_id" && (
-											<small style={{ display: "block", color: "var(--text-dim)", fontSize: "11px" }}>
+											<small style={{ display: "block", color: "var(--text-dim)", fontSize: "var(--fs-11)" }}>
 												{t("deviceGroupsMatchedBot", { query: searchQuery })}
 											</small>
 										)}
 										{result.matchedBy === "task_title" && result.matchedTask && (
-											<small style={{ display: "block", color: "var(--accent)", fontSize: "11px" }}>
+											<small style={{ display: "block", color: "var(--accent)", fontSize: "var(--fs-11)" }}>
 												{t("deviceGroupsMatchedTask", { title: result.matchedTask.title })}
 											</small>
 										)}
 										{result.matchedBy === "task_id" && result.matchedTask && (
-											<small style={{ display: "block", color: "var(--text-dim)", fontSize: "11px" }}>
+											<small style={{ display: "block", color: "var(--text-dim)", fontSize: "var(--fs-11)" }}>
 												ID: {result.matchedTask.id.slice(0, 8)}
 											</small>
 										)}
@@ -368,7 +368,7 @@ export function DeviceGroups({
 												color: "var(--accent-contrast, #fff)",
 												borderRadius: "10px",
 												padding: "1px 6px",
-												fontSize: "11px",
+												fontSize: "var(--fs-11)",
 												fontWeight: "bold",
 											}}
 										>

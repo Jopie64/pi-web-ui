@@ -11,7 +11,8 @@
  * 规则顺序即优先级，逐条写明：
  *   1. 只认 keyDown（keyUp 由 Chromium 自己收）
  *   2. 刷新 `F5` / `Ctrl+R`（不带修饰键）——相机位更早，因为 F5 本身不带修饰键
- *   3. 缩放 `Ctrl+=` / `Ctrl+-` / `Ctrl+0`——壳自绘窗框（标签栏/地址栏）不缩放，与 Chrome 一致
+ *   3. 缩放 `Ctrl+=` / `Ctrl+-` / `Ctrl+0`——壳自绘窗框（标签栏/地址栏）不缩放，与 Chrome 一致；
+ *      Agent 视图（应用本体）转给界面改「全局字号」（`web/src/ui-scale.ts`），标签页仍是页面缩放
  *   4. `Ctrl+L` / `Ctrl+K` 聚焦地址栏，`Ctrl+T` 新标签，`Ctrl+W` 关标签（Agent 模式下交给页面自己）
  *   5. `Ctrl+Shift+1/2/3` 切 browser / agent / split
  */
@@ -42,6 +43,11 @@ export type WindowShortcut =
 	| { action: "reload" }
 	/** 内容缩放：`delta` 为 0 表示复原。只作用于内容视图，壳窗框不参与。 */
 	| { action: "zoom"; delta: number }
+	/**
+	 * 应用级字号缩放（#1100）：`step` 为 0 表示复原。只发给 Agent 视图——
+	 * 那份倍率是持久化的界面设置，壳据此缩放整窗，标签页不走这条。
+	 */
+	| { action: "ui-scale"; step: number }
 	/** 缩放键落在壳窗框上：吞掉按键，且不让 Chromium 的菜单加速键反手缩放窗框。 */
 	| { action: "swallow" }
 	| { action: "focus-address" }
@@ -88,6 +94,9 @@ export function matchWindowShortcut(input: ShortcutInput, context: ShortcutConte
 
 function zoom(delta: number, context: ShortcutContext): WindowShortcut | null {
 	if (context.shellView) return { action: "swallow" };
+	// Agent 视图就是应用本体：缩放属于「应用级字号」（#1100），转给界面改同一份持久化设置，
+	// 壳再按该值缩放整窗。标签页里的页面仍按浏览器语义做页面缩放。
+	if (context.agentView) return { action: "ui-scale", step: delta === 0 ? 0 : delta > 0 ? 1 : -1 };
 	return { action: "zoom", delta };
 }
 

@@ -1,4 +1,5 @@
 import { useT } from "../../i18n";
+import { registerZoomKeyOwner } from "../../ui-scale";
 import { HostIcon } from "../../host-icon";
 import { formatCanvasMessage } from "./canvas-i18n";
 /**
@@ -1284,6 +1285,9 @@ export function CanvasStudio({
 		handleRedo,
 		handleDuplicateNode,
 	]);
+
+	// 画布自己接管 Ctrl+0（适应视图）：登记后全局字号快捷键整体让路（#1100）
+	useEffect(() => (active ? registerZoomKeyOwner("canvas") : undefined), [active]);
 
 	const drawerNode = graph.nodes.find((n) => n.id === drawerNodeId) || null;
 

@@ -254,7 +254,7 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 						</>
 					)}
 
-					<div className="cwd-ssh-row" style={{ fontSize: "11px", color: "var(--text-dim)" }}>
+					<div className="cwd-ssh-row" style={{ fontSize: "var(--fs-11)", color: "var(--text-dim)" }}>
 						<label style={{ width: "auto" }}>
 							<input
 								type="checkbox"
@@ -280,18 +280,18 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 
 					{hostTrustOffer && (
 						<div style={{ border: "1px solid #d97706", borderRadius: "8px", padding: "8px", marginTop: "6px" }}>
-							<div style={{ fontSize: "12px", fontWeight: 600, marginBottom: "4px" }}>
+							<div style={{ fontSize: "var(--fs-12)", fontWeight: 600, marginBottom: "4px" }}>
 								{hostTrustOffer.status === "changed"
 									? t("directoryBrowser.hostKeyChanged")
 									: t("directoryBrowser.newHostKey")}
 							</div>
-							<div style={{ fontSize: "11px", wordBreak: "break-all", marginBottom: "4px" }}>
+							<div style={{ fontSize: "var(--fs-11)", wordBreak: "break-all", marginBottom: "4px" }}>
 								{hostTrustOffer.host}:{hostTrustOffer.port} {hostTrustOffer.algorithm} {hostTrustOffer.fingerprint}
 							</div>
-							<div style={{ fontSize: "11px", color: "var(--text-dim)", marginBottom: "6px" }}>
+							<div style={{ fontSize: "var(--fs-11)", color: "var(--text-dim)", marginBottom: "6px" }}>
 								{t("directoryBrowser.fingerprintHint")}
 							</div>
-							<label style={{ fontSize: "11px", display: "flex", gap: "6px", marginBottom: "6px" }}>
+							<label style={{ fontSize: "var(--fs-11)", display: "flex", gap: "6px", marginBottom: "6px" }}>
 								<input type="checkbox" checked={trustVerified} onChange={(e) => setTrustVerified(e.target.checked)} />
 								<span>{t("directoryBrowser.fingerprintVerified")}</span>
 							</label>
@@ -336,7 +336,7 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 						</div>
 					)}
 					{sshError && (
-						<div style={{ color: "var(--red)", fontSize: "11px", padding: "2px 0" }}>
+						<div style={{ color: "var(--red)", fontSize: "var(--fs-11)", padding: "2px 0" }}>
 							<HostIcon name="alert" /> {sshError}
 						</div>
 					)}
@@ -371,7 +371,7 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 							</button>
 						</div>
 
-						<div style={{ display: "flex", gap: "6px", flexWrap: "wrap", fontSize: "10px" }}>
+						<div style={{ display: "flex", gap: "6px", flexWrap: "wrap", fontSize: "var(--fs-10)" }}>
 							<span className={`cwd-ssh-tool-badge ${remoteTools?.git.installed ? "ok" : "missing"}`}>
 								{"Git: "}
 								<HostIcon name={remoteTools?.git.installed ? "check" : "x"} />
@@ -587,7 +587,7 @@ export function RemoteSshBrowserTab({ mode, projectNameDraft, setProjectNameDraf
 							{remoteCreateError && (
 								<div
 									className="project-picker-error"
-									style={{ color: "var(--red)", fontSize: "11px", marginTop: "4px" }}
+									style={{ color: "var(--red)", fontSize: "var(--fs-11)", marginTop: "4px" }}
 								>
 									{remoteCreateError}
 								</div>
