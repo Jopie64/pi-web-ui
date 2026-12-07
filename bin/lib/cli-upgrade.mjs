@@ -1,11 +1,14 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { compareVersions as compareLoose, parseSemver } from "./version-compare.mjs";
-import { createWriteStream, existsSync } from "node:fs";
+import { createWriteStream, existsSync, realpathSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+
+const DEFAULT_SELF_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 export const PACKAGE_NAME = "keel-agent";
 export const OFFICIAL_REGISTRY = "https://registry.npmjs.org/";
@@ -260,6 +263,21 @@ async function readInstalledPackage(packageRoot) {
 	}
 }
 
+function canonicalPath(target, realpathImpl) {
+	const abs = resolve(target);
+	try {
+		return realpathImpl(abs);
+	} catch {
+		return abs;
+	}
+}
+
+export function samePackageRoot(left, right, realpathImpl = realpathSync) {
+	const a = canonicalPath(left, realpathImpl);
+	const b = canonicalPath(right, realpathImpl);
+	return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 export async function runCliUpgrade(options = {}) {
 	const {
 		cwd = process.cwd(),
@@ -294,6 +312,14 @@ export async function runCliUpgrade(options = {}) {
 	if (!isAbsolute(prefix) || !isAbsolute(globalRoot))
 		throw new CliUpgradeError("npm returned a non-absolute global path");
 	const packageRoot = join(globalRoot, PACKAGE_NAME);
+	const selfRoot = deps.selfRoot ?? DEFAULT_SELF_ROOT;
+	if (!samePackageRoot(selfRoot, packageRoot, deps.realpath ?? realpathSync)) {
+		throw new CliUpgradeError(
+			`Refusing to upgrade: this CLI is running from ${selfRoot}, not the global installation (${packageRoot}). ` +
+				`keel upgrade only upgrades a global npm installation; installing globally would create a second copy without updating the running version. ` +
+				`Upgrade using your installation method (for a directory install, run \`npm i ${PACKAGE_NAME}@${requestedVersion ?? "latest"}\` in that directory).`,
+		);
+	}
 	const installed = await readInstalledPackage(packageRoot);
 	const effectiveCurrent = installed?.version ?? currentVersion;
 	const metadata = await fetchMetadata(requestedVersion, fetchImpl, timeoutMs);

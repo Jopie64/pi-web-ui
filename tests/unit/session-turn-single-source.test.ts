@@ -113,24 +113,29 @@ describe("退役会话不再接受一轮输入", () => {
 		expect(session.prompt).not.toHaveBeenCalled();
 	});
 
-	it("活着的会话原样委托，参数不被改写", async () => {
+	it("活着的会话优先走 SDK prompt 且标为 source: rpc（面板外部输入）", async () => {
 		const session = makeSession();
 		guardSession(session);
 		await promptSession(session, "hi", { deliverAs: "followUp" });
-		expect(session.sendUserMessage).toHaveBeenCalledWith("hi", { deliverAs: "followUp" });
+		expect(session.prompt).toHaveBeenCalledWith("hi", {
+			streamingBehavior: "followUp",
+			expandPromptTemplates: false,
+			source: "rpc",
+		});
+		expect(session.sendUserMessage).not.toHaveBeenCalled();
+
 		await steerSession(session, "steer me", [{ type: "image", data: "a", mimeType: "image/png" }]);
-		expect(session.sendUserMessage).toHaveBeenLastCalledWith(
-			[
-				{ type: "text", text: "steer me" },
-				{ type: "image", data: "a", mimeType: "image/png" },
-			],
-			{ deliverAs: "steer" },
-		);
+		expect(session.prompt).toHaveBeenLastCalledWith("steer me", {
+			images: [{ type: "image", data: "a", mimeType: "image/png" }],
+			streamingBehavior: "steer",
+			expandPromptTemplates: false,
+			source: "rpc",
+		});
 		await runTurn(session, "run", { expandPromptTemplates: false });
-		expect(session.prompt).toHaveBeenCalledWith("run", { expandPromptTemplates: false });
+		expect(session.prompt).toHaveBeenLastCalledWith("run", { expandPromptTemplates: false });
 	});
 
-	it("可观测投递去向时，正文与图片走同一个 SDK prompt 调用", async () => {
+	it("可观测投递去向时，正文与图片走同一个 SDK prompt 调用并保持 source: rpc", async () => {
 		const seen: string[] = [];
 		const session = {
 			dispose: vi.fn(),
@@ -151,7 +156,7 @@ describe("退役会话不再接受一轮输入", () => {
 			images,
 			streamingBehavior: "steer",
 			expandPromptTemplates: false,
-			source: "extension",
+			source: "rpc",
 			preflightResult: expect.any(Function),
 		});
 		expect(session.sendUserMessage).not.toHaveBeenCalled();

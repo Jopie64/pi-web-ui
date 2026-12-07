@@ -82,6 +82,7 @@ function options(
 		env: NodeJS.ProcessEnv;
 		exists: (path: string) => boolean;
 		tmpdir: () => string;
+		selfRoot: string;
 		runProcess: ReturnType<typeof setupNpm>;
 		fetchImpl: ReturnType<typeof setupFetch>;
 	}> = {},
@@ -95,6 +96,7 @@ function options(
 			env: { PATH: process.env.PATH ?? "", npm_execpath: "/node/npm-cli.js" },
 			exists: () => true,
 			tmpdir: () => fixtureValue.downloads,
+			selfRoot: fixtureValue.packageRoot,
 			runProcess: setupNpm(fixtureValue),
 			fetchImpl: setupFetch(),
 			...overrides,
@@ -146,6 +148,16 @@ describe("CLI upgrade arguments and registry planning", () => {
 });
 
 describe("keel upgrade", () => {
+	it("refuses to install a second global copy when running from a non-global installation (#1119)", async () => {
+		const value = await fixture();
+		const localSelfRoot = join(value.cwd, "node_modules", "keel-agent");
+		const opts = options(value, { selfRoot: localSelfRoot });
+		await expect(runCliUpgrade(opts)).rejects.toThrow(localSelfRoot);
+		await expect(runCliUpgrade({ ...opts, dryRun: true })).rejects.toThrow("not the global installation");
+		expect(opts.deps.fetchImpl).not.toHaveBeenCalled();
+		expect(opts.deps.runProcess.mock.calls.some(([call]) => call.args.includes("install"))).toBe(false);
+	});
+
 	it("refuses a directory without package.json before invoking npm or the network", async () => {
 		const value = await fixture();
 		await rm(join(value.cwd, "package.json"));

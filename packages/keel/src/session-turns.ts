@@ -114,15 +114,16 @@ export function promptSession(
 		return Promise.reject(err);
 	}
 	// 真 SDK 两套投递口都在；窄测试替身和历史适配器可能只实现老口。
-	// 回执是增强能力，缺少 prompt 时不能把原本可发送的一轮直接打断。
-	if (options.onDisposition && typeof session.prompt === "function") {
+	// 面板输入是外部客户端输入（source: "rpc"），不能用 sendUserMessage() 内部硬编码的 "extension"，
+	// 否则防循环 / 记忆类扩展会把用户消息误判成「扩展自发轮次」（#1122）。
+	if (typeof session.prompt === "function") {
 		return session
 			.prompt(text, {
 				...(options.images?.length ? { images: options.images } : {}),
 				...(options.deliverAs ? { streamingBehavior: options.deliverAs } : {}),
 				expandPromptTemplates: false,
-				source: "extension",
-				preflightResult: options.onDisposition,
+				source: "rpc",
+				...(options.onDisposition ? { preflightResult: options.onDisposition } : {}),
 			})
 			.then(() => {});
 	}
