@@ -17,17 +17,29 @@ function assertBuildOutputs(root) {
 	if (missing.length) throw new PackageError(`缺少构建产物：${missing.join("、")}（先跑 npm run build:release）`);
 }
 
-/** npm pack --json 的输出可能混着脚本日志（如 `[gen-atomic]`），从后往前找能解析出 `{ filename }` 的 JSON 数组段。 */
+/** npm pack --json 的输出可能混着脚本日志，且 npm 10 返回数组 `[{ filename }]`、npm 11 返回对象 `{"pkg": { filename }}`。 */
+function extractPackInfo(parsed) {
+	if (Array.isArray(parsed)) return parsed.find((item) => item?.filename);
+	if (parsed && typeof parsed === "object") {
+		if (parsed.filename) return parsed;
+		return Object.values(parsed).find((item) => item && typeof item === "object" && item.filename);
+	}
+	return undefined;
+}
+
 function parsePackOutput(text) {
-	const end = text.lastIndexOf("]");
-	if (end !== -1) {
-		for (let start = text.lastIndexOf("[", end); start !== -1; start = text.lastIndexOf("[", start - 1)) {
+	for (const [open, close] of [
+		["{", "}"],
+		["[", "]"],
+	]) {
+		const end = text.lastIndexOf(close);
+		if (end === -1) continue;
+		for (let start = text.lastIndexOf(open, end); start !== -1; start = text.lastIndexOf(open, start - 1)) {
 			try {
-				const parsed = JSON.parse(text.slice(start, end + 1));
-				const info = Array.isArray(parsed) ? parsed[0] : undefined;
+				const info = extractPackInfo(JSON.parse(text.slice(start, end + 1)));
 				if (info?.filename) return info;
 			} catch {
-				// 继续向前找真正的 JSON 数组起点
+				// 继续向前找真正的 JSON 起点
 			}
 		}
 	}
