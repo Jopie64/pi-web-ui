@@ -163,7 +163,7 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	/** 换活动对话时的保留证据（宿主扫描的几份账）；缺省 = 只按内核自己认得的判。 */
 	retainEvidence?(conversation: Conversation): Partial<import("../domains/sessions/retain.js").DisplaceRetainFacts>;
 	/** 别处开着且没在跑 → 把那条对话过户到本客户端（跨客户端单一写者）。 */
-	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<void>;
+	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<boolean>;
 	findRuntime?: (clientId: string) => ClientRuntime | undefined;
 	checkParallelWork?: (conv: Conversation | undefined) => void;
 }

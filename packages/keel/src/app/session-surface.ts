@@ -94,7 +94,7 @@ export interface SessionSurfaceOptions {
 		sessionFile: string,
 	) => { title: string; isStreaming: boolean; clientId: string; conversationId: string } | undefined;
 	/** 别处开着且没在跑 → 过户到本页（老实现 `switchSession` 的 `takeOverConversationElsewhere`）。 */
-	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<void>;
+	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<boolean>;
 	progress?(kind: "cwd" | "session", target: string, phase: "done" | "error", text: string, textEn: string): void;
 	/** 换完工作区后重列文件树（文件域的实现自己发 `files` 帧）；缺省 = 不重列。 */
 	refreshFiles?(): void | Promise<void>;

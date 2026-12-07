@@ -6,8 +6,10 @@ vi.mock("../../packages/keel/src/adapters/sdk/index.js", () => ({
 	openTurnSession: (...args: unknown[]) => openTurnSession(...args),
 }));
 
-const { SessionRegistry, SessionUnavailableError } = await import("../../packages/keel/src/app/session-registry.js");
+const { SessionRegistry, SessionHeldError, SessionUnavailableError } =
+	await import("../../packages/keel/src/app/session-registry.js");
 const { Conversation } = await import("../../packages/keel/src/kernel/conversation/index.js");
+const { TranscriptClaims } = await import("../../packages/keel/src/app/transcript-claims.js");
 
 function makeConv(overrides: Partial<{ id: string; sessionFile: string }> = {}) {
 	return new Conversation({
@@ -117,6 +119,70 @@ describe("app · SessionRegistry", () => {
 		const conv = makeConv();
 		await registry.ensure(conv);
 		expect(onOpened).toHaveBeenCalledWith(conv, opened.value);
+	});
+});
+
+describe("app · SessionRegistry 转录所有权", () => {
+	beforeEach(() => {
+		openTurnSession.mockReset();
+	});
+
+	it("两个 registry 共享 claims：同一份转录只开一次，另一个 fail-closed", async () => {
+		const claims = new TranscriptClaims();
+		const opened = fakeOpened({ sessionFile: "/tmp/shared.jsonl" });
+		openTurnSession.mockResolvedValue(opened.value);
+		const a = new SessionRegistry({ agentDir: "/agent", clientId: "A", claims });
+		const b = new SessionRegistry({ agentDir: "/agent", clientId: "B", claims });
+
+		await a.ensure(makeConv({ id: "c-a", sessionFile: "/tmp/shared.jsonl" }));
+		await expect(b.ensure(makeConv({ id: "c-b", sessionFile: "/tmp/shared.jsonl" }))).rejects.toBeInstanceOf(
+			SessionHeldError,
+		);
+
+		expect(openTurnSession).toHaveBeenCalledTimes(1);
+		expect(b.has("c-b")).toBe(false);
+		expect(claims.ownerOf("/tmp/shared.jsonl")).toEqual({ clientId: "A", conversationId: "c-a" });
+	});
+
+	it("关闭会话释放所有权，另一个 registry 才能接手", async () => {
+		const claims = new TranscriptClaims();
+		const first = fakeOpened({ sessionFile: "/tmp/shared.jsonl" });
+		const second = fakeOpened({ sessionFile: "/tmp/shared.jsonl" });
+		openTurnSession.mockResolvedValueOnce(first.value).mockResolvedValueOnce(second.value);
+		const a = new SessionRegistry({ agentDir: "/agent", clientId: "A", claims });
+		const b = new SessionRegistry({ agentDir: "/agent", clientId: "B", claims });
+
+		await a.ensure(makeConv({ id: "c-a", sessionFile: "/tmp/shared.jsonl" }));
+		a.close("c-a");
+		await b.ensure(makeConv({ id: "c-b", sessionFile: "/tmp/shared.jsonl" }));
+
+		expect(openTurnSession).toHaveBeenCalledTimes(2);
+		expect(claims.ownerOf("/tmp/shared.jsonl")).toEqual({ clientId: "B", conversationId: "c-b" });
+	});
+
+	it("transferFrom 连所有权一起搬，旧 conversation 不再持有", async () => {
+		const claims = new TranscriptClaims();
+		const opened = fakeOpened({ sessionFile: "/tmp/shared.jsonl" });
+		openTurnSession.mockResolvedValue(opened.value);
+		const a = new SessionRegistry({ agentDir: "/agent", clientId: "A", claims });
+		const b = new SessionRegistry({ agentDir: "/agent", clientId: "B", claims });
+		await a.ensure(makeConv({ id: "c-a", sessionFile: "/tmp/shared.jsonl" }));
+
+		expect(b.transferFrom(a, "c-a", "c-a2")).toBe(opened.value);
+		expect(b.has("c-a2")).toBe(true);
+		expect(a.has("c-a")).toBe(false);
+		expect(claims.ownerOf("/tmp/shared.jsonl")).toEqual({ clientId: "B", conversationId: "c-a2" });
+	});
+
+	it("空白对话落盘后补登记所有权", async () => {
+		const claims = new TranscriptClaims();
+		const opened = fakeOpened({ sessionFile: "/tmp/new.jsonl" });
+		openTurnSession.mockResolvedValue(opened.value);
+		const registry = new SessionRegistry({ agentDir: "/agent", clientId: "A", claims });
+
+		await registry.ensure(makeConv({ id: "c-new" }));
+
+		expect(claims.ownerOf("/tmp/new.jsonl")).toEqual({ clientId: "A", conversationId: "c-new" });
 	});
 });
 

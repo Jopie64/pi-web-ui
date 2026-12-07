@@ -216,3 +216,26 @@ describe("#1044 · 重启后恢复转录标题", () => {
 		expect(conversation.meta.lastActiveAt).toBe(1);
 	});
 });
+
+describe("#1118 · 切对话失败必须终止过渡态", () => {
+	it("目标不存在：notice 之后补一帧 transition_progress(error)", async () => {
+		const h = harness();
+		await h.handlers.switchConversation("gone");
+
+		expect(h.sent).toContainEqual({
+			type: "notice",
+			level: "warning",
+			text: "该对话不存在或已关闭",
+			textEn: "This conversation does not exist or is already closed",
+		});
+		expect(h.sent).toContainEqual({
+			type: "transition_progress",
+			kind: "conversation",
+			target: "gone",
+			phase: "error",
+			progress: 100,
+			text: "该对话不存在或已关闭",
+			textEn: "This conversation does not exist or is already closed",
+		});
+	});
+});

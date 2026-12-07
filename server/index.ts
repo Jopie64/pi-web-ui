@@ -4072,6 +4072,16 @@ wss.on("connection", (ws) => {
 							text: `会话加载失败：${message}`,
 							textEn: `Failed to load session: ${message}`,
 						});
+					} else if (msg.type === "switch_conversation" && msg.id) {
+						send({
+							type: "transition_progress",
+							kind: "conversation",
+							target: msg.id,
+							phase: "error",
+							progress: 100,
+							text: `切换对话失败：${message}`,
+							textEn: `Failed to switch conversation: ${message}`,
+						});
 					} else if (msg.type === "set_cwd" && msg.path) {
 						send({
 							type: "transition_progress",

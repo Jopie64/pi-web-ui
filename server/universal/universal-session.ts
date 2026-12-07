@@ -2276,7 +2276,7 @@ export class UniversalSession implements DispatchSession {
 		return {};
 	}
 
-	async switchConversation(id: string): Promise<void> {
+	async switchConversation(id: string, notifyTransition = true): Promise<void> {
 		assertEngineWorkspaceSupported(this.sandboxes, this.cwd, this.engine);
 		let { conv, cwd: targetCwd } = this.resolveConversationAcrossProjects(id);
 		if (conv && targetCwd && normalizePathKey(targetCwd) !== normalizePathKey(this.cwd)) {
@@ -2292,6 +2292,17 @@ export class UniversalSession implements DispatchSession {
 				"未能找到目标会话，已保持在当前对话",
 				"Target conversation not found, staying on current conversation",
 			);
+			if (notifyTransition) {
+				this.send({
+					type: "transition_progress",
+					kind: "conversation",
+					target: id,
+					phase: "error",
+					progress: 100,
+					text: "未能找到目标会话",
+					textEn: "Target conversation not found",
+				});
+			}
 		}
 		this.emitConversations();
 		this.flushSnapshot();
@@ -2301,7 +2312,7 @@ export class UniversalSession implements DispatchSession {
 	async switchSession(path: string, sessionId?: string): Promise<void> {
 		const targetId = sessionId || path;
 		if (targetId) {
-			await this.switchConversation(targetId);
+			await this.switchConversation(targetId, false);
 		} else {
 			this.flushSnapshot();
 		}

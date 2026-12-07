@@ -7,16 +7,23 @@ import {
 	findSessionOwner as findElsewhereOwner,
 	listExternalRunning,
 } from "../../packages/keel/src/app/engine-elsewhere.js";
-import { findSessionOwner as findPortOwner } from "../../packages/keel/src/app/engine-coordination.js";
+import {
+	findSessionOwner as findPortOwner,
+	findSessionOwnerWithClaims,
+} from "../../packages/keel/src/app/engine-coordination.js";
 import { findAdoptableOrphan } from "../../packages/keel/src/app/engine-orphans.js";
+import { TranscriptClaims } from "../../packages/keel/src/app/transcript-claims.js";
 
 const WORK = resolve("/fake/work");
 const HELD = resolve("/fake/work/sessions/held.jsonl");
 
-/** 只喂 `registry.list()`：占用查询与「别处」列表读的就是这一份事实。 */
+/** 只喂 `registry.list()` / `registry.get()`：占用查询与「别处」列表读的就是这一份事实。 */
 function runtimeOf(convs: readonly Conversation[], messages: ReadonlyMap<string, number> = new Map()): ClientRuntime {
 	return {
-		registry: { list: () => [...convs] },
+		registry: {
+			list: () => [...convs],
+			get: (id: string) => convs.find((c) => c.id === id),
+		},
 		// 会话实体（SDK）窄面：只看「这条对话接上会话之后有几条消息」。没给的 id = 会话没接上。
 		sessions: {
 			get: (id: string) => {
@@ -220,5 +227,36 @@ describe("listExternalRunning · 空闲持有方的行不能因为自己续了�
 		const rows = listExternalRunning(depsOf(runtimes, new Map(), new Map([["A", now]])), "B", 60_000);
 		expect(rows).toHaveLength(1);
 		expect(rows[0]).toMatchObject({ owner: "A", ownerOffline: true, isStreaming: true });
+	});
+});
+
+describe("findSessionOwnerWithClaims · claim 表是占用查询的权威", () => {
+	it("claim 指向 A/c-1：返回它，而不是靠扫描猜", async () => {
+		const runtimes = new Map<string, ClientRuntime>([
+			["A", runtimeOf([conv({ id: "c-1", sessionFile: HELD })])],
+			["B", runtimeOf([])],
+		]);
+		const sockets = new Map<string, Set<FrameSender>>([["A", socketSet()]]);
+		const claims = new TranscriptClaims();
+		await claims.claim(HELD, { clientId: "A", conversationId: "c-1" }, async () => "opened");
+
+		expect(findSessionOwnerWithClaims(runtimes, sockets, claims, HELD, "B")).toEqual({
+			title: "hi",
+			isStreaming: false,
+			connected: true,
+			clientId: "A",
+			conversationId: "c-1",
+		});
+		expect(findSessionOwnerWithClaims(runtimes, sockets, claims, HELD, "A")).toBeUndefined();
+	});
+
+	it("claim 的持有方已经不在：释放残骸后退回扫描", async () => {
+		const runtimes = new Map<string, ClientRuntime>([["A", runtimeOf([conv({ id: "c-1", sessionFile: HELD })])]]);
+		const sockets = new Map<string, Set<FrameSender>>([["A", socketSet()]]);
+		const claims = new TranscriptClaims();
+		await claims.claim(HELD, { clientId: "ghost", conversationId: "c-ghost" }, async () => "opened");
+
+		expect(findSessionOwnerWithClaims(runtimes, sockets, claims, HELD, "B")?.clientId).toBe("A");
+		expect(claims.ownerOf(HELD)).toBeUndefined();
 	});
 });

@@ -44,7 +44,7 @@ export interface SessionEntityOptions {
 	 * 「这条对话在另一处开着（且没在跑）」→ 把它过户到本页再继续打开（老实现 `switchSession` 的
 	 * `takeOverConversationElsewhere`）。缺省 = 不做过户，只提示「已同时打开」（两份写者会互相覆盖）。
 	 */
-	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<void>;
+	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<boolean>;
 	/** 进度帧（客户端据此收起切换蒙层）：`done` 才落定，`error` 明确失败。 */
 	progress?(kind: "cwd" | "session", target: string, phase: "done" | "error", text: string, textEn: string): void;
 }
@@ -101,10 +101,9 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 	};
 
 	/**
-	 * 同一份转录的打开请求只允许一个在飞（#1040）。
-	 * 既有闸：`registry.bySessionFile()` 复用 + 派发层 `workspace-queue` 的 FIFO（只保同一会话实例）。
-	 * 但“查空 → 重绑”之间隔着 `ownerCwdOf()` 的读盘 await，非队列调用（过户 / 设备执行器 / 插件）
-	 * 会在这个窗口里各自建一条，于是同一份转录被两条对话顶掉。这里按文件记在飞请求：
+	 * 同一份转录的打开请求只允许一个在飞（#1040）：这里只合并**同一 runtime** 的候选对话，
+	 * 避免「查空 → 重绑」窗口里各自造一条。跨 client runtime 的所有权闸在 `TranscriptClaims`
+	 * （`SessionRegistry.ensure`）；两者职责不同，不要在这里再加跨客户端判据。
 	 * 第二个请求等第一个落定，然后按结果复用，而不是再建一条。
 	 */
 	const opening = new Map<string, Promise<void>>();
@@ -165,8 +164,13 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 					progress?.("session", target, "done", "会话加载完成", "Session loaded");
 				} catch (error) {
 					const message = (error as Error).message;
-					progress?.("session", target, "error", `会话加载失败：${message}`, `Failed to load session: ${message}`);
-					options.notice("error", `打开会话失败：${message}`, `Failed to open session: ${message}`);
+					const held = (error as { code?: string }).code === "session_held";
+					const text = held ? "这份转录正在另一处使用，请先在那边关闭或从原页面继续" : `会话加载失败：${message}`;
+					const textEn = held
+						? "This transcript is in use elsewhere. Close it there or continue in the original page."
+						: `Failed to load session: ${message}`;
+					progress?.("session", target, "error", text, textEn);
+					options.notice("error", text, textEn);
 				}
 			});
 		});
@@ -205,6 +209,12 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 			}
 
 			const target = resolve(trimmed);
+			// 本页已经持有这份转录：直接复用，先别去别人那里过户（那会撞 target.registry.add 的 already held）。
+			const local = options.registry.bySessionFile(target);
+			if (local) {
+				reuse(local, target);
+				return Promise.resolve();
+			}
 			const owner = options.findSessionOwner?.(target);
 			if (owner?.isStreaming) {
 				options.notice(
@@ -227,14 +237,26 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 				// 不用 `async` 包：端口缺失的抛错必须是同步的（见函数头注释）。
 				const takeOver = options.takeOverElsewhere;
 				return takeOver({ clientId: owner.clientId, conversationId: owner.conversationId }).then(
-					() => {
-						const moved = options.registry.bySessionFile(target);
-						if (moved) {
-							reuse(moved, target);
+					(moved) => {
+						const opened = options.registry.bySessionFile(target);
+						if (opened) {
+							reuse(opened, target);
 							return;
 						}
-						// 过户没把对话带过来（失败/对方已关）：落回正常打开，别让动作静默消失。
-						return openTarget(target, rebind);
+						// 失败后必须再查一次：对方已消失才允许回落打开；仍被持有就只能 fail-closed。
+						const still = options.findSessionOwner?.(target);
+						if (!moved && !still) {
+							return openTarget(target, rebind);
+						}
+						const title = still?.title ?? owner.title;
+						const text = moved
+							? "过户已完成，但本页没有接上这条对话，请刷新后重试"
+							: `过户失败：这条对话仍在另一处打开（「${title}」），请先在那边关闭或从原页面继续`;
+						const textEn = moved
+							? "Takeover completed, but this page did not receive the conversation. Refresh and try again."
+							: `Takeover failed: this conversation is still open elsewhere ("${title}"). Close it there or continue in the original page.`;
+						progress?.("session", target, "error", text, textEn);
+						options.notice("error", text, textEn);
 					},
 					(error) => {
 						const message = error instanceof Error ? error.message : String(error);

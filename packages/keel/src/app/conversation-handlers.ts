@@ -92,11 +92,25 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 		if (options.transport.isClosed()) return;
 		options.transport.send({ type: "notice", level, text, textEn });
 	};
+	/** 切对话失败必须发终止帧：客户端已按 35% 启动了过渡态，不能靠 20s 定时器兜底。 */
+	const transitionError = (target: string, text: string, textEn: string): void => {
+		if (options.transport.isClosed()) return;
+		options.transport.send({
+			type: "transition_progress",
+			kind: "conversation",
+			target,
+			phase: "error",
+			progress: 100,
+			text,
+			textEn,
+		});
+	};
 	return {
 		// 切对话：只改注册表的活动指针（会话实体归 registry，不在这里重开）。
 		async switchConversation(id: string): Promise<void> {
 			if (!options.registry.has(id)) {
 				notice("warning", "该对话不存在或已关闭", "This conversation does not exist or is already closed");
+				transitionError(id, "该对话不存在或已关闭", "This conversation does not exist or is already closed");
 				return;
 			}
 			// 老 `switchConversation` 的顺序：先把旧对话腾位（保留 / 退役），再换活动指针。

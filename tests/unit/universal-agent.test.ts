@@ -562,6 +562,31 @@ describe("Universal Agent 底座体系单测", () => {
 			session.dispose();
 		});
 
+		it("切到不存在的对话：补一帧 transition_progress(error)，客户端过渡态不靠 20s 兜底", async () => {
+			const store = new UniversalSessionStore(tempDir);
+			const sentMessages: ServerMessage[] = [];
+			const driver = new MockAgentDriver(tempDir);
+			const session = new UniversalSession({
+				clientId: "test-client-missing-conv",
+				cwd: tempDir,
+				send: (msg) => sentMessages.push(msg),
+				store,
+				driver,
+			});
+
+			await session.switchConversation("missing-conv");
+
+			expect(sentMessages).toContainEqual(
+				expect.objectContaining({
+					type: "transition_progress",
+					kind: "conversation",
+					target: "missing-conv",
+					phase: "error",
+				}),
+			);
+			session.dispose();
+		});
+
 		it("本轮回复中的内联标记（如 [[action:suggest:...]]）在 finalizeTurn 中能被正确捕获与解析", async () => {
 			const store = new UniversalSessionStore(tempDir);
 			const sentMessages: ServerMessage[] = [];

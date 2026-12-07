@@ -5,6 +5,8 @@ import type { Conversation } from "../kernel/conversation/index.js";
 import type { DispatchSession } from "../engine-service.js";
 import type { ServerMessage } from "../protocol.js";
 import { findSessionOwner as findElsewhereSessionOwner } from "./engine-elsewhere.js";
+import { normalizePathKey } from "../projects-schema.js";
+import type { TranscriptClaims } from "./transcript-claims.js";
 
 /**
  * 转录占用查询：**单源在 `app/engine-elsewhere.ts`**（它同时是 `listExternalRunning` /
@@ -31,6 +33,37 @@ export function findSessionOwner(
 		clientId: owner.ownerId,
 		conversationId: owner.conversationId,
 	};
+}
+
+/**
+ * 占用查询的权威入口：先问引擎级 claim 表（同一份转录只有一个持有者），再退回运行时扫描。
+ * 退回只为兼容「claim 表之前就打开的会话」；新会话一律在 `SessionRegistry.ensure` 里登记。
+ */
+export function findSessionOwnerWithClaims(
+	runtimes: Map<string, ClientRuntime>,
+	sockets: ReadonlyMap<string, Set<FrameSender>>,
+	claims: TranscriptClaims,
+	sessionFile: string,
+	excludeClientId?: string,
+): { title: string; isStreaming: boolean; connected: boolean; clientId: string; conversationId: string } | undefined {
+	const owner = claims.ownerOf(sessionFile);
+	if (owner) {
+		if (excludeClientId && owner.clientId === excludeClientId) return undefined;
+		const runtime = runtimes.get(owner.clientId);
+		const conv = runtime?.registry.get(owner.conversationId);
+		if (conv && conv.meta.sessionFile && normalizePathKey(conv.meta.sessionFile) === normalizePathKey(sessionFile)) {
+			return {
+				title: conv.meta.title,
+				isStreaming: conv.phase === "running",
+				connected: (sockets.get(owner.clientId)?.size ?? 0) > 0,
+				clientId: owner.clientId,
+				conversationId: owner.conversationId,
+			};
+		}
+		// 持有方已经不在（运行时被拆 / 转录改名）：清掉残骸，退回扫描。
+		claims.release(sessionFile, owner);
+	}
+	return findSessionOwner(runtimes, sockets, sessionFile, excludeClientId);
 }
 
 export function checkParallelWork(

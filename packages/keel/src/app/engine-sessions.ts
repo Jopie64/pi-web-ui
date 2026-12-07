@@ -44,9 +44,9 @@ import type { HostToolPorts } from "../contracts/host-tools.js";
 import { sessionHostToolsOf } from "./session-tool-mounts.js";
 import { formatPlanSummary } from "../domains/goals/plan-store.js";
 import type { CommunicationHostBundle } from "./communication-host.js";
+import type { TranscriptClaims } from "./transcript-claims.js";
 import { hostOwnedToolsOf } from "./host-tool-mounts.js";
 import { routePageCall, routePhoneCall } from "./host-call-routing.js";
-
 export interface EngineSessionDeps {
 	agentDir: string;
 	cwd: string;
@@ -83,6 +83,7 @@ export interface EngineSessionDeps {
 	bots?: () => BotChatPort | undefined;
 	getRuntime(): ClientRuntime;
 	getFaces(): HostFaces;
+	claims?: TranscriptClaims;
 	onToolEvent?(ev: PluginToolEvent): void;
 	onRunEvent?(ev: PluginRunEvent): void;
 }
@@ -94,15 +95,12 @@ interface RegistryResourceMaps {
 	jitUnsubscribers: Map<string, () => void>;
 	forgetPluginTools(conversationId: string): void;
 }
-
 const registryResources = new WeakMap<SessionRegistry, RegistryResourceMaps>();
-
 export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionRegistry {
 	const mcpReleases = new Map<string, () => void>();
 	const unsubscribers = new Map<string, () => void>();
 	/** JIT 自动激活那一份订阅（与插件事件的订阅分开，关会话时各自注销）。 */
 	const jitUnsubscribers = new Map<string, () => void>();
-
 	/** 门控相关的设置键（老实现 `applySharedSettings` 的 `changed(...)` 同一批）。 */
 	const gatingKeysChanged = (before: Partial<ClientSettings>, after: Partial<ClientSettings>): boolean =>
 		(
@@ -300,6 +298,8 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 		const created = (registry = new SessionRegistry({
 			agentDir: deps.agentDir,
 			dataDir: deps.stateStore.dataDir,
+			clientId: deps.clientId,
+			claims: deps.claims,
 			// 扩展的 UI 上下文：子代理用 headless（dialog 立刻 null、不等浏览器），真对话用浏览器那份。
 			uiContextOf: (conv) =>
 				deps.getFaces().uiBridge?.uiContextFor(conv.meta.kind === "subagent" ? undefined : conv.id),

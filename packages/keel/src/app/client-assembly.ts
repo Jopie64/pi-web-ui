@@ -41,6 +41,7 @@ import { BashKills } from "../domains/background/index.js";
 import { collectQueuedQuestions } from "./engine-takeover.js";
 import type { CoreEngineOptions } from "./core-engine-options.js";
 import type { EngineService } from "../engine-service.js";
+import type { TranscriptClaims } from "./transcript-claims.js";
 
 const systemClock: ClockPort = {
 	now: () => Date.now(),
@@ -60,6 +61,8 @@ export interface ClientAssemblyContext {
 	deliverTo: (clientId: string, msg: ServerMessage) => void;
 	runtimes: Map<string, ClientRuntime>;
 	sockets: ReadonlyMap<string, Set<FrameSender>>;
+	/** 引擎级转录所有权表：所有 client runtime 共用同一份。 */
+	claims: TranscriptClaims;
 	askWaiters: Map<string, AskUserWaiter>;
 	approvalWaiters?: Map<string, ReturnType<typeof createApprovalWaiter>>;
 	modelAdminPort: () => ModelAdminPort | undefined;
@@ -90,7 +93,7 @@ export interface ClientAssemblyContext {
 	) =>
 		{ title: string; isStreaming: boolean; connected?: boolean; clientId: string; conversationId: string } | undefined;
 	/** 别处开着且没在跑 → 过户到本客户端（issue #567 的单写者保护）。 */
-	takeOverElsewhere?: (targetClientId: string, owner: { clientId: string; conversationId: string }) => Promise<void>;
+	takeOverElsewhere?: (targetClientId: string, owner: { clientId: string; conversationId: string }) => Promise<boolean>;
 	checkParallelWork?: (clientId: string, conv: Conversation | undefined) => void;
 }
 
@@ -187,6 +190,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		agentDir: options.agentDir ?? cwd,
 		cwd,
 		clientId,
+		claims: ctx.claims,
 		stateStore,
 		chatModes,
 		presets,

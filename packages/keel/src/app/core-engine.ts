@@ -45,7 +45,7 @@ import {
 	type PluginRefreshHost,
 } from "./plugin-refresh.js";
 import {
-	findSessionOwner,
+	findSessionOwnerWithClaims,
 	checkParallelWork,
 	chatFromScheduler,
 	releaseSchedulerClient,
@@ -61,6 +61,7 @@ import {
 	offlineRowsTtlMs,
 } from "./engine-elsewhere.js";
 import { adoptOrphanRuntime, findAdoptableOrphan } from "./engine-orphans.js";
+import { TranscriptClaims } from "./transcript-claims.js";
 import {
 	executeTakeOverConversation,
 	peekElsewhereQuestion,
@@ -110,6 +111,7 @@ export class CoreEngine implements EngineService {
 	pluginBgTasksProvider?: EngineService["pluginBgTasksProvider"];
 	pluginStopBgTask?: EngineService["pluginStopBgTask"];
 	private readonly runtimes = new Map<string, ClientRuntime>();
+	private readonly claims = new TranscriptClaims();
 	private readonly offlineSince = new Map<string, number>();
 	private readonly offlineTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	private readonly takeoverFlights = new Map<string, Promise<void>>();
@@ -216,6 +218,7 @@ export class CoreEngine implements EngineService {
 			deliverTo: (cid, msg) => this.deliverTo(cid, msg),
 			runtimes: this.runtimes,
 			sockets: this.sockets,
+			claims: this.claims,
 			askWaiters: this.askWaiters,
 			approvalWaiters: this.approvalWaiters,
 			modelAdminPort: () => this.modelAdminPort(),
@@ -243,9 +246,9 @@ export class CoreEngine implements EngineService {
 			notifyPluginModelChange: (cid, convId) => this.notifyPluginModelChange(cid, convId),
 			subagentsRegistry: this.subagentsRegistry,
 			findSessionOwner: (target, excludeClientId) => this.findSessionOwner(target, excludeClientId),
-			// 别处开着、没在跑：把那条对话过户到本客户端再打开（跨客户端单一写者，issue #567）。
+			// 别处开着、没在跑：过户到本客户端再打开；返回值必须透传，false = 没搬成，调用方 fail-closed。
 			takeOverElsewhere: (targetClientId, owner) =>
-				this.takeOverConversation(targetClientId, owner.clientId, owner.conversationId).then(() => {}),
+				this.takeOverConversation(targetClientId, owner.clientId, owner.conversationId),
 			checkParallelWork: (clientId, conv) => this.checkParallelWork(clientId, conv),
 		});
 		this.runtimes.set(clientId, runtime);
@@ -352,6 +355,7 @@ export class CoreEngine implements EngineService {
 		this.approvalWaiters.clear();
 		for (const runtime of this.runtimes.values()) runtime.dispose();
 		this.runtimes.clear();
+		this.claims.clear();
 		this.senders.clear();
 		this.sockets.clear();
 		this.connectFrames.clear();
@@ -364,7 +368,6 @@ export class CoreEngine implements EngineService {
 	recordInterruptedRuns(): void {
 		saveInterruptedRuns(this.stateStore, this.runtimes);
 	}
-
 	noteSocketOpen(): void {
 		this.socketCount += 1;
 	}
@@ -384,7 +387,6 @@ export class CoreEngine implements EngineService {
 		const at = this.quiescedSince;
 		return at === undefined ? { quiesced: false } : { quiesced: true, quiescedSince: at };
 	}
-
 	serviceStatus(): ReturnType<EngineService["serviceStatus"]> {
 		return serviceStatusOf({
 			version: this.options.version,
@@ -395,14 +397,12 @@ export class CoreEngine implements EngineService {
 			service: toServiceInfo(launchOrigin()),
 		});
 	}
-
 	activeConversations(): number {
 		return activeConversationsOf(this.runtimes);
 	}
 	pendingMessages(): number {
 		return pendingMessagesOf(this.runtimes);
 	}
-
 	/** 插件刷新要的窄面（运行态 / 账 / 钩子）：`plugin-refresh.ts` 只认这几个字段。 */
 	private get pluginHost(): PluginRefreshHost {
 		return {
@@ -566,7 +566,7 @@ export class CoreEngine implements EngineService {
 		return DEFAULT_PI_CAPABILITIES;
 	}
 	findSessionOwner(sessionFile: string, excludeClientId?: string) {
-		return findSessionOwner(this.runtimes, this.sockets, sessionFile, excludeClientId);
+		return findSessionOwnerWithClaims(this.runtimes, this.sockets, this.claims, sessionFile, excludeClientId);
 	}
 	private checkParallelWork(clientId: string, conv: Conversation | undefined): void {
 		checkParallelWork(

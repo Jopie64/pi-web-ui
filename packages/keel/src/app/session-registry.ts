@@ -2,9 +2,14 @@ import type { Conversation } from "../kernel/conversation/index.js";
 import { openTurnSession, type OpenedSession } from "../adapters/sdk/index.js";
 import type { PromptRenderHost } from "../contracts/prompt-render.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
+import type { TranscriptClaims, TranscriptOwner } from "./transcript-claims.js";
 
 export interface SessionRegistryOptions {
 	agentDir: string;
+	/** 本 registry 属于哪个客户端（转录 claim 的 owner 维度）。缺省 = 不启用 claim。 */
+	clientId?: string;
+	/** 引擎级转录所有权表：同一份转录跨 runtime 只允许一个持有者。缺省 = 不启用（测试/旧装配）。 */
+	claims?: TranscriptClaims;
 	/** 数据目录（用于把 `ssh://` 远程工作区映射到本地会话镜像目录）。 */
 	dataDir?: string;
 	/** 开会话时注册哪些工具；由装载域算出，注册表不做默认值。 */
@@ -37,6 +42,18 @@ export class SessionUnavailableError extends Error {
 	constructor(conversationId: string, reason: string) {
 		super(`conversation ${conversationId} cannot open a session: ${reason}`);
 		this.name = "SessionUnavailableError";
+	}
+}
+
+/** 同一份转录已被别的客户端持有：调用方必须 fail-closed，绝不能回落再开一份。 */
+export class SessionHeldError extends Error {
+	readonly code = "session_held";
+	readonly owner: TranscriptOwner;
+
+	constructor(owner: TranscriptOwner) {
+		super("session file is already held by another client");
+		this.name = "SessionHeldError";
+		this.owner = owner;
 	}
 }
 
@@ -83,6 +100,24 @@ export class SessionRegistry {
 		// 目标这边已经有会话了 = 这次搬迁没真正发生（或已经搬过）：**不覆盖**。
 		// 覆盖会把一份活着的、正在跑的会话换成空壳（过户回滚时在跑的那一轮就此蒸发）。
 		if (this.byConversation.has(targetId)) return undefined;
+		const claims = this.options.claims ?? other.options.claims;
+		const fromClient = other.options.clientId;
+		const toClient = this.options.clientId;
+		if (opened.sessionFile && claims && fromClient && toClient) {
+			// 所有权和会话一起搬：任何一刻只有一个 writer。搬不动就留在原处，让调用方回滚。
+			const moved = claims.transferOrAdopt(
+				opened.sessionFile,
+				{ clientId: fromClient, conversationId: sourceId },
+				{ clientId: toClient, conversationId: targetId },
+				opened,
+			);
+			if (!moved) {
+				// 所有权搬不动 = 目标/第三方已经持有：不能只搬 session 不搬所有权，交给过户回滚。
+				throw new SessionHeldError(
+					claims.ownerOf(opened.sessionFile) ?? { clientId: fromClient, conversationId: sourceId },
+				);
+			}
+		}
 		other.byConversation.delete(sourceId);
 		this.byConversation.set(targetId, opened);
 		this.options.onTransferred?.(other, sourceId, targetId);
@@ -91,14 +126,37 @@ export class SessionRegistry {
 
 	async ensure(conv: Conversation, options?: { cwd?: string }): Promise<OpenedSession> {
 		const existing = this.byConversation.get(conv.id);
-		if (existing) return existing;
+		if (existing) {
+			const owner = this.ownerOf(conv);
+			if (owner && conv.meta.sessionFile && this.options.claims) {
+				const adopted = this.options.claims.adopt(conv.meta.sessionFile, owner, existing);
+				if (!adopted.ok) throw new SessionHeldError(adopted.owner);
+			}
+			return existing;
+		}
 		const pending = this.inFlight.get(conv.id);
 		if (pending) return pending;
-		const promise = this.openAndRegister(conv, options).finally(() => {
+		const promise = this.openWithClaim(conv, options).finally(() => {
 			if (this.inFlight.get(conv.id) === promise) this.inFlight.delete(conv.id);
 		});
 		this.inFlight.set(conv.id, promise);
 		return promise;
+	}
+
+	/** 只有「已存在的转录」才在打开前抢 claim；空白对话落盘后由 `openAndRegister` 补登记。 */
+	private async openWithClaim(conv: Conversation, options?: { cwd?: string }): Promise<OpenedSession> {
+		const file = conv.meta.sessionFile;
+		const owner = this.ownerOf(conv);
+		const claims = this.options.claims;
+		if (!file || !owner || !claims) return this.openAndRegister(conv, options);
+		const claimed = await claims.claim(file, owner, () => this.openAndRegister(conv, options));
+		if (!claimed.ok) throw new SessionHeldError(claimed.owner);
+		return claimed.value as OpenedSession;
+	}
+
+	private ownerOf(conv: Conversation): TranscriptOwner | undefined {
+		const clientId = this.options.clientId;
+		return clientId ? { clientId, conversationId: conv.id } : undefined;
 	}
 
 	private async openAndRegister(conv: Conversation, options?: { cwd?: string }): Promise<OpenedSession> {
@@ -144,6 +202,17 @@ export class SessionRegistry {
 			conv.setSessionFile(opened.sessionFile);
 			this.options.onSessionFile?.(conv, opened.sessionFile);
 		}
+		// 空白对话开会话前没有文件可 claim；落盘后立刻补登记，挡住别的 runtime 再开同一份。
+		if (opened.sessionFile) {
+			const owner = this.ownerOf(conv);
+			if (owner && this.options.claims) {
+				const adopted = this.options.claims.adopt(opened.sessionFile, owner, opened);
+				if (!adopted.ok) {
+					opened.dispose();
+					throw new SessionHeldError(adopted.owner);
+				}
+			}
+		}
 		try {
 			if (this.options.bindBotSession) await this.options.bindBotSession(conv, opened);
 		} catch (error) {
@@ -165,6 +234,7 @@ export class SessionRegistry {
 		const opened = this.byConversation.get(conversationId);
 		if (!opened) return;
 		this.byConversation.delete(conversationId);
+		this.options.claims?.releaseConversation(conversationId);
 		try {
 			opened.dispose();
 		} finally {
@@ -175,6 +245,8 @@ export class SessionRegistry {
 	closeAll(): void {
 		this.disposed = true;
 		for (const id of this.byConversation.keys()) this.close(id);
+		const clientId = this.options.clientId;
+		if (clientId) this.options.claims?.releaseClient(clientId);
 		this.options.onCloseAll?.();
 	}
 
