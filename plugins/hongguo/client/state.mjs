@@ -90,6 +90,35 @@ export function resumePosition(record) {
 	const position = Math.max(0, number(record?.position, 0));
 	return record?.duration > 0 && position >= record.duration - 3 ? 0 : position;
 }
+export function dropRecord(records, id) {
+	const next = { ...records };
+	delete next[id];
+	return next;
+}
+export function progressPercent(record) {
+	const duration = Math.max(0, number(record?.duration, 0));
+	if (!duration) return 0;
+	const position = Math.max(0, number(record?.position, 0));
+	return Math.min(100, Math.max(0, Math.round((position / duration) * 100)));
+}
+/** 记录排序 / 「最近看过」判定的唯一口径：按最近观看时间倒序。 */
+export function recentRecords(records) {
+	return Object.values(records ?? {})
+		.filter((record) => record && typeof record === "object" && typeof record.id === "string")
+		.sort((a, b) => number(b.at, 0) - number(a.at, 0));
+}
+/** 最近一条没看完的记录；全部看完或没有记录时返回 null。 */
+export function latestUnfinished(records) {
+	return recentRecords(records).find((record) => resumePosition(record) > 0) ?? null;
+}
+/** 相对时间只产出单位与数值，文案归 i18n 词典。 */
+export function elapsedOf(at, now = Date.now()) {
+	const seconds = Math.max(0, Math.round((now - number(at, now)) / 1000));
+	if (seconds < 60) return { unit: "now", value: 0 };
+	if (seconds < 3600) return { unit: "minutes", value: Math.floor(seconds / 60) };
+	if (seconds < 86400) return { unit: "hours", value: Math.floor(seconds / 3600) };
+	return { unit: "days", value: Math.floor(seconds / 86400) };
+}
 export function mergedRows(previous, added) {
 	const map = new Map(previous.map((item) => [String(item.id), item]));
 	for (const item of added) if (item?.id) map.set(String(item.id), { ...map.get(String(item.id)), ...item });

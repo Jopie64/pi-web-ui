@@ -325,6 +325,103 @@ describe("Hongguo player lifecycle", () => {
 	});
 });
 
+describe("Hongguo watch history", () => {
+	/** 看到第 40 秒（整集 90 秒）后关掉整个插件，等于用户重开应用。 */
+	async function watchThenRestart() {
+		const first = setup();
+		await watch();
+		const video = document.querySelector("video")!;
+		video.currentTime = 40;
+		video.dispatchEvent(new Event("timeupdate"));
+		first.player.destroy();
+		return setup();
+	}
+	const historyTab = () =>
+		[...document.querySelectorAll<HTMLButtonElement>(".hg-tabs button")].find((b) =>
+			b.textContent?.includes("观看记录"),
+		)!;
+
+	it("穿上进度、集数与相对时间，点记录回到原来的位置", async () => {
+		const { player } = await watchThenRestart();
+		expect(historyTab().textContent).toBe("观看记录 1");
+		historyTab().click();
+		const card = document.querySelector<HTMLElement>(".hg-record")!;
+		expect(card.querySelector(".hg-card-meta")!.textContent).toBe("第 1 集 · 已看 44%");
+		expect(card.querySelector(".hg-card-sub")!.textContent).toBe("刚刚");
+		expect((card.querySelector(".hg-progress span") as HTMLElement).style.width).toBe("44%");
+		card.querySelector<HTMLButtonElement>(".hg-record-open")!.click();
+		await vi.waitFor(() => expect(document.querySelector("video")?.getAttribute("src")).toContain("media/ep1"));
+		const video = document.querySelector("video")!;
+		video.dispatchEvent(new Event("loadedmetadata"));
+		expect(video.currentTime).toBe(40);
+		player.destroy();
+	});
+	it("打开插件即可一键续播最近没看完的那一部", async () => {
+		const { player } = await watchThenRestart();
+		const resume = document.querySelector<HTMLButtonElement>(".hg-continue-btn")!;
+		expect(resume).toBeTruthy();
+		expect(resume.textContent).toBe("继续观看测试短剧第 1 集");
+		expect(document.querySelector(".hg-continue")!.previousElementSibling !== null).toBe(true);
+		resume.click();
+		await vi.waitFor(() => expect(document.querySelector("video")?.getAttribute("src")).toContain("media/ep1"));
+		const video = document.querySelector("video")!;
+		video.dispatchEvent(new Event("loadedmetadata"));
+		expect(video.currentTime).toBe(40);
+		player.destroy();
+	});
+	it("单条移除与两步清空都立即写回存储", async () => {
+		const { player } = await watchThenRestart();
+		historyTab().click();
+		document.querySelector<HTMLButtonElement>(".hg-record-remove")!.click();
+		expect(JSON.parse(localStorage.getItem(HISTORY_KEY)!)).toEqual({});
+		expect(document.querySelector(".hg-record")).toBeNull();
+		expect(document.querySelector(".hg-empty")?.textContent).toContain("看过的短剧会出现在这里");
+		// 清空需要二次确认：第一下只是亮起确认态，第二下才真的清空
+		player.destroy();
+		localStorage.setItem(
+			HISTORY_KEY,
+			JSON.stringify({
+				show1: {
+					id: "show1",
+					title: "测试短剧",
+					episodeId: "ep1",
+					number: 1,
+					position: 40,
+					duration: 90,
+					at: Date.now(),
+				},
+			}),
+		);
+		const second = setup();
+		historyTab().click();
+		const clear = document.querySelector<HTMLButtonElement>(".hg-clear-history")!;
+		expect(clear.textContent).toBe("清空记录");
+		clear.click();
+		expect(document.querySelector<HTMLButtonElement>(".hg-clear-history")!.textContent).toBe("确认清空？");
+		expect(JSON.parse(localStorage.getItem(HISTORY_KEY)!)).toHaveProperty("show1");
+		document.querySelector<HTMLButtonElement>(".hg-clear-history")!.click();
+		expect(JSON.parse(localStorage.getItem(HISTORY_KEY)!)).toEqual({});
+		expect(document.querySelector(".hg-status")?.textContent).toBe("观看记录已清空");
+		second.player.destroy();
+	});
+	it("看完的集数不进「继续观看」，重开从头播", async () => {
+		const first = setup();
+		await watch();
+		const video = document.querySelector("video")!;
+		video.currentTime = 89;
+		video.dispatchEvent(new Event("timeupdate"));
+		first.player.destroy();
+		setup();
+		expect(document.querySelector(".hg-continue-btn")).toBeNull();
+		historyTab().click();
+		document.querySelector<HTMLButtonElement>(".hg-record-open")!.click();
+		await vi.waitFor(() => expect(document.querySelector("video")?.getAttribute("src")).toContain("media/ep1"));
+		const resumed = document.querySelector("video")!;
+		resumed.dispatchEvent(new Event("loadedmetadata"));
+		expect(resumed.currentTime).toBe(0);
+	});
+});
+
 describe("Hongguo layout and resume", () => {
 	it("keeps floating windows onscreen and switches to vertical split on phones", () => {
 		const floating = layoutFor("floating", 390, 650, { x: 9999, y: -50, w: 900, h: 1000 });

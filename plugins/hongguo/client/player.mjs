@@ -16,6 +16,11 @@ const {
 	saveRecord,
 	resumePosition,
 	mergedRows,
+	dropRecord,
+	progressPercent,
+	recentRecords,
+	latestUnfinished,
+	elapsedOf,
 } = stateTools;
 
 const API = new URL("../../../plugins-api/hongguo/", import.meta.url);
@@ -91,6 +96,7 @@ export function createPlayer(host, options = {}) {
 		sources: [],
 		source: null,
 		busy: false,
+		clearArmed: false,
 	};
 	const lifetime = new AbortController();
 	const fetchImpl = options.fetch ?? fetch;
@@ -715,8 +721,16 @@ export function createPlayer(host, options = {}) {
 	}
 	function adjacent(offset) {
 		const index = state.episodes.findIndex((row) => row.id === state.current?.id);
-		const next = state.episodes[index + offset];
-		if (index >= 0 && next) play(next, 0);
+		if (index < 0) return;
+		const step = offset < 0 ? -1 : 1;
+		// 相邻集里可能有不可播的集数：按方向找最近一个能播的，而不是直接卡在坏集上。
+		for (let i = index + step; i >= 0 && i < state.episodes.length; i += step) {
+			const next = state.episodes[i];
+			if (next && next.playable !== false) {
+				play(next, 0);
+				return;
+			}
+		}
 	}
 	function empty(text, retry) {
 		return el(
@@ -725,6 +739,98 @@ export function createPlayer(host, options = {}) {
 			icon("play"),
 			el("div", { text }),
 			retry ? button(t("retry"), retry) : null,
+		);
+	}
+	function elapsedText(at) {
+		const { unit, value } = elapsedOf(at);
+		if (unit === "minutes") return t("timeMinutes", { n: value });
+		if (unit === "hours") return t("timeHours", { n: value });
+		if (unit === "days") return t("timeDays", { n: value });
+		return t("timeJustNow");
+	}
+	function posterOf(item, actor) {
+		const poster = el("div", { class: "hg-poster" }, icon(actor ? "person" : "play"));
+		if (item.cover)
+			poster.append(
+				el("img", {
+					src: new URL(`cover?u=${encodeURIComponent(item.cover)}`, API).href,
+					alt: "",
+					loading: "lazy",
+					decoding: "async",
+					onerror: (event) => event.target.remove(),
+				}),
+			);
+		return poster;
+	}
+	/** 剧场卡片：剧集 / 演员两种形态，点击直接进剧或进演员作品列表。 */
+	function dramaCard(item) {
+		const actor = item.kind === "actor";
+		const poster = posterOf(item, actor);
+		if (item.episodes && !actor)
+			poster.append(el("span", { class: "hg-poster-tag", text: t("episodeBadge", { n: item.episodes }) }));
+		const record = history[item.id];
+		const meta = actor ? t("viewWorks") : record ? t("resumeEpisode", { n: record.number ?? "?" }) : t("chooseEpisode");
+		return button(
+			[
+				poster,
+				el("span", { class: "hg-card-name", text: item.title }),
+				el("span", { class: "hg-card-meta", text: meta }),
+			],
+			() => (actor ? openActor(item) : openSeries(item)),
+			{ class: actor ? "hg-card hg-person-card" : "hg-card", title: item.title },
+		);
+	}
+	/** 记录卡：本体是打开按钮，右上角移除键是兄弟节点（按钮不能嵌套按钮）。 */
+	function historyCard(record) {
+		const percent = progressPercent(record);
+		const poster = posterOf(record, false);
+		if (record.number != null)
+			poster.append(el("span", { class: "hg-poster-tag", text: t("episodeBadge", { n: record.number }) }));
+		if (percent > 0) poster.append(el("div", { class: "hg-progress" }, el("span", { style: `width:${percent}%` })));
+		const meta = [
+			record.number != null ? t("episodeNumber", { n: record.number }) : t("chooseEpisode"),
+			percent > 0 ? t("watchedPercent", { n: percent }) : null,
+		]
+			.filter(Boolean)
+			.join(" · ");
+		return el(
+			"div",
+			{ class: "hg-card hg-record" },
+			button(
+				[
+					poster,
+					el("span", { class: "hg-card-name", text: record.title || record.id }),
+					el("span", { class: "hg-card-meta", text: meta }),
+					el("span", { class: "hg-card-sub", text: elapsedText(record.at) }),
+				],
+				() => openSeries(record),
+				{ class: "hg-record-open", title: record.title || record.id },
+			),
+			button(
+				icon("close"),
+				() => {
+					history = dropRecord(history, record.id);
+					writeStored(storage, HISTORY_KEY, history);
+					render();
+				},
+				{ class: "hg-record-remove", title: t("removeRecord"), "aria-label": t("removeRecord") },
+			),
+		);
+	}
+	function resumeRow(record) {
+		return el(
+			"div",
+			{ class: "hg-continue" },
+			button(
+				[
+					icon("play"),
+					el("span", { class: "hg-continue-label", text: t("continueWatching") }),
+					el("span", { class: "hg-continue-name", text: record.title || record.id }),
+					el("span", { class: "hg-continue-ep", text: t("episodeNumber", { n: record.number ?? "?" }) }),
+				],
+				() => openSeries(record),
+				{ class: "hg-continue-btn", title: t("continueWatching") },
+			),
 		);
 	}
 	function render() {
@@ -808,6 +914,7 @@ export function createPlayer(host, options = {}) {
 			button(icon("search"), () => {}, { type: "submit", class: "hg-primary", "aria-label": t("search") }),
 		);
 		const toolbar = el("div", { class: "hg-toolbar" }, form);
+		const records = recentRecords(history);
 		const tabs = el(
 			"div",
 			{ class: "hg-tabs" },
@@ -818,15 +925,17 @@ export function createPlayer(host, options = {}) {
 					state.query = "";
 					state.actor = null;
 					state.searchType = "drama";
+					state.clearArmed = false;
 					loadList();
 				},
 				{ "aria-pressed": String(state.tab === "recommend" && !state.query && !state.actor) },
 			),
 			button(
-				t("tabHistory"),
+				records.length ? t("tabHistoryCount", { n: records.length }) : t("tabHistory"),
 				() => {
 					saveProgress();
 					state.tab = "history";
+					state.clearArmed = false;
 					render();
 				},
 				{ "aria-pressed": String(state.tab === "history") },
@@ -843,47 +952,33 @@ export function createPlayer(host, options = {}) {
 					{ class: "hg-primary" },
 				),
 			);
-		const rows =
-			state.tab === "history"
-				? Object.values(history)
-						.filter((row) => row?.id)
-						.sort((a, b) => b.at - a.at)
-				: state.items;
+		if (state.tab === "history" && records.length)
+			tabs.append(
+				button(
+					state.clearArmed ? t("clearHistoryConfirm") : t("clearHistory"),
+					() => {
+						if (!state.clearArmed) {
+							state.clearArmed = true;
+							render();
+							return;
+						}
+						state.clearArmed = false;
+						history = {};
+						writeStored(storage, HISTORY_KEY, history);
+						message(t("historyCleared"));
+						render();
+					},
+					{ class: state.clearArmed ? "hg-clear-history hg-primary" : "hg-clear-history" },
+				),
+			);
+		const rows = state.tab === "history" ? records : state.items;
 		const cards = el(
 			"div",
-			{ class: "hg-cards" },
-			rows.map((item) => {
-				const actor = item.kind === "actor";
-				const poster = el("div", { class: "hg-poster" }, icon(actor ? "person" : "play"));
-				if (item.cover)
-					poster.append(
-						el("img", {
-							src: new URL(`cover?u=${encodeURIComponent(item.cover)}`, API).href,
-							alt: "",
-							loading: "lazy",
-							decoding: "async",
-							onerror: (event) => event.target.remove(),
-						}),
-					);
-				if (item.episodes && !actor)
-					poster.append(el("span", { class: "hg-poster-tag", text: t("episodeBadge", { n: item.episodes }) }));
-				const record = history[item.id];
-				const meta = actor
-					? t("viewWorks")
-					: record
-						? t("resumeEpisode", { n: record.number ?? "?" })
-						: t("chooseEpisode");
-				return button(
-					[
-						poster,
-						el("span", { class: "hg-card-name", text: item.title }),
-						el("span", { class: "hg-card-meta", text: meta }),
-					],
-					() => (actor ? openActor(item) : openSeries(item)),
-					{ class: actor ? "hg-card hg-person-card" : "hg-card", title: item.title },
-				);
-			}),
+			{ class: state.tab === "history" ? "hg-cards hg-history" : "hg-cards" },
+			rows.map((item) => (state.tab === "history" ? historyCard(item) : dramaCard(item))),
 		);
+		// 打开插件就能一跳续播：最近一条没看完的记录放在剧场首屏，不用先进记录列表。
+		const resumeRecord = state.tab === "history" || state.query || state.actor ? null : latestUnfinished(history);
 		const emptyText =
 			state.tab === "history"
 				? t("emptyHistory")
@@ -895,12 +990,13 @@ export function createPlayer(host, options = {}) {
 							: t("emptyActorPrompt")
 						: t("emptyDramas");
 		const content =
-			state.busy && !rows.length
+			state.busy && !rows.length && state.tab !== "history"
 				? empty(t("loading"))
 				: rows.length
 					? cards
 					: empty(emptyText, state.tab === "history" || (actors && !state.query) ? null : () => loadList());
 		body.replaceChildren(toolbar, tabs);
+		if (resumeRecord) body.append(resumeRow(resumeRecord));
 		if (state.actor && state.tab !== "history")
 			body.append(
 				el(
@@ -1005,8 +1101,9 @@ export function createPlayer(host, options = {}) {
 				number: episode.number ?? index + 1,
 			}));
 			const record = history[item.id];
+			// 记录的集数若已不可播，退到最近一集能播的，不要把用户直接丢到失败上。
 			const first =
-				state.episodes.find((episode) => episode.id === record?.episodeId) ??
+				state.episodes.find((episode) => episode.id === record?.episodeId && episode.playable !== false) ??
 				state.episodes.find((episode) => episode.playable !== false);
 			state.busy = false;
 			render();

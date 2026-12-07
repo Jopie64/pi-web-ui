@@ -64,10 +64,23 @@ export const DICT = {
 		search: "搜索",
 		tabDiscover: "推荐剧场",
 		tabHistory: "观看记录",
+		tabHistoryCount: "观看记录 {n}",
 		tabNowPlaying: "正在播放",
 		viewWorks: "查看参演作品",
 		chooseEpisode: "点击选集",
 		actorWorks: "{name}的作品",
+
+		// 观看记录
+		continueWatching: "继续观看",
+		watchedPercent: "已看 {n}%",
+		removeRecord: "移除这条记录",
+		clearHistory: "清空记录",
+		clearHistoryConfirm: "确认清空？",
+		historyCleared: "观看记录已清空",
+		timeJustNow: "刚刚",
+		timeMinutes: "{n} 分钟前",
+		timeHours: "{n} 小时前",
+		timeDays: "{n} 天前",
 
 		// 空态
 		loadingEpisodes: "正在加载剧集…",
@@ -208,10 +221,23 @@ export const DICT = {
 		search: "Search",
 		tabDiscover: "Discover",
 		tabHistory: "History",
+		tabHistoryCount: "History {n}",
 		tabNowPlaying: "Now playing",
 		viewWorks: "View dramas",
 		chooseEpisode: "Choose an episode",
 		actorWorks: "Dramas by {name}",
+
+		// Watch history
+		continueWatching: "Continue watching",
+		watchedPercent: "Watched {n}%",
+		removeRecord: "Remove this record",
+		clearHistory: "Clear history",
+		clearHistoryConfirm: "Clear all?",
+		historyCleared: "Watch history cleared",
+		timeJustNow: "just now",
+		timeMinutes: "{n} min ago",
+		timeHours: "{n} h ago",
+		timeDays: "{n} d ago",
 
 		// Empty states
 		loadingEpisodes: "Loading episodes…",
