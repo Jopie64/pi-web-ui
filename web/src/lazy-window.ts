@@ -1,43 +1,43 @@
-export interface WinRect {
-	id: string;
+/**
+ * 对话列表的「布局几何」纯函数单源。
+ *
+ * 三条不变量（docs/streaming-stability.md）：显隐判定只有一份规则、占位高度只来自高度缓存、
+ * 高度一旦测过就是布局真值。**这里不碰 DOM**：读取几何与施加 `scrollTop` 补偿都在
+ * `use-lazy-window.ts` 一处完成——所以本文件可被单测穷举。
+ */
+
+export interface Rect {
 	top: number;
 	bottom: number;
 }
 
-interface WindowPlan {
-	show: string[];
-	hide: string[];
-	shrinkAbove: number;
+export interface Viewport {
+	top: number;
+	bottom: number;
 }
 
-export function planWindow(
-	items: readonly WinRect[],
-	mountViewport: { top: number; bottom: number },
-	always: ReadonlySet<string>,
-	hidden: ReadonlySet<string>,
-	unmountViewport?: { top: number; bottom: number },
-): WindowPlan {
-	const unmountVp = unmountViewport ?? mountViewport;
-	const show: string[] = [];
-	const hide: string[] = [];
-	let shrinkAbove = 0;
-	for (const it of items) {
-		if (always.has(it.id)) continue;
-		const isMounted = !hidden.has(it.id);
-		if (!isMounted) {
-			const shouldMount = it.top < mountViewport.bottom && it.bottom > mountViewport.top;
-			if (shouldMount) {
-				show.push(it.id);
-			}
-		} else {
-			const inUnmountZone = it.top < unmountVp.bottom && it.bottom > unmountVp.top;
-			if (!inUnmountZone) {
-				hide.push(it.id);
-				if (it.bottom <= unmountVp.top) shrinkAbove += it.bottom - it.top;
-			}
-		}
-	}
-	return { show, hide, shrinkAbove };
+export type VisibilityChange = "enter" | "leave" | null;
+
+function intersects(box: Rect, vp: Viewport): boolean {
+	return box.top < vp.bottom && box.bottom > vp.top;
+}
+
+/**
+ * 显隐判定的唯一规则（进入挂载带 → enter；离开更宽的卸载带 → leave）。
+ *
+ * 双阈值是**迟滞**：同一帧里刚挂上的项不会因为自身变高而被立刻卸载，否则
+ * 「挂载 → 高度变化 → 出带 → 卸载 → 高度回退」会自激。`always` 永不参与。
+ */
+export function visibilityDecision(args: {
+	box: Rect;
+	mounted: boolean;
+	always: boolean;
+	mountViewport: Viewport;
+	unmountViewport: Viewport;
+}): VisibilityChange {
+	if (args.always) return null;
+	if (args.mounted) return intersects(args.box, args.unmountViewport) ? null : "leave";
+	return intersects(args.box, args.mountViewport) ? "enter" : null;
 }
 
 export function applyVisibilityDelta(
@@ -58,10 +58,6 @@ export function applyVisibilityDelta(
 		}
 	}
 	return changed ? next : (prev as Set<string>);
-}
-
-export function applyPlan(prev: ReadonlySet<string>, plan: WindowPlan): Set<string> {
-	return applyVisibilityDelta(prev, plan.show, plan.hide);
 }
 
 export function pickAlways(
@@ -100,6 +96,14 @@ export interface HeightEntry {
 	len: number;
 }
 
+/**
+ * 切出来的片的高度估算（只依赖内容：同样的内容 → 同样的切分 → 同样的估算）。
+ * 不用实测值参与切分，否则切分点会随滚动变化，身份就散了。
+ */
+export function estimateContentHeight(blocks: number, chars: number): number {
+	return 48 + blocks * 24 + Math.round(chars / 12);
+}
+
 const FP_KEYS = ["text", "thinking", "argumentsText", "output", "command"] as const;
 
 interface FingerprintBlock {
@@ -123,6 +127,13 @@ export function contentFingerprint(m: { content: readonly FingerprintBlock[] }):
 	return n;
 }
 
+/**
+ * 占位高度 = **补偿基准**。
+ *
+ * 同一个函数既决定「没挂上时撑多高」，也决定「挂上后要把视口补多少」：只要两侧调用口径一致，
+ * 显隐对布局就零影响（未测过时两者都等于 `estimate`）。指纹不一致（内容被编辑）时回退估算，
+ * 避免用旧高度撑错位置。
+ */
 export function getPlaceholderHeight(
 	id: string,
 	fingerprint: number,

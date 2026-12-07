@@ -276,9 +276,14 @@
 	font-weight: 500;
 	cursor: pointer;
 	white-space: nowrap;
-	box-shadow:
-		inset 0 0.5px 0.5px color-mix(in srgb, var(--text) 22%, transparent),
-		0 2px 5px color-mix(in srgb, var(--flow-shadow) 35%, transparent);
+	/* 胶囊是行内重复项，只留底色 + 圆角：inset/外投影各要一次模糊光栅，
+	   `overflow: hidden` + `contain: paint` 每颗还要一次裁剪保存层——一屏几百颗时
+	   这笔钱全压在滚动上（实测 Paint/Layerize 各降 20%~30%）。
+	   状态（run/err）改由背景 + 边框着色表达，不再靠发光阴影。 */
+	box-shadow: none;
+	/* 基线 `messages.css` 给 .toolcall 设了 overflow: hidden；这里必须显式放开，
+	   删掉声明并不能取消裁剪。flow 主题里 .toolcall-body 恒为 display:none，弹窗才看详情。 */
+	overflow: visible;
 	/* 不给胶囊上 backdrop-filter：带它的元素各自一个合成表面，胶囊是行内重复项，
 	   一个回合几十上百颗 = 几十上百个合成层（300 颗实测 310 层 vs 11 层）。
 	   何况 --bg-image: none 的纯色底上，模糊均匀色不产生任何毛玻璃信息。 */
@@ -286,10 +291,7 @@
 	-webkit-backdrop-filter: none;
 	transition:
 		background 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-		border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-		box-shadow 0.15s cubic-bezier(0.16, 1, 0.3, 1);
-	overflow: hidden;
-	contain: layout paint;
+		border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 	user-select: none;
 	text-decoration: none;
 }
@@ -297,33 +299,20 @@
 .toolcall:hover,
 .thinking:hover {
 	background: var(--border);
-	box-shadow:
-		inset 0 1px 1px color-mix(in srgb, var(--text) 35%, transparent),
-		0 4px 10px color-mix(in srgb, var(--flow-shadow) 45%, transparent);
-	transform: translateY(-1px);
-	transition:
-		background 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-		border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-		box-shadow 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-		transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .toolcall.run {
-	box-shadow:
-		inset 0 0.5px 0.5px color-mix(in srgb, var(--text) 25%, transparent),
-		0 0 10px rgba(245, 158, 11, 0.25);
+	background: color-mix(in srgb, var(--amber) 12%, transparent);
+	border-color: color-mix(in srgb, var(--amber) 30%, transparent);
 }
 .toolcall.err {
 	background: color-mix(in srgb, var(--red) 12%, transparent);
-	box-shadow:
-		inset 0 0.5px 0.5px color-mix(in srgb, var(--text) 25%, transparent),
-		0 0 10px rgba(239, 68, 68, 0.25);
+	border-color: color-mix(in srgb, var(--red) 32%, transparent);
 }
 
 .thinking.run {
-	box-shadow:
-		inset 0 0.5px 0.5px color-mix(in srgb, var(--text) 25%, transparent),
-		0 0 10px rgba(192, 132, 252, 0.25);
+	background: color-mix(in srgb, var(--plugin-purple) 12%, transparent);
+	border-color: color-mix(in srgb, var(--plugin-purple) 30%, transparent);
 }
 
 .toolcall-images,
@@ -1228,8 +1217,6 @@
 	line-height: 20px;
 	margin: 0;
 	padding: 0 7px;
-	overflow: hidden;
-	contain: layout paint;
 	white-space: nowrap;
 }
 .flow-turn .thinking-wait {

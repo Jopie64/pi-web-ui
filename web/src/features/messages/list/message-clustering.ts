@@ -1,7 +1,8 @@
-import type { UiMessage } from "../../../types";
+import type { UiContentBlock, UiMessage } from "../../../types";
 import { asText } from "../../../components/Message";
 import { isInlineToolContinueMessage } from "../../../components/InlineToolCard";
 import { reviewFoldKind } from "../../../goal-review-fold";
+import { estimateContentHeight } from "../../../lazy-window";
 
 export interface StreamKeyTracker {
 	convKey: string;
@@ -64,27 +65,133 @@ function isAssistantFlowMessage(m: UiMessage): boolean {
 }
 
 export type MessageClusterItem =
-	{ type: "single"; message: UiMessage } | { type: "tool_cluster"; id: string; messages: UiMessage[] };
+	| {
+			type: "single";
+			message: UiMessage;
+			/**
+			 * 超长消息按块切分后的区间：每一个区间是独立的**渲染单元**。
+			 * 块序在本仓库是 append-only（docs/streaming-stability.md），所以区间起点就是稳定身份。
+			 */
+			range?: BlockRange;
+			/** 切出来的片自己带估算高度（内容决定，可复现）。 */
+			estimatePx?: number;
+	  }
+	| { type: "tool_cluster"; id: string; messages: UiMessage[] };
+
+export interface BlockRange {
+	start: number;
+	end: number;
+}
+
+/** 取一条消息在本渲染单元里要画的块（未切分就是整条）。 */
+export function sliceOf(message: UiMessage, blockRange?: BlockRange) {
+	return {
+		blocks: blockRange ? message.content.slice(blockRange.start, blockRange.end) : message.content,
+		start: blockRange?.start ?? 0,
+		isTail: !blockRange || blockRange.end >= message.content.length,
+	};
+}
+
+/** 一个渲染单元最多多少块 / 多少字符：超过就切开（#1117 的单条 411 块）。 */
+export const MAX_ITEM_BLOCKS = 40;
+export const MAX_ITEM_CHARS = 60_000;
+
+/** 渲染单元 id（也是懒挂载与高度表的键）。 */
+export function singleItemId(item: { message: UiMessage; range?: BlockRange }): string {
+	// 首片直接沿用消息 id：消息跨过切分阈值时它的身份不变（只有新增的片是新 id）。
+	return item.range && item.range.start > 0 ? `${item.message.id}#${item.range.start}` : item.message.id;
+}
 
 export interface ClusterOptions {
 	mergeTurns?: boolean;
+	/** 是否按块切分超长消息（安静模式/导出/搜索要整条语义，传 false）。 */
+	splitOversized?: boolean;
+}
+
+function blockChars(b: UiContentBlock): number {
+	const rec = b as Record<string, unknown>;
+	let n = 0;
+	for (const k of ["text", "thinking", "argumentsText", "output", "command"]) {
+		const v = rec[k];
+		if (typeof v === "string") n += v.length;
+	}
+	return n;
+}
+
+interface Slice extends BlockRange {
+	chars: number;
+}
+
+/** 按「块数 + 字符数」前缀切分；不超过上限时返回单区间（调用方据此保留整条消息）。 */
+function sliceRanges(content: readonly UiContentBlock[]): Slice[] {
+	const out: Slice[] = [];
+	let start = 0;
+	let chars = 0;
+	for (let i = 0; i < content.length; i++) {
+		chars += blockChars(content[i]);
+		const blocks = i - start + 1;
+		const last = i === content.length - 1;
+		if (!last && (blocks >= MAX_ITEM_BLOCKS || chars >= MAX_ITEM_CHARS)) {
+			out.push({ start, end: i + 1, chars });
+			start = i + 1;
+			chars = 0;
+		}
+	}
+	if (out.length === 0) return [{ start: 0, end: content.length, chars }];
+	out.push({ start, end: content.length, chars });
+	return out;
+}
+
+interface Unit {
+	message: UiMessage;
+	range?: BlockRange;
+	estimatePx?: number;
+}
+
+/** 超长助手消息展开成多个单元；其余消息原封不动。 */
+function expandOversized(list: readonly UiMessage[], split: boolean): Unit[] {
+	if (!split) return list.map((message) => ({ message }));
+	const out: Unit[] = [];
+	for (const message of list) {
+		const content = Array.isArray(message.content) ? message.content : [];
+		if (message.role !== "assistant" || content.length <= 1) {
+			out.push({ message });
+			continue;
+		}
+		const ranges = sliceRanges(content);
+		if (ranges.length <= 1) {
+			out.push({ message });
+			continue;
+		}
+		for (const { start, end, chars } of ranges) {
+			out.push({ message, range: { start, end }, estimatePx: estimateContentHeight(end - start, chars) });
+		}
+	}
+	return out;
 }
 
 /** 将连续纯工具/思考消息或同回合助手消息聚合为渲染簇，减少长对话 DOM 碎片。 */
 export function clusterMessages(list: readonly UiMessage[], opts?: ClusterOptions): MessageClusterItem[] {
 	const mergeTurns = !!opts?.mergeTurns;
+	const units = expandOversized(list, opts?.splitOversized !== false);
 	const out: MessageClusterItem[] = [];
 	let currentCluster: { type: "tool_cluster"; id: string; messages: UiMessage[] } | null = null;
 
-	for (let i = 0; i < list.length; i++) {
-		const m = list[i];
+	for (let i = 0; i < units.length; i++) {
+		const { message: m, range } = units[i];
 		if (m.role === "system" || m.role === "toolResult" || isInlineToolContinueMessage(m)) continue;
+		// 切出来的片各自成为独立渲染单元：并进簇会让整簇重新变成无界单元。
+		if (range) {
+			currentCluster = null;
+			out.push({ type: "single", message: m, range, estimatePx: units[i].estimatePx });
+			continue;
+		}
 		const fold = reviewFoldKind(m);
 
 		const isAssistantCandidate = isAssistantFlowMessage(m);
 		const pureTool = isPureToolMessage(m);
 		const isTrailingStreamCandidate =
-			!pureTool && !!currentCluster && isAssistantCandidate && !fold && i === list.length - 1 && !hasMeaningfulText(m);
+			!pureTool && !!currentCluster && isAssistantCandidate && !fold && i === units.length - 1 && !hasMeaningfulText(m);
 
 		const joinsCluster = fold ? false : mergeTurns ? isAssistantCandidate : pureTool || isTrailingStreamCandidate;
 

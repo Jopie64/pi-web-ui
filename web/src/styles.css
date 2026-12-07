@@ -2945,11 +2945,9 @@
 
 		scrollbar-gutter: stable both-edges;
 
+		/* 锚点补偿只有一个主人：`use-lazy-window` 的测量点 + 分页 settle 环。
+		   开回浏览器锚定会让同一段高度变化被补两次（#1117）。 */
 		overflow-anchor: none;
-	}
-
-	.messages.anchor-live {
-		overflow-anchor: auto;
 	}
 
 	.dsh-presetbar {

@@ -42,6 +42,7 @@ import {
 	clusterMessages,
 	estimateClusterHeight,
 	isPureToolMessage,
+	singleItemId,
 	syncStreamRenderKeys,
 	type ClusterOptions,
 	type MessageClusterItem,
@@ -81,7 +82,7 @@ interface LazyToolClusterProps {
 	show: boolean;
 	placeholderHeight: number;
 	attachEl: (el: HTMLDivElement | null) => void;
-	onMeasured?: (id: string, h: number) => void;
+	onMeasured?: (id: string, h: number, applied: number) => void;
 	variant?: "trail" | "flow" | "contents";
 	children: ReactNode;
 }
@@ -106,8 +107,8 @@ const LazyToolCluster = memo(function LazyToolCluster({
 			variant === "contents" && boxes.length
 				? Math.max(...boxes.map((box) => box.bottom)) - Math.min(...boxes.map((box) => box.top))
 				: el.offsetHeight;
-		if (h > 0) onMeasured?.(id, h);
-	}, [show, id, onMeasured, variant]);
+		if (h > 0) onMeasured?.(id, h, placeholderHeight);
+	}, [show, id, onMeasured, variant, placeholderHeight]);
 
 	if (!show) {
 		return (
@@ -132,6 +133,7 @@ const LazyToolCluster = memo(function LazyToolCluster({
 			style={variant === "contents" ? { display: "contents" } : undefined}
 			data-cluster-id={id}
 			data-lazy-id={id}
+			data-lazy-shown="1"
 		>
 			{children}
 		</div>
@@ -272,13 +274,16 @@ export const MessageList = memo(function MessageList({
 			return next;
 		});
 	}, []);
-	const clusterOptions = useMemo<ClusterOptions>(() => ({ mergeTurns: true }), []);
+	// 超长消息按块切分成多个渲染单元（#1117）。安静模式/导出/搜索要整条语义，不切。
+	const splitOversized = !quietActive && !searchOpen && !exportImage.open;
+	const clusterOptions = useMemo<ClusterOptions>(() => ({ mergeTurns: true, splitOversized }), [splitOversized]);
 	const [pinned, setPinned] = useState<Set<string>>(() => new Set());
 
 	const {
 		convKey,
 		previewHandoff,
 		anchorLock,
+		anchorLockRef,
 		visibleCount,
 		setVisibleCount,
 		isPagingActive,
@@ -338,6 +343,8 @@ export const MessageList = memo(function MessageList({
 		quietActive,
 		expanded,
 		active,
+		// 分页 prepend 的 settle 环自己负责锚点：那期间测量补偿让位，避免两个补偿者叠加。
+		suspendRef: anchorLockRef,
 	});
 
 	const streamKeyTrackerRef = useRef<StreamKeyTracker>({
@@ -727,21 +734,26 @@ export const MessageList = memo(function MessageList({
 						);
 					}
 					const qIdx = m.role === "user" ? qnIndex.get(m.id) : undefined;
-					const show = !virtualOn || alwaysSet.has(m.id) || pinned.has(m.id) || !effectiveHidden.has(m.id);
+					const itemId = singleItemId(item);
+					const show = !virtualOn || alwaysSet.has(itemId) || pinned.has(m.id) || !effectiveHidden.has(itemId);
+					// 切出来的片只有最后一片才算「正在流式」，否则打字光标会出现在中间。
+					const isTailSlice = !item.range || item.range.end >= m.content.length;
 					const isStreamingThis =
+						isTailSlice &&
 						(state.streamingMessage ? m.id === state.streamingMessage.id : state.isStreaming && m.id === lastId) &&
 						(m.role === "assistant" || !m.role);
-					const renderKey = stableKeyMap.get(m.id) ?? m.id;
+					const renderKey = `${stableKeyMap.get(m.id) ?? m.id}${item.range ? `#${item.range.start}` : ""}`;
 					return (
 						<LazyMount
 							key={renderKey}
-							id={m.id}
+							id={itemId}
+							messageId={m.id}
 							show={show}
 							height={getPlaceholderHeight(
-								m.id,
-								fingerprints.get(m.id) ?? -1,
+								itemId,
+								fingerprints.get(itemId) ?? -1,
 								heightMetaRef.current,
-								estimateMessageHeight(m.role, m.customType),
+								item.estimatePx ?? estimateMessageHeight(m.role, m.customType),
 							)}
 							containerRef={scrollRef}
 							onMeasured={storeHeight}
@@ -755,6 +767,7 @@ export const MessageList = memo(function MessageList({
 								onUiAction={readOnly ? undefined : onUiAction}
 								key={renderKey}
 								message={m}
+								blockRange={item.range}
 								qnIndex={qIdx}
 								qnActive={qIdx !== undefined ? qIdx === activeIdx : undefined}
 								onJump={jumpTo}

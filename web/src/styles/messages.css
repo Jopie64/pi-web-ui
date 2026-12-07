@@ -8,14 +8,23 @@
 	margin: 4px 0 8px 0;
 }
 
+/*
+ * 布局高度只有一套权威（docs/streaming-stability.md）：项要不要渲染由 `use-lazy-window` 决定，
+ * 项有多高由它的高度表决定。这里**禁**用 `content-visibility` / `contain-intrinsic-size`：
+ * 它们让「已挂载」的项按内在尺寸参与布局、内容变空，等于第二套高度与第二套显隐判定，
+ * 2026 的 #1117（巨型消息反复「有字↔无字」）就是这两套在打架。
+ */
 .msg {
 	margin: 0;
 	padding: 6px 0px 14px;
 	contain: layout style;
-	content-visibility: auto;
-	contain-intrinsic-size: auto 120px;
 
 	scroll-margin-top: 84px;
+}
+
+/* 续片（超长消息切出来的后半段）不再重复角色/时间这一行。 */
+.msg-meta[data-slice-cont] {
+	display: none;
 }
 
 .msg-meta {
@@ -800,8 +809,6 @@ span.msg-editor-hint svg {
 	user-select: none;
 	-webkit-touch-callout: none;
 
-	content-visibility: auto;
-	contain-intrinsic-size: auto 20px;
 	min-height: 36px;
 	transition:
 		border-color 0.15s ease,
@@ -1090,8 +1097,6 @@ span.msg-editor-hint svg {
 .codeblock {
 	position: relative;
 	margin: 10px 0;
-	content-visibility: auto;
-	contain-intrinsic-size: auto 180px;
 }
 .codeblock pre {
 	background: var(--chip-bg, var(--code-bg));

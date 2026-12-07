@@ -24,6 +24,7 @@ import { HostIcon } from "../host-icon";
 
 import { AttachmentCard, CompactionCard, SkillCard } from "../features/messages/blocks/AuxCards";
 import { queuedAttIconName } from "../features/messages/list/MessageListBanners";
+import { sliceOf, type BlockRange } from "../features/messages/list/message-clustering";
 import { Block } from "../features/messages/blocks/ContentBlock";
 import { useMessageActions } from "../features/messages/use-message-actions";
 import { useMessageEdit } from "../features/messages/use-message-edit";
@@ -61,6 +62,7 @@ export {
 
 interface MessageProps {
 	message: UiMessage;
+	blockRange?: BlockRange;
 	toolResults: ReadonlyMap<string, UiMessage>;
 	liveOutputs: ReadonlyMap<string, { toolName: string; text: string }>;
 	toolStatuses: ReadonlyMap<string, ToolStatus>;
@@ -131,8 +133,10 @@ export const Message = memo(function Message({
 	uiToolCardFooter,
 	onUiAction,
 	readOnly = false,
+	blockRange,
 }: MessageProps) {
 	const t = useT();
+	const { blocks, start: rangeStart, isTail: isSliceTail } = sliceOf(message, blockRange);
 	const isEmptyStreaming = streaming && isLast && message.role === "assistant" && message.content.length === 0;
 	const userText = message.content
 		.map((b) => asText(b)?.text ?? "")
@@ -267,7 +271,6 @@ export const Message = memo(function Message({
 	const showExportCheck = exportImage.open && canCopyWhole;
 	const exportForceThinking = exportSelected && exportImage.includeThinking;
 	const exportForceTools = exportSelected && exportImage.includeTools;
-
 	const showMessageActions = !editing && (message.role === "user" || canCopyWhole);
 
 	const anchorIndex = useMemo(() => {
@@ -320,7 +323,7 @@ export const Message = memo(function Message({
 					onChange={() => toggleExportImageSelect(message.id)}
 				/>
 			)}
-			<div className="msg-meta">
+			<div className="msg-meta" data-slice-cont={rangeStart > 0 ? "" : undefined}>
 				{onCollapse && (
 					<button
 						type="button"
@@ -658,7 +661,7 @@ export const Message = memo(function Message({
 										<Markdown text={skillBlock.userMessage} hardBreaks />
 									</div>
 								)}
-								{message.content.map((block, i) =>
+								{blocks.map((block, i) =>
 									block.type === "text" ? null : (
 										<Block
 											key={i}
@@ -668,7 +671,7 @@ export const Message = memo(function Message({
 											toolStatuses={toolStatuses}
 											streaming={streaming}
 											isLast={isLast}
-											isTrailingBlock={i === message.content.length - 1}
+											isTrailingBlock={isSliceTail && i === blocks.length - 1}
 											onKillBash={onKillBash}
 											toolsWrap={toolsWrap}
 											toolImages={toolImages}
@@ -684,14 +687,14 @@ export const Message = memo(function Message({
 											parentTimestamp={message.timestamp}
 											parentDurationMs={message.durationMs}
 											parentId={message.id}
-											blockIndex={i}
+											blockIndex={rangeStart + i}
 										/>
 									),
 								)}
 							</>
 						) : isCustomWidget ? (
 							<PluginWidgetBlock type={message.customType ?? ""} code={widgetPayload}>
-								{message.content.map((block, i) => (
+								{blocks.map((block, i) => (
 									<Block
 										key={i}
 										block={block}
@@ -700,7 +703,7 @@ export const Message = memo(function Message({
 										toolStatuses={toolStatuses}
 										streaming={streaming}
 										isLast={isLast}
-										isTrailingBlock={i === message.content.length - 1}
+										isTrailingBlock={isSliceTail && i === blocks.length - 1}
 										onKillBash={onKillBash}
 										toolsWrap={toolsWrap}
 										toolImages={toolImages}
@@ -717,12 +720,12 @@ export const Message = memo(function Message({
 										parentTimestamp={message.timestamp}
 										parentDurationMs={message.durationMs}
 										parentId={message.id}
-										blockIndex={i}
+										blockIndex={rangeStart + i}
 									/>
 								))}
 							</PluginWidgetBlock>
 						) : (
-							message.content.map((block, i) => (
+							blocks.map((block, i) => (
 								<Fragment key={i}>
 									<Block
 										block={block}
@@ -731,7 +734,7 @@ export const Message = memo(function Message({
 										toolStatuses={toolStatuses}
 										streaming={streaming}
 										isLast={isLast}
-										isTrailingBlock={i === message.content.length - 1}
+										isTrailingBlock={isSliceTail && i === blocks.length - 1}
 										onKillBash={onKillBash}
 										toolsWrap={toolsWrap}
 										toolImages={toolImages}
@@ -748,9 +751,9 @@ export const Message = memo(function Message({
 										parentTimestamp={message.timestamp}
 										parentDurationMs={message.durationMs}
 										parentId={message.id}
-										blockIndex={i}
+										blockIndex={rangeStart + i}
 									/>
-									{i === anchorIndex && showMessageActions && renderMessageActions()}
+									{rangeStart + i === anchorIndex && showMessageActions && renderMessageActions()}
 								</Fragment>
 							))
 						)}
@@ -767,7 +770,7 @@ export const Message = memo(function Message({
 					</>
 				)}
 			</div>
-			{showMessageActions && anchorIndex < 0 && renderMessageActions()}
+			{isSliceTail && showMessageActions && anchorIndex < 0 && renderMessageActions()}
 		</div>
 	);
 });
