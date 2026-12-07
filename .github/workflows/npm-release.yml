@@ -94,7 +94,7 @@ jobs:
         run: |
           npm run build:release
           npm run verify:device-p2p
-          node scripts/pack-npm.mjs --pack-destination release/npm
+          npm run pack:npm -- --pack-destination release/npm
 
       - name: Publish to npm via OIDC Trusted Publishing
         shell: bash
