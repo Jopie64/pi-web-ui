@@ -316,6 +316,8 @@
 		"bgTaskCleanupOff": "Kapalı",
 		"bgTaskCleanupMinutes": "{n} dakika boşta",
 		"bgTaskCleanupHint": "Açıldığında sunucu, eşiği aşan sürede boşta kalan YZ tarafından başlatılmış arka plan örneklerini düzenli olarak sonlandırır (sabitlenenler hariç); temizlik sonrası bir bildirim gönderilir",
+		"bgTaskCleanupNow": "Clean now",
+		"bgTaskCleanupNowHint": "Run the cleanup once with the current threshold (kill idle instances, drop finished task records)",
 		"bgTaskJustNow": "şimdi",
 		"bgTaskMinutes": "{n} dakika önce",
 		"bgTaskHours": "{n} saat önce",

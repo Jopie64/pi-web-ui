@@ -535,6 +535,15 @@ export function BgTasksModal({
 						))}
 					</select>
 				</label>
+				{/* 手动入口：设置改完要能马上验证（服务端 30s 才 tick 一次），也用来一次性清掉历史堆积。 */}
+				<button
+					type="button"
+					className="btn bg-task-btn ghost sm"
+					title={t("bgTaskCleanupNowHint")}
+					onClick={() => appSend({ type: "clean_bg_leftovers" })}
+				>
+					{t("bgTaskCleanupNow")}
+				</button>
 				<span className="sp" />
 				{/* 面板上任何一行都算“有事可做”：只看 `servers` 会让只有对话任务时按钮点不动。 */}
 				<button

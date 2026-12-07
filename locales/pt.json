@@ -316,6 +316,8 @@
 		"bgTaskCleanupOff": "Desativada",
 		"bgTaskCleanupMinutes": "ocioso por {n} min",
 		"bgTaskCleanupHint": "Quando ligada, o servidor encerra periodicamente as instâncias em segundo plano iniciadas pela IA que ficarem ociosas além do limite (as fixadas ficam de fora) e publica um aviso",
+		"bgTaskCleanupNow": "Clean now",
+		"bgTaskCleanupNowHint": "Run the cleanup once with the current threshold (kill idle instances, drop finished task records)",
 		"bgTaskJustNow": "agora mesmo",
 		"bgTaskMinutes": "{n} min atrás",
 		"bgTaskHours": "{n} h atrás",

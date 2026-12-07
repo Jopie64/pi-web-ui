@@ -316,6 +316,8 @@
 		"bgTaskCleanupOff": "Выкл.",
 		"bgTaskCleanupMinutes": "простой {n} мин",
 		"bgTaskCleanupHint": "Если включено, сервер периодически завершает запущенные ИИ фоновые процессы, простаивающие дольше порога (закреплённые пропускаются), и публикует уведомление",
+		"bgTaskCleanupNow": "Clean now",
+		"bgTaskCleanupNowHint": "Run the cleanup once with the current threshold (kill idle instances, drop finished task records)",
 		"bgTaskJustNow": "только что",
 		"bgTaskMinutes": "{n} мин. назад",
 		"bgTaskHours": "{n} ч. назад",

@@ -28,14 +28,44 @@ export function markdownFileUrlTransform(url: string, key: string): string {
 	return defaultUrlTransform(url);
 }
 
-export function normalizeTargetFilePath(raw: string, currentCwd?: string): string {
+export interface ParsedTargetFileLink {
+	path: string;
+	lineStart?: number;
+	lineEnd?: number;
+}
+
+export function parseTargetFileLink(raw: string, currentCwd?: string): ParsedTargetFileLink {
 	let p = raw.trim();
 	p = p.replace(/^file:\/\/(?:localhost(?=\/))?/i, "");
 	try {
 		p = decodeURIComponent(p);
 	} catch {}
 	p = p.replace(/\\/g, "/").replace(/^\/([a-z]:\/)/i, "$1");
-	p = p.replace(/:\d+(?::\d+)?$/, "");
+
+	let lineStart: number | undefined;
+	let lineEnd: number | undefined;
+
+	const hashMatch = p.match(/#L(\d+)(?:C\d+)?(?:-L?(\d+)(?:C\d+)?)?$/i);
+	if (hashMatch) {
+		p = p.slice(0, hashMatch.index);
+		const a = Number(hashMatch[1]);
+		const b = hashMatch[2] ? Number(hashMatch[2]) : a;
+		if (a >= 1 && b >= 1) {
+			lineStart = Math.min(a, b);
+			lineEnd = Math.max(a, b);
+		}
+	} else {
+		const colonMatch = p.match(/:(\d+)(?:-(\d+)|:(\d+))?$/);
+		if (colonMatch) {
+			p = p.slice(0, colonMatch.index);
+			const a = Number(colonMatch[1]);
+			const b = colonMatch[2] ? Number(colonMatch[2]) : a;
+			if (a >= 1 && b >= 1) {
+				lineStart = Math.min(a, b);
+				lineEnd = Math.max(a, b);
+			}
+		}
+	}
 
 	if (currentCwd) {
 		const normCwd = currentCwd.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -45,7 +75,14 @@ export function normalizeTargetFilePath(raw: string, currentCwd?: string): strin
 		}
 	}
 
-	return p;
+	return {
+		path: p,
+		...(lineStart !== undefined ? { lineStart, lineEnd } : {}),
+	};
+}
+
+export function normalizeTargetFilePath(raw: string, currentCwd?: string): string {
+	return parseTargetFileLink(raw, currentCwd).path;
 }
 
 export function isHtmlDocumentPath(filePath: string): boolean {

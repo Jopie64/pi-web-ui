@@ -135,6 +135,14 @@ export class ClientJobs implements BackgroundJobsPort {
 		return this.owned(id) ? this.registry.forget(id) : false;
 	}
 
+	/** 过期删除**本客户端看得见**的终态记录：别人发起的不动（与 `forget()` 同一套隔离口径）。 */
+	pruneTerminalOlderThan(olderThanMs: number, opts: { now?: number } = {}): string[] {
+		return this.registry.pruneTerminalOlderThan(olderThanMs, {
+			...opts,
+			include: (task) => this.visible(task),
+		});
+	}
+
 	async killAndWait(id: string, timeoutMs?: number): Promise<{ ok: boolean; exited: boolean; timedOut: boolean }> {
 		if (!this.owned(id)) return { ok: false, exited: true, timedOut: false };
 		return await this.registry.stopAndWait(id, timeoutMs);

@@ -191,7 +191,6 @@ const KNOWN_CLIENT_NOT_DISPATCHED: Record<string, string> = {
 
 /** 已知「前端不再发送、但后端仍保留派发兼容」的存量 `ClientMessage`（棘轮：只许变短）。 */
 const KNOWN_CLIENT_NOT_SENT: Record<string, string> = {
-	clean_bg_leftovers: "旧后台清理指令，当前前端不再主动发送",
 	dsh_preset_list: "旧 dsh 引擎预设查询，dsh 已摘除后仅留后端兼容入口",
 	fetch_mcp_market: "旧 MCP 市场拉取帧，前端已改走其他链路",
 	fetch_skill_market: "旧技能市场拉取帧，前端已改走其他链路",

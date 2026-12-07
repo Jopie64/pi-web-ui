@@ -34,7 +34,7 @@ import { useAppField } from "../app-globals";
 import {
 	isExternalOrProtocolLink,
 	resolveWorkspaceFileUrl,
-	normalizeTargetFilePath,
+	parseTargetFileLink,
 	markdownFileUrlTransform,
 } from "../workspace-file-url";
 
@@ -156,7 +156,7 @@ function MdLink({ node: _node, href, children, ...rest }: JSX.IntrinsicElements[
 		);
 	}
 	if (!isExternalOrProtocolLink(target)) {
-		const cleanPath = normalizeTargetFilePath(target, cwd);
+		const { path: cleanPath, lineStart, lineEnd } = parseTargetFileLink(target, cwd);
 		const fileName = cleanPath.split("/").pop() || cleanPath;
 		const webUrl = resolveWorkspaceFileUrl(target, cwd);
 		return (
@@ -165,7 +165,13 @@ function MdLink({ node: _node, href, children, ...rest }: JSX.IntrinsicElements[
 				href={webUrl}
 				onClick={(e) => {
 					if (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
-						if (openFilePreview({ path: cleanPath, name: fileName })) {
+						if (
+							openFilePreview({
+								path: cleanPath,
+								name: fileName,
+								...(lineStart !== undefined ? { lineStart, lineEnd } : {}),
+							})
+						) {
 							e.preventDefault();
 							e.stopPropagation();
 						}

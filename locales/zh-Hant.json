@@ -316,6 +316,8 @@
 		"bgTaskCleanupOff": "關",
 		"bgTaskCleanupMinutes": "閒置 {n} 分鐘",
 		"bgTaskCleanupHint": "開啓後服務端定期把閒置超閾值的 AI 起後臺實例殺掉（釘住的不算）；殺完會發一條通知",
+		"bgTaskCleanupNow": "立即清理",
+		"bgTaskCleanupNowHint": "按当前阈值马上清理一次（停掉闲置实例 + 移除已结束的任务记录）",
 		"bgTaskJustNow": "剛剛",
 		"bgTaskMinutes": "{n} 分鐘前",
 		"bgTaskHours": "{n} 小時前",

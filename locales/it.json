@@ -316,6 +316,8 @@
 		"bgTaskCleanupOff": "Off",
 		"bgTaskCleanupMinutes": "idle {n} min",
 		"bgTaskCleanupHint": "When on, the server periodically kills AI-started background instances idle past the threshold (pinned ones are skipped) and posts a notice",
+		"bgTaskCleanupNow": "Clean now",
+		"bgTaskCleanupNowHint": "Run the cleanup once with the current threshold (kill idle instances, drop finished task records)",
 		"bgTaskJustNow": "proprio ora",
 		"bgTaskMinutes": "{n} min fa",
 		"bgTaskHours": "{n} ore fa",

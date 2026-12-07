@@ -332,6 +332,34 @@ export class BgTaskRegistry {
 		return true;
 	}
 
+	/**
+	 * 终态记录按**结束时间**过期（面板「自动清理」里 job 行那一半）：结束早于 `now - olderThanMs` 的
+	 * 连 metadata 带输出一起删；运行中的永远不动（那是「停止」的活）。批量删只触发一次 `onChange`。
+	 *
+	 * `include` 是可见性过滤：共享注册表按 `clientId` 切视图时，一个客户端不该清掉别人的任务。
+	 */
+	pruneTerminalOlderThan(
+		olderThanMs: number,
+		opts: { now?: number; include?: (task: BgTaskSnapshot) => boolean } = {},
+	): string[] {
+		if (!Number.isFinite(olderThanMs) || olderThanMs <= 0) return [];
+		const now = opts.now ?? this.now();
+		const removed: string[] = [];
+		// eslint-disable-next-line unicorn/no-useless-spread -- snapshot: 循环里会删自身
+		for (const record of [...this.tasks.values()]) {
+			const snapshot = record.snapshot;
+			if (!isTerminalStatus(snapshot.status)) continue;
+			if (opts.include && !opts.include(snapshot)) continue;
+			const endedAt = snapshot.endTime ?? snapshot.startTime;
+			if (!Number.isFinite(endedAt) || now - endedAt < olderThanMs) continue;
+			this.tasks.delete(snapshot.id);
+			removeTaskFiles(this.opts.dir(), snapshot.id);
+			removed.push(snapshot.id);
+		}
+		if (removed.length > 0) this.opts.onChange?.();
+		return removed;
+	}
+
 	/** 同步语义的停止：发信号后轮询确认进程真没了才返回（面板停止按钮要明确成败）。 */
 	async stopAndWait(id: string, timeoutMs = 8000): Promise<{ ok: boolean; exited: boolean; timedOut: boolean }> {
 		const record = this.tasks.get(id);

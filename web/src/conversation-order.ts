@@ -107,7 +107,7 @@ export class ConversationOrder {
 		const known = [
 			...new Set(candidates.filter((entry) => !sessionId || !entry.sessionId || entry.sessionId === sessionId)),
 		].sort((a, b) => a.key - b.key);
-		const modified = this.initialized.has(scope) ? (this.bottom.get(scope) ?? 0) - 1 : (target.modified ?? Date.now());
+		const modified = target.modified ?? Date.now();
 		const position: Position = known[0] ?? { key: this.nextKey++, modified, promoted: 0 };
 		if (position.promoted === 0 && this.persistedPromoted.size > 0) {
 			for (const key of aliases) {
@@ -116,7 +116,11 @@ export class ConversationOrder {
 			}
 		}
 		if (sessionId) position.sessionId = sessionId;
-		if (!this.initialized.has(scope) && target.modified != null) position.modified = target.modified;
+		if (target.modified != null) {
+			if ((!this.initialized.has(scope) && position.promoted === 0) || target.modified > position.modified) {
+				position.modified = target.modified;
+			}
+		}
 		this.bottom.set(scope, Math.min(this.bottom.get(scope) ?? position.modified, position.modified));
 		for (const duplicate of known.slice(1)) {
 			position.promoted = Math.max(position.promoted, duplicate.promoted);
@@ -151,6 +155,9 @@ export class ConversationOrder {
 		for (let parent = position.parent; parent && !visited.has(parent); parent = parent.parent) {
 			visited.add(parent);
 			parent.promoted = Math.max(parent.promoted, position.promoted);
+			if (position.promoted > 0) {
+				parent.modified = Math.max(parent.modified, position.modified);
+			}
 		}
 	}
 
@@ -169,8 +176,8 @@ export class ConversationOrder {
 		const ranked = entries.map(({ item, target }) => ({ item, position: this.remember(scope, target) }));
 		ranked.sort(
 			(a, b) =>
-				b.position.promoted - a.position.promoted ||
 				b.position.modified - a.position.modified ||
+				b.position.promoted - a.position.promoted ||
 				a.position.key - b.position.key,
 		);
 		return ranked.map(({ item }) => item);
@@ -189,6 +196,7 @@ export class ConversationOrder {
 			if (this.submittedEvents.size > 512) this.submittedEvents.delete(this.submittedEvents.values().next().value!);
 		}
 		position.promoted = ++this.version;
+		position.modified = Math.max(position.modified, Date.now());
 		for (const key of this.aliases(scope, target)) {
 			this.persistedPromoted.delete(key);
 			this.persistedPromoted.set(key, position.promoted);

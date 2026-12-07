@@ -98,26 +98,26 @@ describe("BgServerTracker 停止路径", () => {
 		expect(texts(notices, "error").some((t) => t.includes("停止失败") && t.includes("5173"))).toBe(true);
 	});
 
-	it("cleanStale：只把确认退出的算进清理结果，杀不掉的那行留在列表里", async () => {
+	it("cleanup：端口行只把确认退出的算进清理结果，杀不掉的那行留在列表里", async () => {
 		const { tracker, notices } = makeTracker();
 		await track(tracker, 5173, 4242);
 		await track(tracker, 8787, 4343);
 		h.stubborn.add(4343);
 		await new Promise((r) => setTimeout(r, 5));
 
-		expect(await tracker.cleanStale(1, { manual: true })).toEqual([5173]);
+		expect(await tracker.cleanup(1, { manual: true })).toEqual([5173]);
 		expect(portRows(tracker)).toEqual([8787]);
 		expect(texts(notices, "error").some((t) => t.includes("清理失败") && t.includes("8787"))).toBe(true);
 	});
 
-	it("cleanStale：自动清理失败不刷屏（不发 error 公告）", async () => {
+	it("cleanup：自动清理失败不刷屏（不发 error 公告）", async () => {
 		const { tracker, notices } = makeTracker();
 		await track(tracker, 5173, 4242);
 		h.stubborn.add(4242);
 		await new Promise((r) => setTimeout(r, 5));
 		const before = notices.length;
 
-		expect(await tracker.cleanStale(1, { manual: false })).toEqual([]);
+		expect(await tracker.cleanup(1, { manual: false })).toEqual([]);
 		expect(texts(notices.slice(before), "error")).toEqual([]);
 		expect(portRows(tracker)).toEqual([5173]);
 	});

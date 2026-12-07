@@ -47,7 +47,7 @@ import { TerminalManager, makePersistentTerminalTools } from "../terminals.js";
 import { TERMINAL_TOOL_NAMES } from "../tool-manager.js";
 import { unattendedApprovalTimeoutMs } from "../tool-approval.js";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { BgServerTracker } from "../bg-servers.js";
+import { BG_CLEANUP_FALLBACK_MIN, BgServerTracker } from "../bg-servers.js";
 import type { BackgroundTaskService } from "../background-task-service.js";
 import { ModelAdminService } from "../model-admin.js";
 import { WebUIContext } from "../webui-context.js";
@@ -856,9 +856,14 @@ export class UniversalSession implements DispatchSession {
 			pluginTasks: () => [],
 			jobs: () => this.backgroundTasks?.rows(this.clientId) ?? [],
 			killAllJobs: () => this.backgroundTasks?.killAllJobs(this.clientId) ?? [],
-			cleanupMinutes: () => 0,
+			// 「自动清理」的 job 行那一半：与端口行同一个阈值、同一份客户端设置（曾经这里硬编码 0，整条自动清理形同关闭）。
+			pruneFinishedJobs: (thresholdMs) => this.backgroundTasks?.pruneFinishedJobs(this.clientId, thresholdMs) ?? [],
+			cleanupMinutes: () => this.stateStore?.getSettings(this.clientId)?.bgAutoCleanupMin ?? 0,
 			workspaceCwd: () => this.cwd,
 		});
+		// 30s 定时器（端口存活刷新 + 自动清理）由 tracker 自己起：此路径以前从没 start 过，
+		// 于是「自动清理」只对手动「立即清理」生效，面板上的死行永远不刷新。
+		this.bg.start();
 
 		const existing = this.store.listConversations(this.cwd);
 		if (existing.length > 0) {
@@ -3065,9 +3070,12 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	async cleanBackgroundLeftovers(minutesOverride?: number): Promise<number[]> {
+		// 阈值解析只有一处（入参 > 设置项 > 兜底），与 core 适配器同口径；端口行与已结束的 job 行共用它。
 		const override = Number(minutesOverride);
-		const minutes = Number.isFinite(override) && override > 0 ? override : 30;
-		return this.bg.cleanStale(minutes * 60_000, { manual: true });
+		const policy = Number(this.stateStore?.getSettings(this.clientId)?.bgAutoCleanupMin ?? 0);
+		const minutes = Number.isFinite(override) && override > 0 ? override : policy;
+		const thresholdMs = (minutes > 0 ? minutes : BG_CLEANUP_FALLBACK_MIN) * 60_000;
+		return this.bg.cleanup(thresholdMs, { manual: true });
 	}
 
 	private isModelCompatible(modelId: string): boolean {

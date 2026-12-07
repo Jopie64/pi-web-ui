@@ -588,7 +588,7 @@ describe("左栏会话位置与纯背景高亮守卫", () => {
 		expect(titles).toEqual(["新对话", "较旧的对话", "置顶的对话"]);
 	});
 
-	it("页面初始化等待最新历史摘要替换缓存，之后冻结顺序", () => {
+	it("页面初始化等待最新历史摘要替换缓存，之后按最新编辑时间更新顺序", () => {
 		setAppGlobals({ cwd: "/test", ready: true, status: "open", workspaceRoots: [] });
 		const cached = [
 			{ path: "/test/a.jsonl", sessionId: "a", name: "缓存较新", modified: 200 },
@@ -603,10 +603,10 @@ describe("左栏会话位置与纯背景高亮守卫", () => {
 		expect(titles()).toEqual(["后来更新", "缓存较新"]);
 		const background = [{ ...cached[0], modified: 9000 }, ...live.slice(0, 1)];
 		rerender({ sessions: background, projectSessions: { "/test": background } });
-		expect(titles()).toEqual(["后来更新", "缓存较新"]);
+		expect(titles()).toEqual(["缓存较新", "后来更新"]);
 	});
 
-	it("状态、修改时间、常驻、后台未读和活动/历史切换都不移动会话", () => {
+	it("仅状态、常驻、后台未读和活动/历史切换不移动会话，编辑时间更新才按最新时间排序", () => {
 		setAppGlobals({ cwd: "/test", ready: true, status: "open", workspaceRoots: [] });
 		const sessions = [
 			{ path: "/test/new.jsonl", sessionId: "new", name: "较新", modified: 300 },
@@ -639,10 +639,8 @@ describe("左栏会话位置与纯背景高亮守卫", () => {
 			{},
 		]) {
 			rerender({
-				conversations: [{ ...middle, ...status, modified: 9000 }],
-				sessions: [...sessions]
-					.reverse()
-					.map((session) => ({ ...session, modified: session.sessionId === "old" ? 10000 : session.modified })),
+				conversations: [{ ...middle, ...status, modified: 200 }],
+				sessions: [...sessions].reverse(),
 			});
 			expect(titles()).toEqual(["较新", "中间", "较旧"]);
 		}
@@ -650,6 +648,11 @@ describe("左栏会话位置与纯背景高亮守卫", () => {
 		expect(titles()).toEqual(["较新", "中间", "较旧"]);
 		rerender({ conversations: [] });
 		expect(titles()).toEqual(["较新", "中间", "较旧"]);
+		// 运行或编辑时间变新时，按最新编辑时间上移
+		rerender({
+			conversations: [{ ...middle, isStreaming: true, modified: 9000 }],
+		});
+		expect(titles()).toEqual(["中间", "较新", "较旧"]);
 	});
 
 	it("创建、运行和移除工作树子代理时父对话保留位置，直接发送给子代理才提升父树", () => {
@@ -680,7 +683,7 @@ describe("左栏会话位置与纯背景高亮守卫", () => {
 			isStreaming: true,
 			modified: 9999,
 		};
-		rerender({ conversations: [{ ...parent, isStreaming: true, modified: 9999 }, child] });
+		rerender({ conversations: [{ ...parent, isStreaming: true, modified: 200 }, child] });
 		expect(titles()).toEqual(["较新", "父对话", "子代理"]);
 		expect(container.querySelectorAll(".lp-project-header-item")).toHaveLength(1);
 		rerender({ conversations: [parent, { ...child, isStreaming: false, modified: 19999 }] });
@@ -732,12 +735,12 @@ describe("左栏会话位置与纯背景高亮守卫", () => {
 				{ ...older, isStreaming: true, modified: 999 },
 			],
 		});
-		expect(titles().slice(0, 3)).toEqual(["会话0", "会话9", "会话8"]);
+		expect(titles().slice(0, 3)).toEqual(["会话0", "会话8", "会话9"]);
 		act(() => recordUserPrompt({ cwd: "/test", conversationId: active.id, sessionId: "s8" }, conversations));
 		expect(titles().slice(0, 3)).toEqual(["会话8", "会话0", "会话9"]);
 	});
 
-	it("新建但未发送消息的会话追加到末尾，不因后台快照插到项目顶部", () => {
+	it("新建会话按最新编辑时间排在项目顶部", () => {
 		setAppGlobals({ cwd: "/test", ready: true, status: "open", workspaceRoots: [] });
 		const existing = { id: "existing", cwd: "/test", title: "已有会话", messageCount: 1, modified: 100 };
 		const { container, rerender } = mountLeftPanel({ conversations: [existing] });
@@ -745,8 +748,8 @@ describe("左栏会话位置与纯背景高亮守卫", () => {
 			conversations: [{ id: "created", cwd: "/test", title: "新会话", messageCount: 1, modified: 9999 }, existing],
 		});
 		expect(Array.from(container.querySelectorAll(".conv-title-text"), (node) => node.textContent)).toEqual([
-			"已有会话",
 			"新会话",
+			"已有会话",
 		]);
 	});
 
@@ -913,5 +916,55 @@ describe("左栏会话位置与纯背景高亮守卫", () => {
 			newChatBtn!.click();
 		});
 		expect(sent).toContainEqual({ type: "new_chat" });
+	});
+
+	it("初始化后导入或异步加载的新历史会话按最新修改时间排序，不被追加到末尾", () => {
+		setAppGlobals({ cwd: "/test", ready: true, status: "open", workspaceRoots: [] });
+		const piOld = {
+			path: "pi-old",
+			sessionId: "pi-old",
+			cwd: "/test",
+			name: "Pi 旧对话",
+			displayName: "Pi 旧对话",
+			firstMessage: "Pi 旧对话",
+			messageCount: 2,
+			modified: 200,
+			engine: "pi",
+		};
+		const { container, rerender } = mountLeftPanel({
+			sessions: [piOld],
+			projectSessions: { "/test": [piOld] },
+		});
+		const agyLatest = {
+			path: "agy-latest",
+			sessionId: "agy-latest",
+			cwd: "/test",
+			name: "Agy 最新导入",
+			displayName: "Agy 最新导入",
+			firstMessage: "Agy 最新导入",
+			messageCount: 3,
+			modified: 500,
+			engine: "agy",
+		};
+		const agyOlder = {
+			path: "agy-older",
+			sessionId: "agy-older",
+			cwd: "/test",
+			name: "Agy 更早导入",
+			displayName: "Agy 更早导入",
+			firstMessage: "Agy 更早导入",
+			messageCount: 3,
+			modified: 100,
+			engine: "agy",
+		};
+		rerender({
+			sessions: [agyLatest, piOld, agyOlder],
+			projectSessions: { "/test": [agyLatest, piOld, agyOlder] },
+		});
+		expect(Array.from(container.querySelectorAll(".conv-title-text"), (node) => node.textContent)).toEqual([
+			"Agy 最新导入",
+			"Pi 旧对话",
+			"Agy 更早导入",
+		]);
 	});
 });

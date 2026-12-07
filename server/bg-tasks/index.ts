@@ -113,6 +113,9 @@ export class CompatJobRegistry implements BackgroundJobsPort {
 	forget(id: string): boolean {
 		return this.view.forget(id);
 	}
+	pruneTerminalOlderThan(olderThanMs: number, opts?: { now?: number }): string[] {
+		return this.view.pruneTerminalOlderThan(olderThanMs, opts);
+	}
 	async killAndWait(id: string, timeoutMs?: number): Promise<{ ok: boolean; exited: boolean; timedOut: boolean }> {
 		return await this.view.killAndWait(id, timeoutMs);
 	}

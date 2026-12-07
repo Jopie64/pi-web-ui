@@ -225,12 +225,15 @@ export class BgServerTracker {
 			jobs?: () => BgServer[];
 			/** 「全部关闭」时一并停掉 job 行，返回被停的 job id。 */
 			killAllJobs?: () => string[];
+			/** 「自动清理」的 job 行那一半：删掉结束超阈值的终态记录，返回被删的 job id。 */
+			pruneFinishedJobs?: (thresholdMs: number) => string[];
 			cleanupMinutes?: () => number;
 			workspaceCwd?: () => string | undefined;
 		},
 	) {}
 
 	start(): void {
+		if (this.refreshTimer) return;
 		this.refreshTimer = setInterval(() => void this.tick(), BG_REFRESH_INTERVAL_MS);
 		this.refreshTimer.unref?.();
 	}
@@ -239,7 +242,7 @@ export class BgServerTracker {
 		await this.refresh();
 		const minutes = Number(this.opts.cleanupMinutes?.() ?? 0);
 		if (!Number.isFinite(minutes) || minutes <= 0) return;
-		await this.cleanStale(minutes * 60_000, { manual: false });
+		await this.cleanup(minutes * 60_000, { manual: false });
 	}
 
 	stop(): void {
@@ -454,41 +457,48 @@ export class BgServerTracker {
 		return waitForPidGone(pid);
 	}
 
-	async cleanStale(thresholdMs: number, opts: { manual: boolean }): Promise<number[]> {
-		await this.verifyBeforeKill();
-		const picked = staleLeftovers(
-			[...this.servers.entries()].map(([port, v]) => ({ port, ...v })),
-			{ now: Date.now(), thresholdMs },
-		);
-		if (picked.length === 0) {
-			if (opts.manual) {
-				this.opts.emit({
-					type: "notice",
-					level: "info",
-					text: `没有需要清理的遗留实例（阈值 ${Math.round(thresholdMs / 60_000)} 分钟，已钉住的不算）`,
-					textEn: `No leftover instance to clean (threshold ${Math.round(thresholdMs / 60_000)} min; kept ones excluded)`,
-				});
+	/**
+	 * 面板底部「自动清理 / 立即清理」的**唯一实现**：同一个阈值，两类行都吃。
+	 *
+	 * · **job 行（终态）**：结束早于阈值的连 metadata 带输出一起删。进程早就没了，不涉及杀；运行中的不动。
+	 * · **端口行**：未钉住且闲置超阈值 → `verifyBeforeKill` 复核归属（绝不对陌生进程开杀）→ `killPidTree`。
+	 *
+	 * 曾经的坑：自动清理只扫端口行，面板上攒到 `maxRetained`（默认 200）的已完成任务永远不参与清理，
+	 * 于是「闲置 30 分钟」这个设置看起来毫无作用。两类行本来就是同一个面板、同一个闲置语义，
+	 * 不应该各用一套阈值，所以统一从 `cleanupMinutes` 取一次。
+	 *
+	 * 返回被停掉的端口（引擎面契约不变）。
+	 */
+	async cleanup(thresholdMs: number, opts: { manual: boolean }): Promise<number[]> {
+		const prunedJobs = this.opts.pruneFinishedJobs?.(thresholdMs) ?? [];
+		const { killed, failed } = await this.killStalePorts(thresholdMs);
+		const minutes = Math.round(thresholdMs / 60_000);
+		const changed = killed.length > 0 || prunedJobs.length > 0;
+		if (changed) {
+			// 只有 job 行过期也要推帧，否则面板不会掉行（这正是原来「看起来无效」的一半）。
+			this.push();
+			const parts: string[] = [];
+			const partsEn: string[] = [];
+			if (killed.length > 0) {
+				parts.push(`${killed.length} 个遗留后台实例：端口 ${killed.join("、")}`);
+				partsEn.push(`${killed.length} leftover instance(s): port ${killed.join(", ")}`);
 			}
-			return [];
-		}
-		const killed: number[] = [];
-		const failed: number[] = [];
-		// 并发停：失败时每个要等满复核窗口，串行会让 tick 拖成 N×2s（还可能险些重入）。
-		const results = await Promise.all(picked.map(async (item) => ({ item, ok: await this.stopProcess(item.pid) })));
-		for (const { item, ok } of results) {
-			if (ok) {
-				this.servers.delete(item.port);
-				killed.push(item.port);
-			} else failed.push(item.port);
-		}
-		killed.sort((a, b) => a - b);
-		this.push();
-		if (killed.length > 0) {
+			if (prunedJobs.length > 0) {
+				parts.push(`${prunedJobs.length} 条已完成任务`);
+				partsEn.push(`${prunedJobs.length} finished task(s)`);
+			}
 			this.opts.emit({
 				type: "notice",
 				level: "info",
-				text: `已清理 ${killed.length} 个遗留后台实例：端口 ${killed.join("、")}（闲置超 ${Math.round(thresholdMs / 60_000)} 分钟；可在面板里钉住想留的）`,
-				textEn: `Cleaned ${killed.length} leftover background instance(s): port ${killed.join(", ")} (idle over ${Math.round(thresholdMs / 60_000)} min; pin the ones you want to keep)`,
+				text: `已清理${parts.join("；")}（闲置超 ${minutes} 分钟；可在面板里钉住想留的实例）`,
+				textEn: `Cleaned ${partsEn.join("; ")} (idle over ${minutes} min; pin the instances you want to keep)`,
+			});
+		} else if (opts.manual) {
+			this.opts.emit({
+				type: "notice",
+				level: "info",
+				text: `没有需要清理的后台任务（阈值 ${minutes} 分钟；已钉住的实例、运行中的任务都不算）`,
+				textEn: `No background task to clean (threshold ${minutes} min; pinned instances and running jobs excluded)`,
 			});
 		}
 		// 自动清理每 30s 跑一次：失败不刷屏（面板上那几行还留着，本身就说明了），手动清理要说清楚。
@@ -500,8 +510,31 @@ export class BgServerTracker {
 				textEn: `Failed to clean: port ${failed.join(", ")} is still running; kept in the background task list`,
 			});
 		}
-		this.opts.flushSnapshot();
+		if (changed || opts.manual) this.opts.flushSnapshot();
 		return killed;
+	}
+
+	/** 端口行那一半：挑出未钉住且闲置超阈值的条目，杀完复核才算清理成功（#974 §1）。 */
+	private async killStalePorts(thresholdMs: number): Promise<{ killed: number[]; failed: number[] }> {
+		if (this.servers.size === 0) return { killed: [], failed: [] };
+		await this.verifyBeforeKill();
+		const picked = staleLeftovers(
+			[...this.servers.entries()].map(([port, v]) => ({ port, ...v })),
+			{ now: Date.now(), thresholdMs },
+		);
+		if (picked.length === 0) return { killed: [], failed: [] };
+		const killed: number[] = [];
+		const failed: number[] = [];
+		// 并发停：失败时每个要等满复核窗口，串行会让 tick 拖成 N×2s（还可能险些重入）。
+		const results = await Promise.all(picked.map(async (item) => ({ item, ok: await this.stopProcess(item.pid) })));
+		for (const { item, ok } of results) {
+			if (ok) {
+				this.servers.delete(item.port);
+				killed.push(item.port);
+			} else failed.push(item.port);
+		}
+		killed.sort((a, b) => a - b);
+		return { killed, failed };
 	}
 
 	async killAll(): Promise<string[]> {

@@ -39,6 +39,8 @@ const LS_PREVIEW_TOC = "pi-web-ui:preview-toc";
 export interface PreviewFile {
 	path: string;
 	name: string;
+	lineStart?: number;
+	lineEnd?: number;
 }
 
 interface FilePreviewProps {
@@ -95,6 +97,9 @@ export function FilePreview({
 	const [saveUnknown, setSaveUnknown] = useState(false);
 	const savingRef = useRef(false);
 	const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const codeRef = useRef<HTMLDivElement>(null);
+	const appliedLineTargetRef = useRef<string | null>(null);
+	const scrolledLineTargetRef = useRef<string | null>(null);
 	useEffect(
 		() => () => {
 			if (addedTimer.current) clearTimeout(addedTimer.current);
@@ -109,10 +114,12 @@ export function FilePreview({
 		setSel(null);
 		setEditing(false);
 		setDraft("");
-		setMarkdownPreview(true);
-		setHtmlPreview(true);
+		setMarkdownPreview(file.lineStart == null);
+		setHtmlPreview(file.lineStart == null);
 		editViewRef.current = false;
 		savingRef.current = false;
+		appliedLineTargetRef.current = null;
+		scrolledLineTargetRef.current = null;
 		setSaving(false);
 		setSaveUnknown(false);
 		if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -201,6 +208,19 @@ export function FilePreview({
 
 	const lineCount = loaded?.lines ?? 0;
 	const truncatedLines = lineCount > MAX_PREVIEW_LINES;
+
+	useEffect(() => {
+		if (!loaded || loaded.path !== file.path || file.lineStart == null || lines.length === 0) return;
+		const key = `${file.path}:${file.lineStart}:${file.lineEnd ?? file.lineStart}`;
+		if (appliedLineTargetRef.current === key) return;
+		appliedLineTargetRef.current = key;
+		const start = Math.min(Math.max(1, file.lineStart), lines.length);
+		const end = Math.min(Math.max(start, file.lineEnd ?? file.lineStart), lines.length);
+		anchorRef.current = start;
+		setSel({ start, end });
+		setMarkdownPreview(false);
+		setHtmlPreview(false);
+	}, [loaded, file.path, file.lineStart, file.lineEnd, lines.length]);
 
 	const selectLine = (line: number, extend: boolean) => {
 		if (extend) {
@@ -297,6 +317,27 @@ export function FilePreview({
 
 	const showMarkdown = isMarkdown && markdownPreview && !editing && kind === "text" && !isBinary;
 	const showHtml = isHtml && htmlPreview && !editing && kind === "text" && !isBinary;
+
+	useEffect(() => {
+		if (
+			!loaded ||
+			loaded.path !== file.path ||
+			file.lineStart == null ||
+			lines.length === 0 ||
+			showMarkdown ||
+			showHtml ||
+			editing
+		) {
+			return;
+		}
+		const key = `${file.path}:${file.lineStart}:${file.lineEnd ?? file.lineStart}`;
+		if (scrolledLineTargetRef.current === key) return;
+		const start = Math.min(Math.max(1, file.lineStart), lines.length);
+		const el = codeRef.current?.querySelector<HTMLElement>(`[data-line="${start}"]`);
+		if (!el) return;
+		scrolledLineTargetRef.current = key;
+		el.scrollIntoView({ block: "center" });
+	}, [loaded, file.path, file.lineStart, file.lineEnd, lines.length, showMarkdown, showHtml, editing]);
 
 	const [tocOpen, setTocOpen] = useState(() => {
 		try {
@@ -694,6 +735,7 @@ export function FilePreview({
 
 				{!loading && !showMarkdown && !showHtml && !editing && kind === "text" && !isBinary && lines.length > 0 && (
 					<div
+						ref={codeRef}
 						className={`fp-code ${dragging ? "dragging" : ""} ${wrap ? "" : "no-wrap"}`}
 						onMouseDown={(e) => {
 							if (e.button === 0) e.preventDefault();
@@ -705,6 +747,7 @@ export function FilePreview({
 							return (
 								<div
 									key={n}
+									data-line={n}
 									className={`fp-line ${active ? "sel" : ""}`}
 									onMouseDown={(e) => {
 										if (e.button !== 0) return;

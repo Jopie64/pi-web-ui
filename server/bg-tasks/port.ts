@@ -31,6 +31,11 @@ export interface BackgroundJobsPort {
 	kill(id: string): boolean;
 	/** 删掉一条终态记录（运行中的不删，返回 false）；面板上的「清除」走这里。 */
 	forget(id: string): boolean;
+	/**
+	 * 批量过期：删掉**终态**且结束早于 `now - olderThanMs` 的记录（运行中的不动），返回被删的 job id。
+	 * 面板「自动清理」的 job 行那一半走这里；视图层按 `clientId` 收窄，可选是为了不打断既有 fake。
+	 */
+	pruneTerminalOlderThan?(olderThanMs: number, opts?: { now?: number }): string[];
 	killAndWait(id: string, timeoutMs?: number): Promise<{ ok: boolean; exited: boolean; timedOut: boolean }>;
 	killAll(): string[];
 	dispose(): void | Promise<void>;

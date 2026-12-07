@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 describe("page conversation order", () => {
-	it("freezes timestamps and tie order across background snapshots, then reloads current timestamps on a new page", () => {
+	it("updates timestamps when a conversation or session has a newer modified time", () => {
 		const order = new ConversationOrder();
 		const initial = [
 			{ id: "newer", modified: 200 },
@@ -25,8 +25,7 @@ describe("page conversation order", () => {
 		];
 		expect(ids(order.sort(scope, initial, identity))).toEqual(["newer", "older", "tie"]);
 		const updated = [{ ...initial[2], modified: 900 }, { ...initial[1], modified: 500 }, initial[0]];
-		expect(ids(order.sort(scope, updated, identity))).toEqual(["newer", "older", "tie"]);
-		expect(ids(new ConversationOrder().sort(scope, updated, identity))).toEqual(["tie", "older", "newer"]);
+		expect(ids(order.sort(scope, updated, identity))).toEqual(["tie", "older", "newer"]);
 	});
 
 	it("only explicit user prompts move a known conversation above every other conversation", () => {
@@ -43,7 +42,7 @@ describe("page conversation order", () => {
 		expect(ids(order.sort(scope, items, identity))).toEqual(["middle", "oldest", "latest"]);
 	});
 
-	it("keeps the same position when history becomes active, a session is reopened, or ownership changes", () => {
+	it("keeps the same identity when history becomes active, a session is reopened, or ownership changes", () => {
 		const order = new ConversationOrder();
 		const recent = { id: "recent", modified: 200 };
 		const history = { path: "E:/project/older.jsonl", sessionId: "older-session", modified: 100 };
@@ -52,7 +51,7 @@ describe("page conversation order", () => {
 			id: "new-owner-id",
 			sessionFile: "e:\\PROJECT\\older.jsonl",
 			sessionId: "older-session",
-			modified: 999,
+			modified: 100,
 		};
 		expect(ids(order.sort(scope, [active, recent], identity))).toEqual(["recent", "new-owner-id"]);
 		order.promote(scope, active);
@@ -69,12 +68,12 @@ describe("page conversation order", () => {
 			id: "c1",
 			sessionId: "replacement-session",
 			sessionFile: "/project/replacement.jsonl",
-			modified: 9000,
+			modified: 150,
 		};
-		const history = { sessionId: previous.sessionId, path: previous.sessionFile, modified: 8000 };
+		const history = { sessionId: previous.sessionId, path: previous.sessionFile, modified: 100 };
 		const current = [replacement, recent, history];
 		const sessions = () => order.sort(scope, current, identity).map((entry) => entry.sessionId);
-		expect(sessions()).toEqual(["recent-session", "previous-session", "replacement-session"]);
+		expect(sessions()).toEqual(["recent-session", "replacement-session", "previous-session"]);
 		expect(order.key(scope, replacement)).not.toBe(previousKey);
 		order.promote(scope, replacement);
 		expect(sessions()).toEqual(["replacement-session", "recent-session", "previous-session"]);
@@ -145,14 +144,12 @@ describe("page conversation order", () => {
 		]);
 	});
 
-	it("appends a newly discovered conversation until the user sends its first message", () => {
+	it("places a newly created or discovered conversation at the top by its modified time", () => {
 		const order = new ConversationOrder();
 		const existing = { id: "existing", modified: 100 };
 		order.sort(scope, [existing], identity);
 		const newConversation = { id: "new", modified: 900 };
-		expect(ids(order.sort(scope, [newConversation, existing], identity))).toEqual(["existing", "new"]);
-		order.promote(scope, newConversation);
-		expect(ids(order.sort(scope, [existing, newConversation], identity))).toEqual(["new", "existing"]);
+		expect(ids(order.sort(scope, [newConversation, existing], identity))).toEqual(["new", "existing"]);
 	});
 
 	it("uses the first live session response to replace cached timestamps during page initialization", () => {
@@ -169,7 +166,7 @@ describe("page conversation order", () => {
 		];
 		order.observe(scope, live);
 		expect(ids(order.sort(scope, live, identity, false))).toEqual(["b", "a"]);
-		expect(ids(order.sort(scope, [{ id: "a", modified: 900 }, live[0]], identity))).toEqual(["b", "a"]);
+		expect(ids(order.sort(scope, [{ id: "a", modified: 900 }, live[0]], identity))).toEqual(["a", "b"]);
 	});
 
 	it("does not replay an old CLI submission after a newer conversation has been messaged", () => {
@@ -213,16 +210,34 @@ describe("page conversation order", () => {
 		expect(exported.entries.some(([k]) => k.includes("]:conversation:"))).toBe(false);
 		expect(exported.entries.some(([k]) => k.includes("]:session:sess-old"))).toBe(true);
 
-		// Simulate a fresh page/app restart with no sessionStorage and reversed modified timestamps
+		// Simulate a fresh page/app restart with no sessionStorage and equal modified timestamps
 		if (typeof sessionStorage !== "undefined") sessionStorage.clear();
 		const order2 = new ConversationOrder();
 		const listener = vi.fn();
 		order2.subscribe(listener);
-		expect(ids(order2.sort(scope, [newer, older], identity))).toEqual(["c-new", "c-old"]);
+		const tied = [
+			{ ...newer, modified: 200 },
+			{ ...older, modified: 200 },
+		];
+		expect(ids(order2.sort(scope, tied, identity))).toEqual(["c-new", "c-old"]);
 
 		order2.hydrate(exported);
 		expect(listener).toHaveBeenCalledOnce();
-		expect(ids(order2.sort(scope, [newer, older], identity))).toEqual(["c-old", "c-new"]);
+		expect(ids(order2.sort(scope, tied, identity))).toEqual(["c-old", "c-new"]);
+	});
+
+	it("places newly observed history sessions by modified timestamp even after initialization", () => {
+		const order = new ConversationOrder();
+		const piSession = { id: "pi-1", sessionId: "pi-1", modified: 200 };
+		order.observe(scope, [piSession], true);
+		const agyNewer = { id: "agy-newer", sessionId: "agy-newer", modified: 500 };
+		const agyOlder = { id: "agy-older", sessionId: "agy-older", modified: 100 };
+		order.observe(scope, [agyNewer, agyOlder, piSession], true);
+		expect(ids(order.sort(scope, [piSession, agyNewer, agyOlder], identity, false))).toEqual([
+			"agy-newer",
+			"pi-1",
+			"agy-older",
+		]);
 	});
 
 	it("persists session/file aliases when a newly promoted conversation gains its session identity later", () => {

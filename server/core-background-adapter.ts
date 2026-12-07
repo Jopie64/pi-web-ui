@@ -78,6 +78,8 @@ export function createCoreBackground(options: { dataDir: string } & CoreBackgrou
 		...(options.pluginTasks ? { pluginTasks: () => options.pluginTasks?.() ?? [] } : {}),
 		jobs: () => jobs.listAll().map((job) => backgroundJobRow(job)),
 		killAllJobs: () => jobs.killAll(),
+		// 「自动清理」的 job 行那一半：与端口行同一个阈值（终态行按结束时间过期，运行中的不动）。
+		pruneFinishedJobs: (thresholdMs) => jobs.pruneTerminalOlderThan?.(thresholdMs) ?? [],
 		// 通道已关就不再跑自动清理（`refresh()` 自己已按 `isDisposed` 早退，这里同理，免得留一个 30s tick 去扫端口）。
 		cleanupMinutes: () => (options.isDisposed() ? 0 : options.cleanupMinutes()),
 		workspaceCwd: () => options.getCwd(),
@@ -196,7 +198,7 @@ export function createCoreBackground(options: { dataDir: string } & CoreBackgrou
 			const policy = Number(options.cleanupMinutes() ?? 0);
 			const minutes = Number.isFinite(override) && override > 0 ? override : policy;
 			const thresholdMs = (minutes > 0 ? minutes : BG_CLEANUP_FALLBACK_MIN) * 60_000;
-			return bg.cleanStale(thresholdMs, { manual: true });
+			return bg.cleanup(thresholdMs, { manual: true });
 		},
 
 		async startJob(spec) {

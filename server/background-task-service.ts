@@ -109,6 +109,16 @@ export class BackgroundTaskService {
 		return this.registryFor(clientId).killAll();
 	}
 
+	/**
+	 * 「自动清理」的 job 行那一半：删掉本客户端看得见、**已结束且结束超阈值**的记录（运行中的不动）。
+	 * 端口行由各引擎的 `BgServerTracker.cleanup()` 负责，两者共用同一份阈值（`bgAutoCleanupMin`）。
+	 */
+	pruneFinishedJobs(clientId: string, thresholdMs: number): string[] {
+		const removed = this.registryFor(clientId).pruneTerminalOlderThan(thresholdMs);
+		if (removed.length > 0) this.refresh(clientId);
+		return removed;
+	}
+
 	listProjectScripts(clientId: string, cwd: string | undefined, send: (msg: ServerMessage) => void): void {
 		const session = this.options.getSession(clientId);
 		const base = (typeof cwd === "string" && cwd.trim()) || session?.cwd || this.options.dataDir;

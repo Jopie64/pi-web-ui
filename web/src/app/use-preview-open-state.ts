@@ -37,15 +37,22 @@ export function usePreviewOpenState(setView: (view: ViewName) => void) {
 		[setView],
 	);
 
-	const openFile = useCallback((path: string, name: string) => {
+	const openFile = useCallback((path: string, name: string, lineStart?: number, lineEnd?: number) => {
 		const entry = findFileHandler(name);
-		if (entry) {
+		if (entry && lineStart == null) {
 			setPreviewFiles(null);
 			setPluginFile({ file: { path, name }, plugin: entry.plugin, declaration: entry.declaration });
 			return;
 		}
 		setPluginFile(null);
-		setPreviewFiles([{ path, name }]);
+		setPreviewFiles([
+			{
+				path,
+				name,
+				...(lineStart !== undefined ? { lineStart } : {}),
+				...(lineEnd !== undefined ? { lineEnd } : {}),
+			},
+		]);
 		setPreviewIndex(0);
 	}, []);
 
@@ -65,13 +72,20 @@ export function usePreviewOpenState(setView: (view: ViewName) => void) {
 			return;
 		}
 		setPluginFile(null);
-		setPreviewFiles(list.map((f) => ({ path: f.path, name: f.name })));
+		setPreviewFiles(
+			list.map((f) => ({
+				path: f.path,
+				name: f.name,
+				...(f.lineStart !== undefined ? { lineStart: f.lineStart } : {}),
+				...(f.lineEnd !== undefined ? { lineEnd: f.lineEnd } : {}),
+			})),
+		);
 		setPreviewIndex(clamped);
 	}, []);
 
 	useEffect(() => {
 		registerFilePreviewHost({
-			open: (f) => openFile(f.path, f.name),
+			open: (f) => openFile(f.path, f.name, f.lineStart, f.lineEnd),
 			openList: (files, initialIndex) => openFileList(files, initialIndex ?? 0),
 			isOpen: () => previewOpenRef.current || pluginFileOpenRef.current !== null,
 		});
