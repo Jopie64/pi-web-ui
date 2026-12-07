@@ -20,6 +20,19 @@
 
 图片、公式、插件异步加载可能有合理的尺寸变化，不能把它们的完成误判为身份重建。本套测试不承诺任何内容变化都完全没有布局变化。
 
+## 布局几何：一个权威（issue #1117）
+
+一条消息可以装着整个回合（agy 单条 411 块 / 366 KB，claude 单条 799 块）。所以**渲染单元不能等于语义消息**：块数或字符数超过 `MAX_ITEM_BLOCKS` / `MAX_ITEM_CHARS` 时，`clusterMessages` 按块前缀把它切成多个渲染单元（`msgId#start`）。切分只依赖内容，所以追加内容不会挪动已有单元的 id。
+
+四条约定，违背任何一条都会重新出现「有字↔无字」的持续闪屏：
+
+1. **高度真值只有一张表**（`use-lazy-window` 的 `heightMetaRef`）。占位高度只经 `getPlaceholderHeight` 取。首测的补偿基准就是它（`applied`），之后才是上一次实测值——两侧同口径，显隐才对布局零影响。
+2. **显隐只由 `visibilityDecision` 判**（`web/src/lazy-window.ts`）。IntersectionObserver 只提供「几何变了」事件，不自带规则；双阈值（挂载 1200px / 卸载 2400px）提供迟滞。
+3. **高度变化只在测点补偿一次**（`applyHeight` → `scrollTop += Δ`），且只补偿视口上方的单元。分页 prepend 的 settle 环期间让位（`suspendRef`）。浏览器锚定（`overflow-anchor: auto`）必须关着——否则同一段高度变化会被补两次。
+4. **同一个「该不该渲染」只允许一个权威**。项级懒挂载与 `content-visibility` 互斥：后者会让**已挂载**的项按内在尺寸参与布局、内容变空，实测高度被污染成 `contain-intrinsic-size`（120px），于是「按测出来的高度撑占位」把误差固化成抖动。被测量的子树里禁用 `content-visibility` / `contain-intrinsic-size`。
+
+体积预算也是这套几何的一部分：常驻集合按视口高度派生（不再用 1600px 魔数），单条巨型消息不会一条吃穿常驻预算。
+
 ## 自动门禁
 
 `npm test` 自动发现以下组件测试：
@@ -27,6 +40,9 @@
 - `message-finalization-dom.test.ts`：真实 Message → StreamMarkdown → MarkdownBody，定稿保留正文节点。
 - `stream-segment-identity.test.ts`：真实 Markdown，段落冻结保留 p/行内 code，长尾冻结不丢字，代码围栏正常高亮。
 - `message-list-identity.test.ts`：真实列表分支下检查挂载生命周期与节点，覆盖普通/flow、空帧→工具→正文、旧流定稿与新流交接。
+- `message-clustering-split.test.ts`：超长消息切分确定性、区间连续、追加内容后已有单元 id 不变、片不并进簇。
+- `lazy-window.test.ts`：显隐判定（迟滞/跨边缘/always/可收敛）、占位高度与补偿基准同口径。
+- `virtual-layout-authority.test.ts`：样式里禁 `content-visibility` / `contain-intrinsic-size`、禁开回浏览器锚定；源码里高度写入与 `scrollTop` 补偿各只有一处。
 
 `node tests/stream-stability-ui-test.mjs` 使用独立 Vite 与 Chrome，不请求模型、不操作用户浏览器。覆盖真实 MessageList/Markdown、普通与 flow 布局、段落冻结、正常/中止/错误定稿、思考转正文，以及用户阅读位置。已登记到 `tests/run-smoke.mjs`，CI 冒烟执行；没有 Chrome 时按仓库惯例 SKIP。flow 测试开启主题能力令牌，未加载完整自定义主题样式。
 

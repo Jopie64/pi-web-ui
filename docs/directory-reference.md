@@ -137,7 +137,8 @@ server/
 ├── load-tools-tool.ts      # 工具延迟加载入口（load_tools）：目录（名字 + 一行摘要）在系统提示词里，模型按需把参数 schema 拉进本对话
 ├── tool-prompts.ts         # bash / edit 工具模型可见文案（description/snippet/guidelines/参数 schema）的唯一事实源（多条执行路径共用）
 ├── subagents.ts            # 第一方子代理：唯一的 conversation 工具（spawn/get_result/steer/list/stop/templates/wait_all/handoff）+ 运行态快照
-├── subagent-notices.ts     # ★ 子代理完成通知单源（在 packages/keel/src）：渲染 / 400ms 合并 / 熔断顺延 / 提交点在后 / shouldAutoNotify（pi 与通用引擎共用）
+├── subagent-notices.ts     # ★ 子代理完成通知单源（在 packages/keel/src）：渲染 / 400ms 合并 / 限速顺延有界 / 提交点在后 / shouldAutoNotify（pi 与通用引擎共用）
+├── subagent-settlement.ts   # ★ 子代理终态收口单源（在 packages/keel/src/app）：注册表幂等 → 账本首个终态胜出 → 一 run 一条通知；complete / 回合结束 / stop / 派发失败都走它
 ├── delegation-brief.ts     # ★ 派单 brief 单源（在 packages/keel/src）：六段归一化 / 准入校验 / 提示词渲染，conversation 的 spawn 走 `brief` 参数
 ├── subagent-spawn-request.ts # ★ 一次 spawn 请求的归一化与准入（单发 / tasks[] 扇出共用；brief 只服务单发且必须点名模板）
 ├── subagent-templates.ts   # 子代理模板库（全局 <dataDir>/subagent-templates.json；白名单语义；可选模型/思考强度，空=跟随主对话；enabled=false 对 AI 不可见）
@@ -183,7 +184,7 @@ server/
 ├── plugin-updater.ts       # 插件更新辅助（代码目录备份/回滚 + 远端 sha 对比；状态目录不参与）
 ├── fs-copy.ts              # ★ 目录复制原语：跳过项按**相对路径**判定（绝对路径含 node_modules 会把整棵树过滤光），附文件清单/清理空目录
 ├── mcp-bridge.ts           # MCP 工具桥（外部 stdio MCP 服务器的工具接入 pi 会话）
-├── command-spawn.ts        # ★ 用户命令 → 可 spawn 的 {file,args}：Windows npm .cmd shim 还原成 node 入口（issues/934）
+├── command-spawn.ts        # ★ 用户命令 → 启动计划：.cmd shim 还原成 node 入口 / cmd 兜底 + 引号 + verbatim 唯一映射（#934 #1115）
 ├── mcp-hot-reload.ts       # mcp.json 热加载（改完即生效，不重启）
 ├── icon-svg.ts             # 插件内联 SVG 图标（manifest `iconSvg`）校验与规范化
 ├── host-metrics.ts         # 见文件头注释
