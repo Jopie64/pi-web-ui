@@ -1,0 +1,108 @@
+name: npm Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (e.g. v0.131.1)
+        required: true
+        type: string
+
+concurrency:
+  group: npm-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-win-codec:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Build native desktop encoder and relink materials
+        run: npm run build:desktop-codec
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-desktop-codec
+          path: |
+            bin/desktop-codec/win32-x64
+            bin/ffmpeg/win32-x64/nvenc-compat
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-npm:
+    needs: build-win-codec
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache-dependency-path: native/device-p2p/go.sum
+
+      - name: Upgrade npm for OIDC trusted publishing (>= 11.5.1)
+        run: npm install -g npm@latest
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify tag matches package.json version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          TAG_VER="${RELEASE_TAG#v}"
+          PKG_VER=$(node -p "require('./package.json').version")
+          if [ "$TAG_VER" != "$PKG_VER" ]; then
+            echo "Tag $RELEASE_TAG ($TAG_VER) != package.json version ($PKG_VER)"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: win-desktop-codec
+          path: bin
+
+      - name: Build release & pack normalized tarball
+        run: |
+          npm run build:release
+          npm run verify:device-p2p
+          node scripts/pack-npm.mjs --pack-destination release/npm
+
+      - name: Publish to npm via OIDC Trusted Publishing
+        shell: bash
+        run: |
+          shopt -s nullglob
+          files=(release/npm/*.tgz)
+          if [ ${#files[@]} -ne 1 ]; then
+            echo "Expected 1 tarball in release/npm, found ${#files[@]}"
+            exit 1
+          fi
+          npm publish "${files[0]}" --access public
