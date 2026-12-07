@@ -12,6 +12,8 @@ export interface SubagentRecord {
 	settledAt?: number;
 	error?: string;
 	prompt?: string;
+	/** 完成通知开关：spawn 时定，跟 run 走；终态收口处判，调用点不许各自决定。 */
+	notifyOnDone?: boolean | "manual";
 }
 
 export type SubagentTimerHandle = ReturnType<typeof setTimeout>;
@@ -111,7 +113,14 @@ export class SubagentRegistry {
 	}
 
 	/** 重复 id 抛 `SubagentRegistryError`：账本不覆盖已有记录。 */
-	register(input: { id: string; parentId: string; title: string; type: string; prompt?: string }): SubagentRecord {
+	register(input: {
+		id: string;
+		parentId: string;
+		title: string;
+		type: string;
+		prompt?: string;
+		notifyOnDone?: boolean | "manual";
+	}): SubagentRecord {
 		if (this.records.has(input.id)) throw new SubagentRegistryError(`subagent ${input.id} already registered`);
 		const record: SubagentRecord = {
 			id: input.id,
@@ -121,6 +130,7 @@ export class SubagentRegistry {
 			state: "running",
 			startedAt: this.now(),
 			...(input.prompt ? { prompt: input.prompt } : {}),
+			...(input.notifyOnDone === undefined ? {} : { notifyOnDone: input.notifyOnDone }),
 		};
 		this.records.set(record.id, record);
 		return copyOf(record);

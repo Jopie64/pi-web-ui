@@ -587,6 +587,11 @@ export class UniversalSession implements DispatchSession {
 			deliver: (parentId, text) => this.noteConversation(parentId, text),
 			markNotified: (runId) => this.markSubagentNotified(runId),
 			markNotifyFailed: (runId, reason) => this.markSubagentNotifyFailed(runId, reason),
+			// 会话字段就是本引擎的持久半边：已通知 / 已按终态失败留痕的 run 不再通告。
+			isNoticeSettled: (runId) => {
+				const conv = this.conversations.get(runId);
+				return Boolean(conv?.subagentNotifyAt || conv?.subagentNotifyError);
+			},
 			warn: (text, textEn) => this.emitNotice("warning", text, textEn),
 		});
 		this.webUi = new WebUIContext((msg) => this.send(msg));
@@ -4828,9 +4833,8 @@ export class UniversalSession implements DispatchSession {
 		const parentId = conv.subagentParentId;
 		if (!parentId || conv.subagentCanceled) return;
 		if (!shouldAutoNotify(conv.subagentNotifyOnDone)) return;
-		this.subagentNotices.enqueue({
+		this.subagentNotices.announce({
 			parentId,
-			cwd: conv.cwd ?? this.cwd,
 			isDisposed: () => this.disposed,
 			item: {
 				id: conv.id,

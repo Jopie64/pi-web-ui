@@ -1,10 +1,12 @@
 /**
- * 子代理完成通知（单源）：渲染 + 合并窗口 + 熔断顺延 + 提交点。pi 引擎（`app/subagent-runtime.ts`）
+ * 子代理完成通知（单源）：渲染 + 合并窗口 + 限速顺延 + 提交点。pi 引擎（`app/subagent-runtime.ts`）
  * 与通用引擎（`server/universal/universal-session.ts`）共用这一份，各自只提供口：投递（`deliver`）、
- * 事实落点（`record` / `markNotified`）、告警（`warn`）——策略不许在引擎层复制第二份（#1043）。
- * 1. **提交点在后**：先 `record`（不带 notifiedAt）→ 真送进去才 `markNotified`；失败 `markNotifyFailed` + warning。
- * 2. **熔断顺延不丢**：同一父对话 60s 内超过 2 批时，本批挂回队列、窗口过去再投，不 `return` 丢掉。
- * 3. **一批只发一条消息**：400ms 内到达的多个完成合并成一条；`notifyOnDone:false`/`"manual"` 不通知。
+ * 提交（`markNotified` / `markNotifyFailed`）、幂等读（`isNoticeSettled`）、告警（`warn`）。
+ * 1. **一 run 一条**：`ids` 覆盖「欠着 + 在途」，提交点才释放；`isNoticeSettled` 兜住历史已结清。
+ * 2. **限速只随投递前进**：`dispatchedAt` / `dispatched` 只在真的投出去时写；顺延路径零写入。
+ * 3. **顺延有界**：`holdUntil` 是绝对截止（上次投递 + 窗口），到点无条件投；绝不 `return` 丢掉。
+ * 4. **提交点在后**：先记账（引擎在终态跃迁时写）→ 真送进去才 `markNotified`；失败 `markNotifyFailed` + warning。
+ * 本模块**不写生命周期**：完成事实由引擎在终态跃迁处落账本，这里只负责「怎么送出去」。
  */
 
 export interface SubagentNoticeItem {
@@ -24,8 +26,11 @@ export interface SubagentNoticeOptions {
 	markNotified(runId: string): void;
 	/** 账本留痕：没送进去的原因与次数。 */
 	markNotifyFailed(runId: string, reason: string): void;
-	/** 完成事实先落盘（**不带** notifiedAt）：只有持久化账本需要；会话自身已记终态的引擎可省。 */
-	record?(item: SubagentNoticeItem, parentId: string, cwd: string, now: number): void;
+	/**
+	 * 这笔义务是否已经结清（已通知，或已按终态失败留痕）。持久半边：重启后同一 run 不得再通告。
+	 * 引擎把它接到自己的账本 / 会话字段上。
+	 */
+	isNoticeSettled(runId: string): boolean;
 	/** 投递失败时给用户的可见提示。 */
 	warn(text: string, textEn: string): void;
 	/** 合并窗口（毫秒）：这段时间内到达的完成通知合并成一条。 */
@@ -36,17 +41,24 @@ export interface SubagentNoticeOptions {
 }
 
 export interface SubagentNotices {
-	/** 记一笔完成通知（同一父对话的会合并）。`isDisposed`/`cwd` 在入队那一刻固定。 */
-	enqueue(input: { parentId: string; cwd: string; isDisposed: () => boolean; item: SubagentNoticeItem }): void;
-	/** 待投批次数（诊断 / 测试用）。 */
+	/** 记一笔完成通知（同一父对话的会合并；同一 run 只记一次）。`isDisposed` 在入队那一刻固定。 */
+	announce(input: { parentId: string; isDisposed: () => boolean; item: SubagentNoticeItem }): void;
+	/** 尚未结清的义务数（诊断 / 测试用）：欠着的与在途的都算。 */
 	pending(): number;
 }
 
-interface PendingBatch {
-	cwd: string;
+interface Outbox {
 	isDisposed: () => boolean;
-	items: SubagentNoticeItem[];
+	/** 欠着、还没投的条目。 */
+	owed: SubagentNoticeItem[];
+	/** 欠着 + 在途的 run id：唯一一笔义务的身份，提交点才释放。 */
+	ids: Set<string>;
 	timer?: ReturnType<typeof setTimeout>;
+	/** 顺延截止（绝对时间）：只在「窗口内超限」时写，投递后清除。 */
+	holdUntil?: number;
+	/** 上一次**投递成功**的时间与当前窗口内已投批次数：只在投递时前进。 */
+	dispatchedAt?: number;
+	dispatched: number;
 }
 
 const DEFAULT_BATCH_DELAY_MS = 400;
@@ -87,75 +99,94 @@ export function renderSubagentNotice(items: readonly SubagentNoticeItem[]): stri
 export function createSubagentNotices(options: SubagentNoticeOptions): SubagentNotices {
 	const batchDelayMs = options.batchDelayMs ?? DEFAULT_BATCH_DELAY_MS;
 	const burstWindowMs = options.burstWindowMs ?? DEFAULT_BURST_WINDOW_MS;
-	const burstMax = options.burstMax ?? DEFAULT_BURST_MAX;
-	const batches = new Map<string, PendingBatch>();
-	const bursts = new Map<string, { count: number; lastAt: number }>();
+	// 下限锁 1：0 会让「超限」永远成立，顺延又变成永远出不了窗口的同一类 bug。
+	const burstMax = Math.max(1, options.burstMax ?? DEFAULT_BURST_MAX);
+	const outboxes = new Map<string, Outbox>();
 
-	const schedule = (parentId: string, batch: PendingBatch, delayMs: number): void => {
-		if (batch.timer) clearTimeout(batch.timer);
-		batch.timer = setTimeout(() => flush(parentId), Math.max(0, delayMs));
-		batch.timer.unref?.();
+	const schedule = (parentId: string, box: Outbox, at: number): void => {
+		if (box.timer) clearTimeout(box.timer);
+		box.timer = setTimeout(
+			() => {
+				box.timer = undefined;
+				flush(parentId, box);
+			},
+			Math.max(0, at - options.now()),
+		);
+		box.timer.unref?.();
 	};
 
-	const flush = (parentId: string): void => {
-		const batch = batches.get(parentId);
-		if (!batch) return;
-		if (batch.timer) clearTimeout(batch.timer);
-		batches.delete(parentId);
-		if (batch.items.length === 0 || batch.isDisposed()) return;
-
-		const now = options.now();
-		const burst = bursts.get(parentId);
-		const inWindow = burst !== undefined && now - burst.lastAt < burstWindowMs;
-		const count = inWindow ? burst.count + 1 : 1;
-		bursts.set(parentId, { count, lastAt: now });
-		if (count > burstMax) {
-			// 熔断顺延（#1043）：挂回队列，窗口过去再投；绝不 `return` 丢掉。
-			const wait = Math.max(1_000, burstWindowMs - (now - (burst?.lastAt ?? now)));
-			const held = batches.get(parentId);
-			if (held) {
-				held.items.push(...batch.items);
-				held.cwd = batch.cwd;
-				held.isDisposed = batch.isDisposed;
-				schedule(parentId, held, wait);
-			} else {
-				const requeued: PendingBatch = { ...batch };
-				batches.set(parentId, requeued);
-				schedule(parentId, requeued, wait);
-			}
+	/** 同一父对话的定时器只认这一个 outbox；陈旧定时器靠 `outboxes.get` 认领。 */
+	const flush = (parentId: string, box: Outbox): void => {
+		if (outboxes.get(parentId) !== box || box.owed.length === 0) return;
+		if (box.isDisposed()) {
+			// 父对话已释放：这批不再尝试，但义务**不结清**（账本里不会出现 notifiedAt）——别把「没送」写成「送过了」。
+			box.owed.length = 0;
+			box.ids.clear();
+			outboxes.delete(parentId);
+			return;
+		}
+		const at = options.now();
+		if (box.holdUntil !== undefined && at < box.holdUntil) {
+			schedule(parentId, box, box.holdUntil);
+			return;
+		}
+		const inWindow = box.dispatchedAt !== undefined && at - box.dispatchedAt < burstWindowMs;
+		if (inWindow && box.dispatched >= burstMax) {
+			// 熔断顺延：截止时间取「上次投递 + 窗口」，是绝对时间。这里**不改限速状态**，
+			// 所以重复 flush 是幂等的——这正是「顺延永远出不了窗口」的根因修法（issue #1120）。
+			box.holdUntil = box.dispatchedAt! + burstWindowMs;
+			schedule(parentId, box, box.holdUntil);
 			return;
 		}
 
-		for (const item of batch.items) options.record?.(item, parentId, batch.cwd, now);
-		const text = renderSubagentNotice(batch.items);
+		const batch = box.owed.splice(0);
+		box.dispatched = inWindow ? box.dispatched + 1 : 1;
+		box.dispatchedAt = at;
+		box.holdUntil = undefined;
+		const text = renderSubagentNotice(batch);
 		// `notifiedAt` 只在真的送进去之后写：先记账再投递正是「账本说有、转录里没有」的根。
 		void (async () => {
 			try {
 				await options.deliver(parentId, text);
-				for (const item of batch.items) options.markNotified(item.id);
+				for (const item of batch) options.markNotified(item.id);
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : String(error);
-				for (const item of batch.items) options.markNotifyFailed(item.id, reason);
+				for (const item of batch) options.markNotifyFailed(item.id, reason);
 				options.warn(
-					`子代理完成通知未能投递（${batch.items.length} 个）：${reason}`,
-					`Subagent completion notice could not be delivered (${batch.items.length}): ${reason}`,
+					`子代理完成通知未能投递（${batch.length} 个）：${reason}`,
+					`Subagent completion notice could not be delivered (${batch.length}): ${reason}`,
 				);
+			} finally {
+				// 义务在提交点（成功或失败留痕）才结清：投递等一整轮父对话，在途期间不许再记第二笔。
+				for (const item of batch) box.ids.delete(item.id);
+				if (box.owed.length > 0) schedule(parentId, box, options.now() + batchDelayMs);
+				// 空闲的 outbox 就是该父对话的限速状态：窗口内留着，过期就清（按父对话计，不按通知条数计）。
+				else if (
+					box.ids.size === 0 &&
+					box.dispatchedAt !== undefined &&
+					options.now() - box.dispatchedAt >= burstWindowMs &&
+					outboxes.get(parentId) === box
+				)
+					outboxes.delete(parentId);
 			}
 		})();
 	};
 
 	return {
-		enqueue({ parentId, cwd, isDisposed, item }): void {
-			let batch = batches.get(parentId);
-			if (!batch) {
-				batch = { cwd, isDisposed, items: [] };
-				batches.set(parentId, batch);
+		announce({ parentId, isDisposed, item }): void {
+			if (!item.id || options.isNoticeSettled(item.id)) return;
+			let box = outboxes.get(parentId);
+			if (!box) {
+				box = { isDisposed, owed: [], ids: new Set(), dispatched: 0 };
+				outboxes.set(parentId, box);
 			}
-			batch.cwd = cwd;
-			batch.isDisposed = isDisposed;
-			batch.items.push(item);
-			schedule(parentId, batch, batchDelayMs);
+			box.isDisposed = isDisposed;
+			if (box.ids.has(item.id)) return;
+			box.ids.add(item.id);
+			box.owed.push(item);
+			// 顺延期间有新完成：目标仍是同一个绝对截止，新条目只能合并进来，不能把窗口往后推。
+			schedule(parentId, box, Math.max(options.now() + batchDelayMs, box.holdUntil ?? 0));
 		},
-		pending: () => batches.size,
+		pending: () => [...outboxes.values()].filter((box) => box.owed.length > 0 || box.ids.size > 0).length,
 	};
 }

@@ -8,11 +8,12 @@ import {
 } from "../domains/subagents/host.js";
 import { createSubagentTool } from "../adapters/tools/subagent.js";
 import { modelKeyOf } from "../domains/models/project-memory.js";
-import { getSubagentLedger, toLedgerEvidence } from "../subagent-ledger.js";
+import { getSubagentLedger } from "../subagent-ledger.js";
 import { collectTranscriptFacts, verifyEvidence } from "../subagent-evidence.js";
 import { conversationCommunication } from "../conversation-communication.js";
 import { communicateFrom, type CommunicationHostBundle } from "./communication-host.js";
-import { createSubagentNotices, shouldAutoNotify, type SubagentNoticeItem } from "../subagent-notices.js";
+import { createSubagentNotices, type SubagentNoticeItem } from "../subagent-notices.js";
+import { createSubagentSettlement } from "./subagent-settlement.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { SessionRegistry } from "./session-registry.js";
@@ -40,7 +41,7 @@ export interface SubagentRuntime {
 	registry: SubagentRegistry;
 	/** 给某个对话造 `subagent` 工具（工具里要带会话身份）。 */
 	toolFor(conversationId: string | (() => string | undefined)): unknown;
-	/** 回合结算/停止时同步账本；非子代理对话直接忽略。 */
+	/** 回合结算/停止时先同步注册表（唤醒等待方）；账本与通知在 `spawnChild` 的收口里写——那里有最后一条输出与错误原文。 */
 	settle(conversationId: string, outcome: "done" | "failed" | "stopped", error?: string): void;
 }
 
@@ -102,26 +103,16 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		return undefined;
 	};
 
-	// 批量投递 / 熔断顺延 / 提交点都在 `subagent-notices.ts`（单源），这里只接账本与投递口。
+	// 批量投递 / 限速顺延 / 提交点都在 `subagent-notices.ts`（单源），这里只接账本与投递口。
 	const notices = createSubagentNotices({
 		now: () => options.now(),
 		deliver: (parentId, text) => ownerForParent(parentId).noteConversation(parentId, text),
 		markNotified: (runId) => ledgerFor(ownerForRun(runId) ?? runtime)?.markNotified(runId),
 		markNotifyFailed: (runId, reason) => ledgerFor(ownerForRun(runId) ?? runtime)?.markNotifyFailed(runId, reason),
-		record: (item, parentId, cwd, now) => {
-			ledgerFor(ownerForParent(parentId))?.upsert({
-				runId: item.id,
-				parentRunId: parentId,
-				cwd,
-				type: item.type,
-				title: item.title,
-				prompt: item.title,
-				state: item.state,
-				createdAt: now,
-				updatedAt: now,
-				bootId: "",
-				persisted: false,
-			});
+		// 幂等的持久半边：重启后同一 run 已通知 / 已按终态失败留痕的，不再通告。
+		isNoticeSettled: (runId) => {
+			const record = ledgerFor(ownerForRun(runId) ?? runtime)?.read(runId);
+			return record?.notifiedAt !== undefined || record?.notifyError !== undefined;
 		},
 		warn: (text, textEn) => {
 			if (runtime.options.transport.isClosed()) return;
@@ -129,14 +120,22 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		},
 	});
 
-	const enqueueParentNotice = (owner: ClientRuntime, parentId: string, item: SubagentNoticeItem): void => {
+	/** 通知归属：父对话 → 它的 runtime 与已在它名下收口的 run（过户 / 跨客户端时是别人的）。 */
+	const announceParentNotice = (owner: ClientRuntime, parentId: string, item: SubagentNoticeItem): void => {
 		const entry = noticeOwners.get(parentId) ?? { owner, runIds: new Set<string>() };
 		entry.owner = owner;
 		entry.runIds.add(item.id);
 		noticeOwners.set(parentId, entry);
-		notices.enqueue({ parentId, cwd: owner.cwd, isDisposed: () => owner.isDisposed(), item });
+		notices.announce({ parentId, isDisposed: () => owner.isDisposed(), item });
 	};
 
+	// 终态收口（注册表 → 账本 → 一条通知）在 `subagent-settlement.ts`（单源），这里只接账本与通知口。
+	const settlement = createSubagentSettlement({
+		registry,
+		ledgerFor: (owner) => ledgerFor(owner),
+		announce: announceParentNotice,
+		now: () => options.now(),
+	});
 	// 模型 / 思考强度的选择在 `subagent-model-choice.ts`（#1060 的失败语义也在那边）：这里只递现成的东西进去。
 	const { applyModel, applyThinkingLevel } = createSubagentModelChoice({
 		runtime,
@@ -219,7 +218,14 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 			title: spec.prompt.split("\n")[0]?.slice(0, 40) ?? spec.prompt.slice(0, 40),
 			cwd: spec.cwd,
 		});
-		registry.register({ id: child.id, parentId, title: child.meta.title, type: spec.type, prompt: spec.prompt });
+		registry.register({
+			id: child.id,
+			parentId,
+			title: child.meta.title,
+			type: spec.type,
+			prompt: spec.prompt,
+			...(spec.notifyOnDone === undefined ? {} : { notifyOnDone: spec.notifyOnDone }),
+		});
 		ledgerFor(ownerRuntime)?.upsert({
 			runId: child.id,
 			parentRunId: parentId,
@@ -241,73 +247,29 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 			applyThinkingLevel(opened.session, parentId, spec);
 			void ownerRuntime.turns.start(child, opened.session, spec.prompt).then(
 				() => {
-					const settled = registry.get(child.id);
-					if (settled?.state === "stopped") return;
-					registry.settle(child.id, { state: "done" });
-					const output = opened.session.getLastAssistantText?.() ?? "";
-					const finishedAt = options.now();
-					ledgerFor(ownerRuntime)?.upsert({
-						runId: child.id,
-						parentRunId: parentId,
-						cwd: child.meta.cwd,
-						type: spec.type,
-						title: child.meta.title,
-						prompt: spec.prompt,
+					settlement.settle(ownerRuntime, child.id, {
 						state: "done",
-						outputTail: output,
-						createdAt: finishedAt,
-						finishedAt,
-						updatedAt: finishedAt,
-						bootId: "",
-						persisted: Boolean(spec.persist),
+						output: opened.session.getLastAssistantText?.() ?? "",
+						cwd: child.meta.cwd,
 					});
-					if (shouldAutoNotify(spec.notifyOnDone)) {
-						enqueueParentNotice(ownerRuntime, parentId, {
-							id: child.id,
-							type: spec.type,
-							title: child.meta.title,
-							state: "done",
-							output,
-						});
-					}
 				},
 				(error: unknown) => {
-					const settled = registry.get(child.id);
-					if (settled?.state === "stopped") return;
-					const msg = error instanceof Error ? error.message : String(error);
-					registry.settle(child.id, { state: "failed", error: msg });
-					const output = opened.session.getLastAssistantText?.() ?? "";
-					const finishedAt = options.now();
-					ledgerFor(ownerRuntime)?.upsert({
-						runId: child.id,
-						parentRunId: parentId,
-						cwd: child.meta.cwd,
-						type: spec.type,
-						title: child.meta.title,
-						prompt: spec.prompt,
+					settlement.settle(ownerRuntime, child.id, {
 						state: "failed",
-						error: msg,
-						outputTail: output,
-						createdAt: finishedAt,
-						finishedAt,
-						updatedAt: finishedAt,
-						bootId: "",
-						persisted: Boolean(spec.persist),
+						error: error instanceof Error ? error.message : String(error),
+						output: opened.session.getLastAssistantText?.() ?? "",
+						cwd: child.meta.cwd,
 					});
-					if (shouldAutoNotify(spec.notifyOnDone)) {
-						enqueueParentNotice(ownerRuntime, parentId, {
-							id: child.id,
-							type: spec.type,
-							title: child.meta.title,
-							state: "failed",
-							output,
-							error: msg,
-						});
-					}
 				},
 			);
 		} catch (error) {
-			registry.settle(child.id, { state: "failed", error: String(error) });
+			// 父对话的这个工具调用会同步抛出：结果已经知道，不再另发一条异步通知。
+			settlement.settle(
+				ownerRuntime,
+				child.id,
+				{ state: "failed", error: String(error), cwd: child.meta.cwd },
+				{ notify: false },
+			);
 			throw error;
 		}
 		return child.id;
@@ -329,7 +291,7 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 				}
 			}
 			owner.options.sessions?.close(id);
-			registry.settle(id, { state: "stopped" });
+			settlement.settle(owner, id, { state: "stopped" });
 		},
 		steer: async (id, message) => {
 			let owner = runtime;
@@ -363,33 +325,16 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 				return { ok: false, issues: verdict.issues, evidence: verdict };
 			}
 			const conv = owner.registry.get(convId);
-			registry.settle(convId, { state: "done" });
-			const finishedAt = options.now();
-			ledgerFor(owner)?.upsert({
-				runId: convId,
-				parentRunId: conv?.meta.parentId ?? "",
-				cwd: conv?.meta.cwd ?? "",
-				type: conv?.meta.kind ?? "subagent",
-				title: conv?.meta.title ?? convId,
-				prompt: summary,
+			// 摘要只进 `outputTail` 与通知正文；`prompt` 保持派发时的任务不变（续跑读它）。
+			settlement.settle(owner, convId, {
 				state: "done",
-				outputTail: summary,
-				...(verdict ? { evidence: toLedgerEvidence(verdict) } : {}),
-				createdAt: finishedAt,
-				finishedAt,
-				updatedAt: finishedAt,
-				bootId: "",
-				persisted: Boolean(conv?.meta.sessionFile),
+				output: summary,
+				evidence: verdict,
+				parentId: conv?.meta.parentId,
+				type: conv?.meta.kind,
+				title: conv?.meta.title,
+				cwd: conv?.meta.cwd,
 			});
-			if (conv?.meta.parentId) {
-				enqueueParentNotice(owner, conv.meta.parentId, {
-					id: convId,
-					type: conv.meta.kind,
-					title: conv.meta.title,
-					state: "done",
-					output: summary,
-				});
-			}
 			return { ok: true, ...(verdict ? { evidence: verdict } : {}) };
 		},
 		ledger: {
