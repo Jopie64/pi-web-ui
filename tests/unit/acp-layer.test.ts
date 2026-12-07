@@ -158,7 +158,7 @@ describe("AcpConnection", () => {
 		});
 		const conn = new AcpConnection(
 			child as any,
-			{ child: child as any, stop: child.stop },
+			{ child: child as any, stop: child.stop, spec: { file: process.execPath, args: [], cmdLine: false } },
 			"Demo ACP",
 			() => {},
 			async () => ({}),
@@ -191,7 +191,7 @@ describe("AcpConnection", () => {
 		});
 		const conn = new AcpConnection(
 			child as any,
-			{ child: child as any, stop: child.stop },
+			{ child: child as any, stop: child.stop, spec: { file: process.execPath, args: [], cmdLine: false } },
 			"Demo ACP",
 			() => {},
 			async () => ({}),
@@ -204,7 +204,7 @@ describe("AcpConnection", () => {
 		const child = makeFakeChild();
 		const conn = new AcpConnection(
 			child as any,
-			{ child: child as any, stop: child.stop },
+			{ child: child as any, stop: child.stop, spec: { file: process.execPath, args: [], cmdLine: false } },
 			"Demo ACP",
 			() => {},
 			async () => ({}),
@@ -220,7 +220,7 @@ describe("AcpConnection", () => {
 		const child = makeFakeChild();
 		const conn = new AcpConnection(
 			child as any,
-			{ child: child as any, stop: child.stop },
+			{ child: child as any, stop: child.stop, spec: { file: process.execPath, args: [], cmdLine: false } },
 			"Demo ACP",
 			() => {},
 			async () => ({}),

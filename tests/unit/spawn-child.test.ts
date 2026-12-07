@@ -1,8 +1,34 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { spawnChild } from "../../server/spawn-child.js";
+import { spawnChild, spawnChildPiped } from "../../server/spawn-child.js";
 import { pidAlive } from "../../server/process-utils.js";
 
 const NODE = process.execPath;
+
+/** npm cmd-shim 骨架（npm 11 给 npx 生成的 npx.cmd，入口分隔符留成 `/` 以便任意平台比对）。 */
+function npmShim(entry: string): string {
+	return [
+		"@ECHO off",
+		"GOTO start",
+		":find_dp0",
+		"SET dp0=%~dp0",
+		"EXIT /b",
+		":start",
+		"SETLOCAL",
+		"CALL :find_dp0",
+		"",
+		'IF EXIST "%dp0%\\node.exe" (',
+		'  SET "_prog=%dp0%\\node.exe"',
+		") ELSE (",
+		"  SET _prog=node",
+		")",
+		"",
+		`endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${entry}" %*`,
+		"",
+	].join("\r\n");
+}
 
 function collect(child: { stdout: NodeJS.ReadableStream | null }) {
 	const lines: string[] = [];
@@ -76,10 +102,40 @@ describe("spawnChild：常驻子进程单源", () => {
 		}
 	});
 
-	it.runIf(process.platform === "win32")("windowsShell 走 cmd.exe /d /s /c（.cmd 包装器）", async () => {
-		const { child } = spawnChild({ cmd: NODE, args: ["-e", "console.log(1)"], windowsShell: true });
-		const out = collect(child);
-		await new Promise<void>((done) => child.once("close", () => done()));
-		expect(out.join("").trim()).toBe("1");
+	// issue #1115：出口自己翻译 .cmd —— 可解析的 shim 直启 node（不经 cmd），
+	// 解析不出来的（用户自写批处理 / Node 发行包形态）才走预引号化的 cmd 兜底。
+	it.runIf(process.platform === "win32")("可解析的 .cmd shim → 还原成 node 入口直启，plan 不带 cmdLine", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "pi spawn shim "));
+		try {
+			writeFileSync(join(dir, "argv.mjs"), "process.stdout.write(JSON.stringify(process.argv.slice(2)));");
+			writeFileSync(join(dir, "npx.cmd"), npmShim("argv.mjs"));
+			const { child, spec } = spawnChildPiped({ cmd: join(dir, "npx.cmd"), args: ["with space"] });
+			const out = collect(child);
+			await new Promise<void>((done) => child.once("close", () => done()));
+			expect(out.join("").trim()).toBe('["with space"]');
+			expect(spec.file).toBe(NODE);
+			expect(spec.cmdLine).toBe(false);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
 	});
+
+	it.runIf(process.platform === "win32")(
+		"解析不出来的 .bat（含空格路径/参数）→ cmd 兜底且必须 verbatim（issue #1115）",
+		async () => {
+			const dir = mkdtempSync(join(tmpdir(), "pi spawn bat "));
+			try {
+				writeFileSync(join(dir, "argv.mjs"), "process.stdout.write(JSON.stringify(process.argv.slice(2)));");
+				const bat = join(dir, "run me.bat");
+				writeFileSync(bat, `@echo off\r\n"${NODE}" "%~dp0argv.mjs" %*\r\n`);
+				const { child, spec } = spawnChildPiped({ cmd: bat, args: ["C:\\a b\\c d.json"] });
+				const out = collect(child);
+				await new Promise<void>((done) => child.once("close", () => done()));
+				expect(out.join("").trim()).toBe('["C:\\\\a b\\\\c d.json"]'.replace("\\\\\\\\", "\\\\"));
+				expect(spec.cmdLine).toBe(true);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
+		},
+	);
 });

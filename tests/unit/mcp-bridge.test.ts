@@ -216,21 +216,34 @@ describe.skipIf(process.platform !== "win32")("Windows 批处理 shim 启动 (is
 		writeFileSync(join(dir, "npx.cmd"), npmShim("node_modules\\npx\\bin\\npx-cli.mjs"));
 
 		// PATH 改成「只有这个临时目录」：Git Bash / 桌面壳里同一份环境可能同时有 PATH 与 Path，
-		// 先按大小写不敏感全部剔掉，否则会解析到机器上真实的 npx.cmd（那就测不到我们造的 shim 了）
-		const searchEnv: Record<string, string> = {};
-		for (const [key, value] of Object.entries(process.env)) {
-			if (value !== undefined && key.toLowerCase() !== "path") searchEnv[key] = value;
-		}
-		searchEnv.Path = dir;
-
-		const c = new McpClient("win-npx", { command: "npx", args: [] }, () => {}, {
-			spawnOptions: { env: searchEnv, cwd: dir, autoDetect: false },
+		// 两个拼写都要覆盖，否则会解析到机器上真实的 npx.cmd（那就测不到我们造的 shim 了）。
+		// 解析与启动共用这一份 env（出口保证），所以 mcp.json 的 env 就够了，不再单独注入解析环境。
+		const c = new McpClient("win-npx", { command: "npx", args: [], env: { Path: dir, PATH: dir } }, () => {}, {
+			resolveOptions: { autoDetect: false },
 		});
 		started.push(c);
 		await c.start();
 		expect(c.getTools().map((t) => t.name)).toContain("echo");
 		const echo = (await c.call("echo", { msg: "shim" })) as { content: string };
 		expect(JSON.parse(echo.content)).toEqual({ msg: "shim" });
+	});
+
+	// issue #1115：Node 官方安装包 / fnm 带的 npx.cmd 不是 npm cmd-shim 形态（`%~dp0` + SET + FOR /F），
+	// 还原不出来就走 cmd 兜底 —— 兜底命令行必须带 windowsVerbatimArguments，否则 cmd 报
+	// 「文件名、目录名或卷标语法不正确」，服务器一个工具都不贡献。这里用带空格的目录名复刻 issue 现场。
+	it("command 指向解析不出来的 .cmd → cmd 兜底也能起来（含空格路径）", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "piweb mcp fallback "));
+		dirs.push(dir);
+		writeFileSync(join(dir, "server.mjs"), readFileSync(FIXTURE));
+		writeFileSync(join(dir, "chrome-blank.cmd"), `@echo off\r\n"${process.execPath}" "%~dp0server.mjs" %*\r\n`);
+
+		const c = new McpClient("win-cmd-fallback", { command: join(dir, "chrome-blank.cmd"), args: [] }, () => {}, {
+			resolveOptions: { autoDetect: false },
+		});
+		started.push(c);
+		await c.start();
+		const echo = (await c.call("echo", { msg: "fallback" })) as { content: string };
+		expect(JSON.parse(echo.content)).toEqual({ msg: "fallback" });
 	});
 });
 

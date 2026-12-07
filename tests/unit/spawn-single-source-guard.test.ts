@@ -82,3 +82,40 @@ describe("子进程只走三个出口（server/ + packages/keel/src）", () => {
 		expect(stale, "这些文件已经不再直接起子进程了，请从 OUTLETS 删掉").toEqual([]);
 	});
 });
+
+/**
+ * 「Windows 上怎么跑一个 .cmd / .bat」只能有一个答案（issue #1115）。
+ *
+ * 历史：`windowsShell: true` 是这套能力的第二、三份实现（不预先引号化、路径带空格就挂），
+ * `windowsVerbatimArguments` 则是一条靠调用方人肉搬运的不变量（同一 bug 修两回）。两样都不再允许出现：
+ * 调用方只说 `cmd/args`，出口（`run-process` / `spawn-child`）从 `command-spawn` 拿计划，
+ * 计划→spawn 选项的映射只住在 `launchSpawnOptions` 一个函数里。
+ */
+const WINDOWS_LAUNCH_OWNER = "server/command-spawn.ts";
+const LAUNCH_CONSUMERS = new Set(["server/run-process.ts", "server/spawn-child.ts"]);
+
+function scanFor(pattern: RegExp): string[] {
+	return scanned
+		.map((file) => ({ file, code: blankNonCode(readFileSync(join(root, file), "utf8")) }))
+		.filter(({ code }) => pattern.test(code))
+		.map(({ file }) => file);
+}
+
+describe("Windows 命令翻译只有一份（issue #1115）", () => {
+	it("`windowsShell` 选项已删除，不再有第二套 cmd /d /s /c 实现", () => {
+		expect(scanFor(/(?<![\w.])windowsShell[?]?:/), "Windows 批处理一律走 command-spawn，别再开 shell 旗").toEqual([]);
+	});
+
+	it("`windowsVerbatimArguments` 只在 command-spawn 里出现（计划→spawn 选项的唯一映射点）", () => {
+		const owners = scanFor(/windowsVerbatimArguments/);
+		expect(owners, "这个旗属于出口，不属于调用方：请用 launchSpawnOptions(plan)").toEqual([WINDOWS_LAUNCH_OWNER]);
+	});
+
+	it("`resolveCommandLaunch` 只由两个出口调用（调用方拿不到计划，就丢不了不变量）", () => {
+		const callers = scanFor(/resolveCommandLaunch\(/).filter((file) => file !== WINDOWS_LAUNCH_OWNER);
+		expect(
+			callers.filter((file) => !LAUNCH_CONSUMERS.has(file)),
+			"入口只该用 tryResolveCommand 或直接传 cmd/args",
+		).toEqual([]);
+	});
+});

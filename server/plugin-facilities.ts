@@ -311,12 +311,10 @@ export function ensurePluginDeps(
 		// 走异步 runProcess：npm 装依赖要几分钟，spawnSync 会把整个服务端事件循环卡死。
 		const runNpmInstall = (extraFlags: string[]) =>
 			runProcess({
-				cmd: process.platform === "win32" ? "npm.cmd" : "npm",
+				cmd: "npm",
 				args: [...PLUGIN_DEPS_INSTALL_FLAGS, ...extraFlags, ...missing],
 				cwd: pluginDir,
 				timeoutMs: DEP_TIMEOUT_MS,
-				// Windows 上 npm.cmd 是批处理包装器，必须经 cmd.exe /d /s /c 起。
-				windowsShell: true,
 				maxBytes: 64 * 1024,
 			});
 		let res = await runNpmInstall([]);

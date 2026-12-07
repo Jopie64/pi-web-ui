@@ -239,15 +239,15 @@ export async function autoInstallLanguageServer(pkg: string): Promise<boolean> {
 			}
 
 			const pkgs = pkg.split(/\s+/).filter(Boolean);
-			const isWin = process.platform === "win32";
-			const npmCmd = isWin ? "npm.cmd" : "npm";
 
-			const spawnCmd = isWin ? process.env.ComSpec || "cmd.exe" : npmCmd;
-			const spawnArgs = isWin
-				? ["/d", "/s", "/c", npmCmd, "install", "--no-audit", "--no-fund", "--save-dev", ...pkgs]
-				: ["install", "--no-audit", "--no-fund", "--save-dev", ...pkgs];
-			// 超时/取消由 runProcess 负责杀掉整棵树（Windows taskkill /T、POSIX 进程组）。
-			const install = await runProcess({ cmd: spawnCmd, args: spawnArgs, cwd: userLspDir, timeoutMs: 120_000 });
+			// 超时/取消由 runProcess 负责杀掉整棵树（Windows taskkill /T、POSIX 进程组）；
+			// npm 的 .cmd 包装器由出口还原成 node 入口，不再手搓 cmd.exe argv。
+			const install = await runProcess({
+				cmd: "npm",
+				args: ["install", "--no-audit", "--no-fund", "--save-dev", ...pkgs],
+				cwd: userLspDir,
+				timeoutMs: 120_000,
+			});
 			if (install.spawnError) throw new Error(install.spawnError);
 			if (install.timedOut) throw new Error("npm install timed out");
 			if (install.code !== 0) {
@@ -299,13 +299,10 @@ export class LspClient {
 
 	async start(): Promise<void> {
 		this.touch();
-		const isWin = process.platform === "win32";
-		// `.cmd` / `.bat` 包装器交给单源经 `cmd.exe /d /s /c` 起（windowsShell），其余直启。
 		const spawned = spawnChildPiped({
 			cmd: this.binPath,
 			args: this.binArgs,
 			cwd: this.projectCwd,
-			windowsShell: isWin && /\.(cmd|bat)$/i.test(this.binPath),
 		});
 		const child = spawned.child;
 		this.proc = child;

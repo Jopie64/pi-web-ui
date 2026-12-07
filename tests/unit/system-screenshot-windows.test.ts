@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { basename } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -34,7 +35,7 @@ describe("Windows screenshot helper", () => {
 		child.stdout.write(png.slice(20));
 		child.emit("close", 0);
 		expect(await pending).toBe(`data:image/png;base64,${png}`);
-		expect(spawn.mock.calls[0][0]).toBe("powershell.exe");
+		expect(basename(String(spawn.mock.calls[0][0]))).toMatch(/^powershell(\.exe)?$/);
 		expect(spawn.mock.calls[0][1]).toContain("-STA");
 		expect(spawn.mock.calls[0][2]).toMatchObject({ windowsHide: true });
 		expect(vi.getTimerCount()).toBe(0);

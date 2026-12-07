@@ -88,8 +88,6 @@ async function defaultInstall(agentDir: string | undefined): Promise<UiCliInstal
 		cmd: "npm",
 		args: ["i", "-g", PI_PACKAGE],
 		timeoutMs: INSTALL_TIMEOUT_MS,
-		// Windows 上 npm 是 .cmd 包装器，必须经 cmd.exe /d /s /c 起（`run-process` 的单源句式）。
-		windowsShell: true,
 	});
 	const output = `${result.stdout}${result.stderr}` || (result.spawnError ?? "");
 	return { ok: result.code === 0, code: result.code, output };

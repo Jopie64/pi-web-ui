@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { McpExposure } from "@earendil-works/pi-coding-agent";
-import { describeCommandLaunchFailure, resolveCommandLaunch, type CommandSpawnOptions } from "./command-spawn.js";
+import { describeCommandLaunchFailure, type CommandSpawnOptions } from "./command-spawn.js";
 import { getMcpAccessToken, refreshMcpAccessToken } from "./mcp-oauth.js";
 import type { PluginAgentTool } from "./plugins.js";
 import type { UiMcpToolInfo } from "./protocol.js";
@@ -180,34 +180,38 @@ export class McpClient {
 				spawnedEnv[k] = expandEnvVars(v);
 			}
 		}
-		// 命令解析用子进程自己的环境：mcp.json 的 env 能改写 PATH，解析就得看同一套，否则会跟旧行为对不上
-		let launch: ReturnType<typeof resolveCommandLaunch>;
+		// 命令解析由 spawnChild 出口自己做（解析 env 与启动 env 同一套），这里只负责接流与握手。
+		let spawned: ReturnType<typeof spawnChildPiped>;
 		try {
-			launch = resolveCommandLaunch(command, args, {
+			spawned = spawnChildPiped({
+				cmd: command,
+				args,
 				cwd: cwd ?? undefined,
 				env: spawnedEnv,
-				...this.clientOpts.spawnOptions,
+				resolve: this.clientOpts.resolveOptions,
 			});
 		} catch (err) {
 			throw new Error(this.launchFailure(command, err instanceof Error ? err.message : String(err)));
 		}
-		this.log(`[mcp:${this.name}] starting: ${[launch.file, ...launch.args].join(" ")}`);
-		const spawned = spawnChildPiped({
-			cmd: launch.file,
-			args: launch.args,
-			cwd: cwd ?? undefined,
-			env: spawnedEnv,
-		});
 		const child = spawned.child;
 		this.child = child;
 		this.childStop = spawned.stop;
+		// 先挂 'error' 再判翻译结果：出口在翻译失败时仍会原样起一次（失败语义不变），
+		// 那个 doomed 子进程的 ENOENT 如果没有监听器，就会变成进程级未捕获异常。
 		child.stdin.on("error", () => {});
-		child.stderr.on("data", (d) => this.log(`[mcp:${this.name}] stderr:`, d.toString().trimEnd()));
 		child.on("error", (err) => {
 			// spawn 失败不会有 exit 事件：留着 child 会让后续调用误以为「进程还在」，一路等到超时
 			if (this.child === child) this.child = null;
-			this.rejectAll(new Error(this.launchFailure(command, err.message)));
+			this.rejectAll(new Error(this.launchFailure(command, spawned.spec.resolutionError ?? err.message)));
 		});
+		this.log(`[mcp:${this.name}] starting: ${[spawned.spec.file, ...spawned.spec.args].join(" ")}`);
+		// 翻译失败（找不到命令 / 不支持的形态）：立刻用解析原因报错，别让用户等 initialize 超时。
+		if (spawned.spec.resolutionError) {
+			this.stopChild();
+			this.child = null;
+			throw new Error(this.launchFailure(command, spawned.spec.resolutionError));
+		}
+		child.stderr.on("data", (d) => this.log(`[mcp:${this.name}] stderr:`, d.toString().trimEnd()));
 		child.on("exit", (code, sig) => {
 			this.child = null;
 			this.buffer = "";
@@ -1090,8 +1094,11 @@ export interface McpReloadSummary {
 
 export interface McpClientOptions {
 	agentDir?: string;
-	/** 覆盖命令解析环境（单测注入假 PATH；生产留空走 process.env）。 */
-	spawnOptions?: CommandSpawnOptions;
+	/**
+	 * 命令翻译的额外注入点（单测用 `resolveExecutable` / `autoDetect:false` 钉死 shim 查找）。
+	 * `env` / `cwd` 不在里面：解析一律用子进程自己的环境（与启动同一套）。
+	 */
+	resolveOptions?: Omit<CommandSpawnOptions, "env" | "cwd">;
 }
 
 export interface McpBridgeOptions {

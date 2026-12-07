@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, basename } from "node:path";
 import { PassThrough } from "node:stream";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -129,7 +129,8 @@ describe("ClaudeAcpDriver", () => {
 			subagents: {},
 			plan: {},
 		});
-		expect(spawnMock.mock.calls[0]?.[0]).toBe("node");
+		// 出口会把命令解析成绝对路径（Windows 上还可能是 node.exe），只断言"起的是 node"
+		expect(basename(String(spawnMock.mock.calls[0]?.[0]))).toMatch(/^node(\.exe)?$/);
 		expect(spawnMock.mock.calls[0]?.[1]).toEqual(["/bin/claude-agent-acp"]);
 		expect(spawnMock.mock.calls[0]?.[2]?.env?.ANTHROPIC_MODEL).toBe("sonnet");
 		expect(child.messages.find((m) => m.method === "session/set_model")?.params).toEqual({

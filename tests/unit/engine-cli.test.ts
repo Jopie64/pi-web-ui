@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENGINE_CATALOG, isBuiltinEngineId, isNativeCliEngineId } from "../../server/engine-catalog.js";
 import { probeGlobalPackage } from "../../server/global-loader.js";
 import { findNativeCliExecutable } from "../../server/native-cli-discovery.js";
-import { probeEngineCliVersion, readNpmShimTargets, resolveEngineCliLaunch } from "../../server/engine-cli.js";
+import { readNpmShimTargets } from "../../server/command-spawn.js";
+import { probeEngineCliVersion, resolveEngineCliLaunch } from "../../server/engine-cli.js";
 
 vi.mock("../../server/global-loader.js", () => ({ probeGlobalPackage: vi.fn() }));
 vi.mock("../../server/native-cli-discovery.js", () => ({ findNativeCliExecutable: vi.fn() }));

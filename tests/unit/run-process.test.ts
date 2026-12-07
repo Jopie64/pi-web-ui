@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { firstLine, runProcess } from "../../server/run-process.js";
 
@@ -98,22 +101,28 @@ describe("runProcess：子进程执行单源", () => {
 	});
 
 	it.runIf(process.platform === "win32")(
-		"windowsShell 走 cmd.exe /d /s /c（npm 这类 .cmd 包装器必须这么跑）",
+		"Windows 批处理兜底：解析不出来的 .bat + 含空格路径/参数也能跑（issue #1115）",
 		async () => {
-			const result = await runProcess({
-				cmd: NODE,
-				args: ["-e", "console.log(1)"],
-				windowsShell: true,
-			});
-			expect(result.code).toBe(0);
-			expect(result.stdout.trim()).toBe("1");
+			// 目录与文件名都带空格：issue 的现场就是 `C:\Program Files\nodejs\npx.cmd`
+			const dir = mkdtempSync(join(tmpdir(), "pi run process "));
+			try {
+				const bat = join(dir, "run me.bat");
+				writeFileSync(bat, `@echo off\r\n"${NODE}" -e "console.log(JSON.stringify(process.argv.slice(1)))" %*\r\n`);
+				const result = await runProcess({ cmd: bat, args: ["C:\\a b\\c d.json", "plain"] });
+				expect(result.spawnError ?? "").toBe("");
+				expect(result.code).toBe(0);
+				expect(JSON.parse(result.stdout.trim())).toEqual(["C:\\a b\\c d.json", "plain"]);
+			} finally {
+				rmSync(dir, { recursive: true, force: true });
+			}
 		},
 	);
 
-	it.runIf(process.platform !== "win32")("windowsShell 在非 Windows 上无效，照常直接 spawn", async () => {
-		const result = await runProcess({ cmd: NODE, args: ["-e", "console.log(1)"], windowsShell: true });
-		expect(result.code).toBe(0);
-		expect(result.stdout.trim()).toBe("1");
+	it("找不到命令 → spawnError 带可读原因，不抛异常", async () => {
+		const result = await runProcess({ cmd: "pi-web-ui-no-such-command", args: [], timeoutMs: 5000 });
+		expect(result.code).toBe(null);
+		if (process.platform === "win32") expect(result.spawnError).toMatch(/未找到可执行文件/);
+		else expect(result.spawnError ?? "").toMatch(/ENOENT|no-such-command/);
 	});
 
 	it("onSpawn 拿到 pid，结果里也带回 pid/signal", async () => {

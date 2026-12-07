@@ -87,8 +87,6 @@ function runGlobalUpdateDefault(): Promise<RunProcessResult> {
 		cmd: "npm",
 		args: ["i", "-g", PKG_AT_LATEST],
 		timeoutMs: UPDATE_TIMEOUT_MS,
-		// Windows 上 npm 是 .cmd 包装器，必须经 cmd.exe 起（与 installPiAgent 同例）。
-		windowsShell: true,
 	});
 }
 

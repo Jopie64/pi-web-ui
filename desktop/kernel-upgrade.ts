@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import { resolveCommandLaunch } from "../server/command-spawn.js";
+import { launchSpawnOptions, resolveCommandLaunch } from "../server/command-spawn.js";
 
 /** 全局包里的 package.json 路径。 */
 export function globalPackageManifestPath(globalRoot: string): string {
@@ -93,19 +93,16 @@ export async function fetchLatestVersion(options: {
 	}
 }
 
-/** 把命令解析成可 spawn 的 argv（Windows 的 .cmd shim 由 command-spawn 单源还原成 `node <entry>`）。 */
+/** 把命令解析成可 spawn 的 argv（Windows 的 .cmd shim 由 command-spawn 单源还原成 `node <entry>`）。
+ * `env` 要与实际 spawn 用的一致（npm 可能在 PATH 外侧，见 `envWithNodeOnPath`）。 */
 export function resolveLaunch(
 	command: string,
 	args: readonly string[],
-): { file: string; args: string[]; options: { windowsVerbatimArguments?: boolean } } {
+	env?: NodeJS.ProcessEnv,
+): { file: string; args: string[]; options: ReturnType<typeof launchSpawnOptions> } {
 	try {
-		const launch = resolveCommandLaunch(command, args);
-		return {
-			file: launch.file,
-			args: launch.args,
-			// 丢掉这个标志，Node 会给 `cmd /d /s /c "..."` 再套一层引号，命令根本跑不起来（Windows 实测）。
-			options: launch.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {},
-		};
+		const launch = resolveCommandLaunch(command, args, { env });
+		return { file: launch.file, args: launch.args, options: launchSpawnOptions(launch) };
 	} catch {
 		return { file: command, args: [...args], options: {} };
 	}
@@ -127,7 +124,7 @@ export function runCommand(
 	args: readonly string[],
 	options: { timeoutMs?: number; spawnImpl?: typeof spawn; env?: NodeJS.ProcessEnv } = {},
 ): Promise<CommandRunResult> {
-	const launch = resolveLaunch(command, args);
+	const launch = resolveLaunch(command, args, options.env);
 	const spawnImpl = options.spawnImpl ?? spawn;
 	return new Promise<CommandRunResult>((resolvePromise) => {
 		const child = spawnImpl(launch.file, launch.args, {

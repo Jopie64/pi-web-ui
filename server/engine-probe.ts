@@ -267,7 +267,7 @@ export function isEngineUninstalling(engineId: string): boolean {
 }
 
 /**
- * 跑一次全局 npm 命令（Windows 上 npm 是 .cmd 包装器 → 经 cmd.exe /d /s /c）。
+ * 跑一次全局 npm 命令（Windows 上的 .cmd 包装器由 runProcess 出口还原成 node 入口）。
  * 原来卸载与更新各写了一遍「spawn + 收输出 + 超时杀树 + close」，两处只差命令与超时文案。
  */
 async function runNpmGlobal(
@@ -275,7 +275,7 @@ async function runNpmGlobal(
 	timeoutMs: number,
 	label: "更新" | "卸载",
 ): Promise<{ ok: boolean; code: number | null; out: string; error?: string }> {
-	const result = await runProcess({ cmd: "npm", args, windowsShell: true, timeoutMs, maxBytes: 8000 });
+	const result = await runProcess({ cmd: "npm", args, timeoutMs, maxBytes: 8000 });
 	const out = `${result.stdout}${result.stderr}`;
 	if (result.timedOut) {
 		return { ok: false, code: null, out, error: `${label}超时（超过 ${Math.round(timeoutMs / 1000)} 秒）` };

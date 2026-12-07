@@ -20,9 +20,18 @@
  * - **总是 `windowsHide: true`**（桌面壳与 sidecar 没有控制台，见 `hide-console-windows.ts`）。
  * - **POSIX 默认建进程组**（`detached: true`），`stop()` 才能一次带走整棵树；Windows 用 `taskkill /T /F`。
  * - **`stop()` 是唯一的收场方式**：先给 grace 让它自己退，再杀树，最后确认 pid 真的消失。
+ * - **命令翻译在出口内部做**：调用方只给 `cmd/args`。Windows 的 `.cmd` shim → `node <entry>`、
+ *   `cmd /d /s /c` 预引号化、`windowsVerbatimArguments` 全由 `command-spawn` 算好，
+ *   计划（`SpawnedChild.spec`）只回传给调用方看日志/报错 —— 调用方拿不到那个旗也传不对（issue #1115）。
  */
 import { spawn, type ChildProcess, type ChildProcessWithoutNullStreams, type StdioOptions } from "node:child_process";
 import { sleep } from "./async-utils.js";
+import {
+	launchSpawnOptions,
+	tryResolveCommand,
+	type CommandLaunch,
+	type CommandSpawnOptions,
+} from "./command-spawn.js";
 import { killPidTree, pidAlive } from "./process-utils.js";
 
 export interface SpawnChildOptions {
@@ -45,8 +54,12 @@ export interface SpawnChildOptions {
 	 * 默认的「只在 POSIX 建组」不满足这一点。
 	 */
 	detached?: boolean;
-	/** Windows 上经 `cmd.exe /d /s /c` 起（`.cmd` 包装器）。 */
-	windowsShell?: boolean;
+	/**
+	 * 命令翻译的额外注入点。`env` / `cwd` **不在**这里：解析与启动必须用同一套。
+	 * Windows 的 `.cmd` / `.bat` 包装器不需要任何旗 —— 出口自己会还原成 `node <entry>`
+	 * 或预引号化的 `cmd /d /s /c`（issue #1115：这个旗曾经叫 `windowsShell`，带空格路径必挂）。
+	 */
+	resolve?: Omit<CommandSpawnOptions, "env" | "cwd">;
 }
 
 export interface StopOptions {
@@ -58,6 +71,8 @@ export interface StopOptions {
 
 export interface SpawnedChild {
 	child: ChildProcess;
+	/** 实际起的进程计划（日志 / 报错用）。`resolutionError` 非空时 `child` 只是原样转交的命令。 */
+	spec: CommandLaunch;
 	/** 杀整棵树并确认退出；返回 pid 是否真的消失（false = 没停下来，调用方应视为「停止未确认」）。 */
 	stop(options?: StopOptions): Promise<boolean>;
 }
@@ -69,22 +84,26 @@ export interface SpawnedChild {
 export function spawnChildPiped(options: Omit<SpawnChildOptions, "stdio">): {
 	child: ChildProcessWithoutNullStreams;
 	stop: SpawnedChild["stop"];
+	spec: CommandLaunch;
 } {
 	const spawned = spawnChild({ ...options, stdio: ["pipe", "pipe", "pipe"] });
-	return { child: spawned.child as ChildProcessWithoutNullStreams, stop: spawned.stop };
+	return { child: spawned.child as ChildProcessWithoutNullStreams, stop: spawned.stop, spec: spawned.spec };
 }
 
 /** 起一个常驻子进程；调用方负责接流，收场一律走返回的 `stop()`。 */
 export function spawnChild(options: SpawnChildOptions): SpawnedChild {
-	const viaWindowsShell = options.windowsShell === true && process.platform === "win32";
-	const cmd = viaWindowsShell ? process.env.ComSpec || "cmd.exe" : options.cmd;
-	const args = viaWindowsShell ? ["/d", "/s", "/c", options.cmd, ...(options.args ?? [])] : [...(options.args ?? [])];
 	const env: NodeJS.ProcessEnv = {
 		...(options.inheritEnv ?? process.env),
 		...(options.keepColor ? {} : { NO_COLOR: "1" }),
 		...options.env,
 	};
-	const child = spawn(cmd, args, {
+	// 解析用的就是这份 env / cwd：mcp.json 的 env 能改写 PATH，解析与启动必须看同一套。
+	const spec = tryResolveCommand(options.cmd, options.args ?? [], {
+		...options.resolve,
+		env,
+		cwd: options.cwd,
+	});
+	const child = spawn(spec.file, spec.args, {
 		...(options.cwd ? { cwd: options.cwd } : {}),
 		env,
 		stdio: options.stdio ?? ["pipe", "pipe", "pipe"],
@@ -92,6 +111,7 @@ export function spawnChild(options: SpawnChildOptions): SpawnedChild {
 		// 默认：POSIX 建进程组（killPidTree 才有 -pgid 可杀），Windows 靠 taskkill /T；
 		// 显式 detached 优先（火并即忘的调用方要用）。
 		detached: options.detached ?? (options.noProcessGroup !== true && process.platform !== "win32"),
+		...launchSpawnOptions(spec),
 	});
 
 	const stop = async ({ graceMs = 0, timeoutMs = 2000 }: StopOptions = {}): Promise<boolean> => {
@@ -110,5 +130,5 @@ export function spawnChild(options: SpawnChildOptions): SpawnedChild {
 		return !pidAlive(pid);
 	};
 
-	return { child, stop };
+	return { child, stop, spec };
 }

@@ -19,16 +19,12 @@ files:
   - "!bin"
   - "!dist/server"
   - "!dist/packages"
-  # 例外：壳自己要用到的纯工具模块（CLI 启动链、web-build 验收等），由 desktop-shell-closure 单测守卫。
+  # 例外：壳自己要用到的纯工具模块（命令解析、web-build 验收等），由 desktop-shell-closure 单测守卫。
+  # command-spawn 只依赖 native-cli-discovery（不再牵连 engine-cli / global-loader / run-process），
+  # 所以壳包里不再需要那几个内核模块（issue #1115 顺手收窄后的真实闭包）。
   - dist/server/command-spawn.js
-  - dist/server/engine-catalog.js
-  - dist/server/engine-cli.js
-  - dist/server/global-loader.js
   - dist/server/native-cli-discovery.js
-  - dist/server/process-utils.js
-  - dist/server/run-process.js
   - dist/server/web-build.js
-  - dist/packages/keel/src/engine-catalog.js
   - "!web/dist"
   - "!themes"
   - "!plugin-sdk"

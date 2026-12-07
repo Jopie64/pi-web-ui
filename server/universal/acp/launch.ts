@@ -105,7 +105,6 @@ async function installAcpAdapterPackage(pkgName: string, label: string, timeoutM
 		const result = await runProcess({
 			cmd: "npm",
 			args: ["i", "-g", pkgName],
-			windowsShell: true,
 			timeoutMs: Math.max(10_000, timeoutMs),
 			maxBytes: 8000,
 		});

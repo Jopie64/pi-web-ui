@@ -13,6 +13,9 @@
  * - **超时/取消一律杀整棵树**（`killPidTree` 单源），POSIX 侧靠 `detached` 建的进程组，
  *   Windows 侧靠 `taskkill /T /F`。
  * - **进程级开关不管「超时」**：这里的超时是业务语义（git 慢命令、npm 安装），不是防卡死看门狗。
+ * - **命令翻译在出口内部做**：调用方只给 `cmd/args`，Windows 的 `.cmd` shim / `cmd /d /s /c` 引号 /
+ *   `windowsVerbatimArguments` 全由 `command-spawn` 算好，调用方拿不到也传不对（issue #1115）。
+ *   解析用的 env 与 spawn 用的 env 是同一套，避免「解析看 A、启动看 B」。
  *
  * 三个「失败关闭（fail-closed）」选项，给发布协议这类「宁可失败也不能假装成功」的调用方用：
  * - `stopTimeoutMs`：杀树后最多等这么久；进程赖着不走就不再等 `close`，直接返回
@@ -21,6 +24,7 @@
  * - `onSpawn(pid)`：把 pid 交给调用方登记（并发互斥 / 事后核查），`close` 前不销毁。
  */
 import { spawn } from "node:child_process";
+import { launchSpawnOptions, tryResolveCommand, type CommandSpawnOptions } from "./command-spawn.js";
 import { killPidTree, pidAlive } from "./process-utils.js";
 
 const DEFAULT_MAX_BYTES = 1024 * 1024;
@@ -51,10 +55,10 @@ export interface RunProcessOptions {
 	/** true 时不注入 `NO_COLOR=1`（默认注入）。 */
 	keepColor?: boolean;
 	/**
-	 * Windows 上通过 `cmd.exe /d /s /c <cmd> <args…>` 起（npm / npx 这类 `.cmd` 包装器必须这么跑；
-	 * 其他平台该选项无效，直接 spawn）。这个三元句式原来在 agent-service / plugin-facilities 各写一遍。
+	 * 命令翻译的额外注入点。`env` / `cwd` **不在**这里：解析与启动必须用同一套（见文件头），
+	 * 这里只留给测试的 `resolveExecutable` / `autoDetect` 这类钩子。
 	 */
-	windowsShell?: boolean;
+	resolve?: Omit<CommandSpawnOptions, "env" | "cwd">;
 }
 
 export interface RunProcessResult {
@@ -97,17 +101,18 @@ export async function runProcess(opts: RunProcessOptions): Promise<RunProcessRes
 
 	return await new Promise<RunProcessResult>((settle) => {
 		let child: ReturnType<typeof spawn>;
-		const viaWindowsShell = opts.windowsShell === true && process.platform === "win32";
-		const spawnCmd = viaWindowsShell ? process.env.ComSpec || "cmd.exe" : opts.cmd;
-		const spawnArgs = viaWindowsShell ? ["/d", "/s", "/c", opts.cmd, ...(opts.args ?? [])] : [...(opts.args ?? [])];
+		// 翻译失败（找不到可执行文件 / 不支持的形态）时仍原样交给 OS：`runProcess` 不新增失败模式，
+		// 但报错时优先用解析给的可读原因（比 ENOENT 有用），spawn 成功那就不算错。
+		const launch = tryResolveCommand(opts.cmd, opts.args ?? [], { ...opts.resolve, env, cwd: opts.cwd });
 		try {
-			child = spawn(spawnCmd, spawnArgs, {
+			child = spawn(launch.file, launch.args, {
 				cwd: opts.cwd,
 				env,
 				stdio: ["pipe", "pipe", "pipe"],
 				windowsHide: true,
 				// POSIX 建进程组，killPidTree 才有 -pgid 可杀；Windows 用 taskkill /T。
 				detached: process.platform !== "win32",
+				...launchSpawnOptions(launch),
 			});
 		} catch (err) {
 			settle({
@@ -116,7 +121,7 @@ export async function runProcess(opts: RunProcessOptions): Promise<RunProcessRes
 				stderr: "",
 				timedOut: false,
 				aborted: false,
-				spawnError: err instanceof Error ? err.message : String(err),
+				spawnError: launch.resolutionError ?? (err instanceof Error ? err.message : String(err)),
 			});
 			return;
 		}
@@ -267,7 +272,7 @@ export async function runProcess(opts: RunProcessOptions): Promise<RunProcessRes
 			else opts.signal.addEventListener("abort", onAbort, { once: true });
 		}
 
-		child.once("error", (err) => finish(null, null, err.message));
+		child.once("error", (err) => finish(null, null, launch.resolutionError ?? err.message));
 		child.once("close", (code, signal) => finish(code, signal ?? null));
 	});
 }

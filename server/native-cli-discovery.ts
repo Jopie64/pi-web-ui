@@ -84,6 +84,13 @@ export function* installDirectories(options: NativeCliDiscoveryOptions): Generat
 	// 用户显式装的 fnm/nvm 版本比 `/usr/local/bin` 的猜中优先。
 	if (!windows)
 		for (const directory of ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"]) yield directory;
+	else {
+		// CreateProcess 在 PATH 之外还会查 `%SystemRoot%\System32`（cmd.exe / powershell.exe / taskkill 都住那儿）。
+		// 子进程出口统一先解析再 spawn 之后，缺这两条会把「系统组件本来能起」变成解析失败。
+		const systemRoot = get("SystemRoot") || get("windir") || "C:\\Windows";
+		yield path.join(systemRoot, "System32");
+		yield systemRoot;
+	}
 }
 
 export function findNativeCliExecutable(

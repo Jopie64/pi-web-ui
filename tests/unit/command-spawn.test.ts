@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	describeCommandLaunchFailure,
+	launchSpawnOptions,
 	resolveCommandLaunch,
+	tryResolveCommand,
 	windowsCmdCommandLine,
 } from "../../server/command-spawn.js";
 
@@ -63,6 +65,7 @@ describe("resolveCommandLaunch：非 Windows 不翻译", () => {
 		expect(resolveCommandLaunch("npx", ["-y", "pkg with space"], { platform: "linux", env: {} })).toEqual({
 			file: "npx",
 			args: ["-y", "pkg with space"],
+			cmdLine: false,
 		});
 	});
 });
@@ -74,13 +77,18 @@ describe("resolveCommandLaunch：Windows 上的命令翻译", () => {
 		expect(resolveCommandLaunch("npx", ["-y", "@scope/pkg", "--flag=a b"], win32(shim))).toEqual({
 			file: nodeBinary,
 			args: [join(root, "node_modules", "npm", "bin", "npx-cli.js"), "-y", "@scope/pkg", "--flag=a b"],
+			cmdLine: false,
 		});
 	});
 
 	it(".exe / .com 直接用，不套 shell", () => {
 		const exe = join(root, "mcp-server.exe");
 		writeFileSync(exe, "");
-		expect(resolveCommandLaunch("mcp-server", ["--stdio"], win32(exe))).toEqual({ file: exe, args: ["--stdio"] });
+		expect(resolveCommandLaunch("mcp-server", ["--stdio"], win32(exe))).toEqual({
+			file: exe,
+			args: ["--stdio"],
+			cmdLine: false,
+		});
 	});
 
 	it("command 直接指向入口 js 时用 node 启动", () => {
@@ -89,6 +97,7 @@ describe("resolveCommandLaunch：Windows 上的命令翻译", () => {
 		expect(resolveCommandLaunch("server", ["--stdio"], win32(script))).toEqual({
 			file: nodeBinary,
 			args: [script, "--stdio"],
+			cmdLine: false,
 		});
 	});
 
@@ -100,8 +109,9 @@ describe("resolveCommandLaunch：Windows 上的命令翻译", () => {
 		const launch = resolveCommandLaunch("custom", ["--a"], win32(cmd));
 		expect(launch.file).toBe("C:\\Windows\\system32\\cmd.exe");
 		expect(launch.args).toEqual(["/d", "/s", "/c", String.raw`""${cmd}" --a"`]);
-		// 命令行已经自己引号化过了，必须串明让 Node 别再逐参数加引号（否则 /s 那一层剥不下来）
-		expect(launch.windowsVerbatimArguments).toBe(true);
+		// 命令行已经自己引号化过了：出口必须据此带上 windowsVerbatimArguments（否则 /s 那一层剥不下来）
+		expect(launch.cmdLine).toBe(true);
+		expect(launchSpawnOptions(launch)).toEqual({ windowsVerbatimArguments: true });
 	});
 
 	it("自写 .bat 走 cmd，带空格 / 引号的参数按 Windows 命令行规则加引号", () => {
@@ -116,6 +126,21 @@ describe("resolveCommandLaunch：Windows 上的命令翻译", () => {
 		expect(() =>
 			resolveCommandLaunch("npx", [], { platform: "win32", env: { PATH: "" }, resolveExecutable: () => undefined }),
 		).toThrow(/未找到可执行文件「npx」/);
+	});
+
+	it("tryResolveCommand：解析失败不抛，退回原样命令并说明原因（出口的失败语义）", () => {
+		const launch = tryResolveCommand("npx", ["-y", "x"], {
+			platform: "win32",
+			env: { PATH: "" },
+			resolveExecutable: () => undefined,
+		});
+		expect(launch).toEqual({
+			file: "npx",
+			args: ["-y", "x"],
+			cmdLine: false,
+			resolutionError: "未找到可执行文件「npx」（已按 PATH/PATHEXT 与常见安装目录查找）",
+		});
+		expect(launchSpawnOptions(launch)).toEqual({});
 	});
 
 	it("不支持的后缀（.ps1 之类）直接报错，不赌 CreateProcess", () => {
@@ -169,6 +194,7 @@ describe.skipIf(!windows)("真实 Windows 解析（findNativeCliExecutable）", 
 		expect(launch).toEqual({
 			file: "C:\\nodejs\\node.exe",
 			args: [join(directory, "node_modules", "npm", "bin", "npx-cli.js"), "-y", "some-pkg"],
+			cmdLine: false,
 		});
 	});
 
@@ -176,10 +202,12 @@ describe.skipIf(!windows)("真实 Windows 解析（findNativeCliExecutable）", 
 		const printer = join(root, "argv.mjs");
 		writeFileSync(printer, "process.stdout.write(JSON.stringify(process.argv.slice(2)));");
 		const args = ["plain", "with space", 'quo"te', "trail\\", "a&b|c", ""];
-		const commandLine = windowsCmdCommandLine([process.execPath, printer, ...args]);
+		const file = process.execPath;
+		const commandLine = windowsCmdCommandLine([file, printer, ...args]);
+		// 计划里的 cmdLine 必须由出口翻译成 windowsVerbatimArguments，这里直接验那一步的映射
 		const result = spawnSync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", commandLine], {
 			encoding: "utf8",
-			windowsVerbatimArguments: true,
+			...launchSpawnOptions({ file, args: [commandLine], cmdLine: true }),
 		});
 		expect(result.stderr).toBe("");
 		expect(JSON.parse(result.stdout)).toEqual(args);

@@ -7,12 +7,14 @@
  * 贡献」，UI 上跟没配的条目一模一样。这里把解析收敛成一处：能还原成 `node <入口 js>` 就绝不开 shell
  * （没有引号二次解析、没有注入面），只有用户自写批处理才退化成 `cmd /d /s /c`。
  *
- * 复用单源：可执行文件定位走 `native-cli-discovery.findNativeCliExecutable`（PATH/PATHEXT + 版本管理器
- * 安装目录），shim 文本解析走 `engine-cli.readNpmShimTargets`（npm cmd-shim 的真实形态）。
+ * 单源边界：**只有本模块知道**「一条用户命令怎么变成进程」——PATH/PATHEXT 定位（复用
+ * `native-cli-discovery.findNativeCliExecutable`）、npm cmd-shim 方言（`readNpmShimTargets`）、
+ * `cmd /d /s /c` 的引号规则，以及「预引号化的 args 必须配 windowsVerbatimArguments」这条不变量
+ * （唯一映射点在 `launchSpawnOptions`）。调用方一律只说 `{command, args}`；两个出口
+ * （`run-process` / `spawn-child`）负责把计划变成 spawn 选项，计划不经过调用方手上（issue #1115）。
  */
 import { readFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
-import { readNpmShimTargets, type CliLaunch } from "./engine-cli.js";
 import { findNativeCliExecutable, type NativeCliDiscoveryOptions } from "./native-cli-discovery.js";
 
 export interface CommandSpawnOptions extends NativeCliDiscoveryOptions {
@@ -21,6 +23,27 @@ export interface CommandSpawnOptions extends NativeCliDiscoveryOptions {
 	 * 留这个注入点让「shim → node 入口」这段能在任意平台对着真实临时文件守。
 	 */
 	resolveExecutable?: (command: string, options: NativeCliDiscoveryOptions) => string | undefined;
+}
+
+/**
+ * npm's cmd-shim writes two Windows recoverable shapes, both anchored to `"%dp0%\<entry>" %*` so an
+ * extra command after the invocation still fails the parse:
+ *   cmd-shim 8 (npm 11): endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%\<entry>" %*
+ *   cmd-shim 9 (npm 12): ... title %COMSPEC% & set PATHEXT=%PATHEXT:;.JS;=;% & "%_prog%" "%dp0%\<entry>" %*
+ * npm 12 writes the second form for every dependency bin, so `pi.cmd` / `claude.cmd` from a current npm are
+ * unparsable without tolerating the PATHEXT segment. The optional segment stays single-line (`[^&\r\n]*`) so a
+ * shim cannot smuggle a second line into the prefix.
+ */
+const NPM_SHIM_NODE_TARGET =
+	/^\s*(?:endLocal\s*&\s*goto\s+#_undefined_#\s+2>NUL\s*\|\|\s*title\s+%COMSPEC%\s*&)?\s*(?:set\s+PATHEXT=[^&\r\n]*&\s*)?(?:"%_prog%"|"%dp0%[\\/]node\.exe"|node(?:\.exe)?)\s+"%dp0%[\\/]([^"\r\n]+)"\s+%\*\s*$/im;
+const NPM_SHIM_NATIVE_TARGET = /^\s*"%dp0%[\\/]([^"\r\n]+\.(?:exe|com))"\s+%\*\s*$/im;
+
+/**
+ * Pure text parse of an npm `.cmd` shim. Exported so both dialects stay guarded on every OS:
+ * the surrounding launch branch only runs on win32, which CI does not exercise.
+ */
+export function readNpmShimTargets(shim: string): { nodeTarget?: string; nativeTarget?: string } {
+	return { nodeTarget: NPM_SHIM_NODE_TARGET.exec(shim)?.[1], nativeTarget: NPM_SHIM_NATIVE_TARGET.exec(shim)?.[1] };
 }
 
 /** 解释器兜底：没有 ComSpec 时 `cmd.exe` 由 CreateProcess 按系统目录解析。 */
@@ -36,12 +59,26 @@ function nodeBinary(options: CommandSpawnOptions): string {
 }
 
 /**
- * 真正该 spawn 的东西。`windowsVerbatimArguments` 只在 cmd 退化路径上是 true：
- * 那条命令行已经自己引号化过了，再交给 Node 逐参数加引号就会把整条命令再包一层，
- * cmd 于是不再剥 `/s` 那一层，直接报「不是内部或外部命令」。
+ * 一条命令的启动计划。`file/args` 与 `cmdLine` **必须一起用**——后者是 spawn 选项而不是命令的属性，
+ * 所以计划只允许两个出口消费，调用方拿不到它（守卫：`tests/unit/spawn-single-source-guard.test.ts`）。
  */
-export interface CommandLaunch extends CliLaunch {
-	windowsVerbatimArguments?: boolean;
+export interface CommandLaunch {
+	file: string;
+	args: string[];
+	/** args 已是一条完整的 cmd 命令行（外层引号交给 `/s` 剥）：spawn 时必须带 windowsVerbatimArguments。 */
+	cmdLine: boolean;
+	/** 翻译失败的原因（找不到命令 / 不支持的形态）；出口据此报错，不让 PATH 推断变成新的失败模式。 */
+	resolutionError?: string;
+}
+
+/**
+ * 计划 → spawn 选项的**唯一**映射点：别处出现 `windowsVerbatimArguments` 这个字面量都算漏了单源。
+ *
+ * 丢掉它，Node 会按 MSVCRT 规则给已经引号化过的整条命令行再套一层引号（内部 `"` 变成 `\"`），
+ * cmd 不认 `\"`、`/s` 也剥不下那一层，于是报「文件名、目录名或卷标语法不正确」（issue #1115 实测）。
+ */
+export function launchSpawnOptions(launch: CommandLaunch): { windowsVerbatimArguments?: true } {
+	return launch.cmdLine ? { windowsVerbatimArguments: true } : {};
 }
 
 /**
@@ -100,14 +137,14 @@ export function planWindowsShimLaunch(
 		const target = nodeTarget ?? nativeTarget;
 		if (target && !/[%\x00-\x1f"]/.test(target) && (!nodeTarget || /\.(?:[cm]?js)$/i.test(nodeTarget))) {
 			const entry = resolve(dirname(file), target);
-			if (!nodeTarget) return { file: entry, args: [...args] };
-			return { file: nodeBinary(options), args: [entry, ...args] };
+			if (!nodeTarget) return { file: entry, args: [...args], cmdLine: false };
+			return { file: nodeBinary(options), args: [entry, ...args], cmdLine: false };
 		}
 	}
 	return {
 		file: windowsCommandInterpreter(options),
 		args: ["/d", "/s", "/c", windowsCmdCommandLine([file, ...args])],
-		windowsVerbatimArguments: true,
+		cmdLine: true,
 	};
 }
 
@@ -122,7 +159,7 @@ export function resolveCommandLaunch(
 ): CommandLaunch {
 	const platform = options.platform ?? process.platform;
 	// 非 Windows 不翻译：PATH 查找、可执行位、shebang 都由内核负责，原样交给 spawn 最忠实
-	if (platform !== "win32") return { file: command, args: [...args] };
+	if (platform !== "win32") return { file: command, args: [...args], cmdLine: false };
 	// PATH 查找与版本管理器目录（fnm/nvm/volta/scoop/pnpm）都要查：桌面壳给的 PATH 常常没有它们
 	const discovery: NativeCliDiscoveryOptions = {
 		platform,
@@ -135,9 +172,9 @@ export function resolveCommandLaunch(
 	const executable = (options.resolveExecutable ?? findNativeCliExecutable)(command, discovery);
 	if (!executable) throw new Error(`未找到可执行文件「${command}」（已按 PATH/PATHEXT 与常见安装目录查找）`);
 	const extension = extname(executable).toLowerCase();
-	if (extension === ".exe" || extension === ".com") return { file: executable, args: [...args] };
+	if (extension === ".exe" || extension === ".com") return { file: executable, args: [...args], cmdLine: false };
 	if (extension === ".js" || extension === ".mjs" || extension === ".cjs")
-		return { file: nodeBinary(options), args: [executable, ...args] };
+		return { file: nodeBinary(options), args: [executable, ...args], cmdLine: false };
 	if (extension === ".cmd" || extension === ".bat") {
 		// 读不出来（权限 / 占用）也继续：planWindowsShimLaunch 会退化成 cmd 执行
 		let shimText = "";
@@ -149,6 +186,31 @@ export function resolveCommandLaunch(
 	throw new Error(
 		`不支持的 Windows 可执行文件「${executable}」：只支持 .exe/.com/.cmd/.bat 与 node 能跑的 .js/.mjs/.cjs`,
 	);
+}
+
+/**
+ * 出口专用的「尽力翻译」：解析失败**不抛**，退回原样命令并带上 `resolutionError`。
+ *
+ * 为什么出口不抛：`spawnChild` 有二十来个调用点，今天的失败语义是异步的 `child.on("error")`；
+ * 把「PATH 推断不出可执行文件」升级成同步异常，等于给每个调用点加一个新的崩溃面。原样交给 OS 报错
+ * 最忠实（桌面壳里 PATH 残缺时 CreateProcess 仍能找到系统组件），要好看文案的调用方读
+ * `resolutionError` 就够了（MCP 用它出处置建议，`runProcess` 用它填 `spawnError`）。
+ */
+export function tryResolveCommand(
+	command: string,
+	args: readonly string[] = [],
+	options: CommandSpawnOptions = {},
+): CommandLaunch {
+	try {
+		return resolveCommandLaunch(command, args, options);
+	} catch (err) {
+		return {
+			file: command,
+			args: [...args],
+			cmdLine: false,
+			resolutionError: err instanceof Error ? err.message : String(err),
+		};
+	}
 }
 
 /**

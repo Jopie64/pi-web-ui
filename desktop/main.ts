@@ -252,11 +252,10 @@ function rememberGlobalKernel(entry: string): string {
 /** `npm prefix -g`：用 command-spawn 单源把它还原成可 spawn 的 argv（Windows 不开 shell），5s 硬超时。 */
 function queryNpmGlobalPrefix(): Promise<string | null> {
 	return new Promise((resolve) => {
-		// 必须透传 windowsVerbatimArguments：Windows 上 command-spawn 把 npm 还原成
-		// `cmd /d /s /c "npm.cmd prefix -g"`，丢掉这个标志会让 Node 二次加引号 → 命令根本不执行。
-		const launch = resolveLaunch("npm", ["prefix", "-g"]);
+		// 解析与启动用同一套 env：`npm` 可能只在 `envWithNodeOnPath` 补上的目录里。
 		const node = findSystemNode();
 		const env = node ? envWithNodeOnPath(process.env, node) : process.env;
+		const launch = resolveLaunch("npm", ["prefix", "-g"], env);
 		execFile(
 			launch.file,
 			launch.args,
