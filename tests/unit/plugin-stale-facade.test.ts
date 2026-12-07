@@ -145,4 +145,9 @@ export default function(host) {
 		expect(broadcast).toHaveBeenCalledWith(pluginId, { kind: "hello" });
 		expect(host.isCurrent()).toBe(true);
 	});
+
+	it("同一门面成员多次读取返回相同的函数引用", () => {
+		expect(host.broadcast).toBe(host.broadcast);
+		expect(host.ui.remove).toBe(host.ui.remove);
+	});
 });

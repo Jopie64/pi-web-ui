@@ -184,6 +184,29 @@ describe("app · SessionRegistry 转录所有权", () => {
 
 		expect(claims.ownerOf("/tmp/new.jsonl")).toEqual({ clientId: "A", conversationId: "c-new" });
 	});
+
+	it("空白对话落盘后 bindBotSession 失败或会话退役时释放刚补登记的所有权", async () => {
+		const claims = new TranscriptClaims();
+		const first = fakeOpened({ sessionFile: "/tmp/new-fail.jsonl" });
+		const second = fakeOpened({ sessionFile: "/tmp/new-fail.jsonl" });
+		openTurnSession.mockResolvedValueOnce(first.value).mockResolvedValueOnce(second.value);
+		const a = new SessionRegistry({
+			agentDir: "/agent",
+			clientId: "A",
+			claims,
+			bindBotSession: async () => {
+				throw new Error("bind failed");
+			},
+		});
+		const b = new SessionRegistry({ agentDir: "/agent", clientId: "B", claims });
+
+		await expect(a.ensure(makeConv({ id: "c-fail" }))).rejects.toThrow("bind failed");
+		expect(first.dispose).toHaveBeenCalledTimes(1);
+		expect(claims.ownerOf("/tmp/new-fail.jsonl")).toBeUndefined();
+
+		await expect(b.ensure(makeConv({ id: "c-ok", sessionFile: "/tmp/new-fail.jsonl" }))).resolves.toBe(second.value);
+		expect(claims.ownerOf("/tmp/new-fail.jsonl")).toEqual({ clientId: "B", conversationId: "c-ok" });
+	});
 });
 
 describe("app · SessionRegistry 工具装载透传", () => {

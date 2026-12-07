@@ -12,8 +12,22 @@ export interface TranscriptOwner {
 	conversationId: string;
 }
 
+/**
+ * 转录所有权租约（RAII 句柄）：把「打开的会话」与「所有权登记」绑成同一个生命周期。
+ * 持有者只需在销毁 / 过户时操作自己的租约，不必在多处手工同步两张 Map。
+ */
+export interface TranscriptLease {
+	readonly file: string;
+	readonly owner: TranscriptOwner;
+	/** 释放本租约（幂等；若所有权已过户给别人则返回 false）。 */
+	release(): boolean;
+	/** 把本租约原子过户给新持有者，成功返回新租约，失败返回 undefined。 */
+	transferTo(nextOwner: TranscriptOwner, nextValue?: unknown): TranscriptLease | undefined;
+}
+
 export type TranscriptClaimResult =
-	{ ok: true; value: unknown; owner: TranscriptOwner; joined: boolean } | { ok: false; owner: TranscriptOwner };
+	| { ok: true; value: unknown; owner: TranscriptOwner; joined: boolean; lease: TranscriptLease }
+	| { ok: false; owner: TranscriptOwner };
 
 interface Entry {
 	owner: TranscriptOwner;
@@ -23,6 +37,10 @@ interface Entry {
 
 function sameOwner(a: TranscriptOwner, b: TranscriptOwner): boolean {
 	return a.clientId === b.clientId && a.conversationId === b.conversationId;
+}
+
+function ownerKey(owner: TranscriptOwner): string {
+	return `${owner.clientId}\0${owner.conversationId}`;
 }
 
 export class TranscriptClaims {
@@ -37,9 +55,15 @@ export class TranscriptClaims {
 		return this.entries.get(TranscriptClaims.key(file))?.owner;
 	}
 
-	ownerOfConversation(conversationId: string): TranscriptOwner | undefined {
-		const key = this.byConversation.get(conversationId);
-		return key ? this.entries.get(key)?.owner : undefined;
+	ownerOfConversation(conversationId: string, clientId?: string): TranscriptOwner | undefined {
+		if (clientId !== undefined) {
+			const key = this.byConversation.get(ownerKey({ clientId, conversationId }));
+			return key ? this.entries.get(key)?.owner : undefined;
+		}
+		for (const entry of this.entries.values()) {
+			if (entry.owner.conversationId === conversationId) return entry.owner;
+		}
+		return undefined;
 	}
 
 	/**
@@ -53,7 +77,7 @@ export class TranscriptClaims {
 			if (!entry) {
 				const created: Entry = { owner, pending: open() };
 				this.entries.set(key, created);
-				this.byConversation.set(owner.conversationId, key);
+				this.byConversation.set(ownerKey(owner), key);
 				try {
 					const value = await created.pending;
 					if (this.entries.get(key) === created) {
@@ -61,7 +85,7 @@ export class TranscriptClaims {
 						// 必须清掉 pending：后到者等的是同一个 Promise，不清就会在循环里永远重试。
 						created.pending = undefined;
 					}
-					return { ok: true, value, owner, joined: false };
+					return { ok: true, value, owner, joined: false, lease: this.makeLease(file, owner) };
 				} catch (error) {
 					if (this.entries.get(key) === created) this.drop(key, owner);
 					throw error;
@@ -70,9 +94,15 @@ export class TranscriptClaims {
 			if (sameOwner(entry.owner, owner)) {
 				if (entry.pending) {
 					const value = await entry.pending;
-					return { ok: true, value, owner: entry.owner, joined: true };
+					return { ok: true, value, owner: entry.owner, joined: true, lease: this.makeLease(file, entry.owner) };
 				}
-				return { ok: true, value: entry.value, owner: entry.owner, joined: true };
+				return {
+					ok: true,
+					value: entry.value,
+					owner: entry.owner,
+					joined: true,
+					lease: this.makeLease(file, entry.owner),
+				};
 			}
 			if (entry.pending) {
 				try {
@@ -91,13 +121,13 @@ export class TranscriptClaims {
 		const entry = this.entries.get(key);
 		if (!entry) {
 			this.entries.set(key, { owner, value });
-			this.byConversation.set(owner.conversationId, key);
-			return { ok: true, value, owner, joined: false };
+			this.byConversation.set(ownerKey(owner), key);
+			return { ok: true, value, owner, joined: false, lease: this.makeLease(file, owner) };
 		}
 		if (sameOwner(entry.owner, owner)) {
 			entry.value = value;
-			this.byConversation.set(owner.conversationId, key);
-			return { ok: true, value, owner: entry.owner, joined: true };
+			this.byConversation.set(ownerKey(owner), key);
+			return { ok: true, value, owner: entry.owner, joined: true, lease: this.makeLease(file, entry.owner) };
 		}
 		return { ok: false, owner: entry.owner };
 	}
@@ -108,7 +138,7 @@ export class TranscriptClaims {
 		const entry = this.entries.get(key);
 		if (!entry) {
 			this.entries.set(key, { owner: to, value });
-			this.byConversation.set(to.conversationId, key);
+			this.byConversation.set(ownerKey(to), key);
 			return true;
 		}
 		if (entry.pending) return false;
@@ -117,10 +147,10 @@ export class TranscriptClaims {
 			return true;
 		}
 		if (!sameOwner(entry.owner, from)) return false;
-		this.byConversation.delete(from.conversationId);
+		this.byConversation.delete(ownerKey(from));
 		entry.owner = to;
 		entry.value = value;
-		this.byConversation.set(to.conversationId, key);
+		this.byConversation.set(ownerKey(to), key);
 		return true;
 	}
 
@@ -133,13 +163,21 @@ export class TranscriptClaims {
 		return true;
 	}
 
-	releaseConversation(conversationId: string): boolean {
-		const key = this.byConversation.get(conversationId);
-		if (!key) return false;
-		const entry = this.entries.get(key);
-		if (!entry || entry.pending || entry.owner.conversationId !== conversationId) return false;
-		this.drop(key, entry.owner);
-		return true;
+	releaseConversation(conversationId: string, clientId?: string): boolean {
+		if (clientId !== undefined) {
+			const key = this.byConversation.get(ownerKey({ clientId, conversationId }));
+			if (!key) return false;
+			const entry = this.entries.get(key);
+			if (!entry || entry.pending || !sameOwner(entry.owner, { clientId, conversationId })) return false;
+			this.drop(key, entry.owner);
+			return true;
+		}
+		for (const [key, entry] of this.entries) {
+			if (entry.pending || entry.owner.conversationId !== conversationId) continue;
+			this.drop(key, entry.owner);
+			return true;
+		}
+		return false;
 	}
 
 	releaseClient(clientId: string): void {
@@ -158,8 +196,23 @@ export class TranscriptClaims {
 		return this.entries.size;
 	}
 
+	private makeLease(file: string, owner: TranscriptOwner): TranscriptLease {
+		return {
+			file,
+			owner,
+			release: () => this.release(file, owner),
+			transferTo: (nextOwner, nextValue) => {
+				const key = TranscriptClaims.key(file);
+				const val = nextValue !== undefined ? nextValue : this.entries.get(key)?.value;
+				if (!this.transferOrAdopt(file, owner, nextOwner, val)) return undefined;
+				return this.makeLease(file, nextOwner);
+			},
+		};
+	}
+
 	private drop(key: string, owner: TranscriptOwner): void {
 		this.entries.delete(key);
-		if (this.byConversation.get(owner.conversationId) === key) this.byConversation.delete(owner.conversationId);
+		const ok = ownerKey(owner);
+		if (this.byConversation.get(ok) === key) this.byConversation.delete(ok);
 	}
 }

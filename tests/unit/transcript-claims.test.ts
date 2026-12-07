@@ -98,4 +98,32 @@ describe("TranscriptClaims · 一份转录一个持有者", () => {
 		expect(claims.ownerOf(other)).toBeUndefined();
 		expect(claims.size()).toBe(0);
 	});
+
+	it("不同 client 即使 conversationId 相同也不串味", async () => {
+		const claims = new TranscriptClaims();
+		const fileA = resolve("/sessions/client-a.jsonl");
+		const fileB = resolve("/sessions/client-b.jsonl");
+		await claims.claim(fileA, { clientId: "A", conversationId: "shared" }, async () => "a");
+		await claims.claim(fileB, { clientId: "B", conversationId: "shared" }, async () => "b");
+
+		expect(claims.releaseConversation("shared", "A")).toBe(true);
+		expect(claims.ownerOf(fileA)).toBeUndefined();
+		expect(claims.ownerOf(fileB)).toEqual({ clientId: "B", conversationId: "shared" });
+		expect(claims.ownerOfConversation("shared", "B")).toEqual({ clientId: "B", conversationId: "shared" });
+	});
+
+	it("TranscriptLease 支持 RAII 释放与原子过户", async () => {
+		const claims = new TranscriptClaims();
+		const res = await claims.claim(FILE, OWNER_A, async () => "a");
+		expect(res.ok).toBe(true);
+		if (!res.ok) return;
+
+		const moved = res.lease.transferTo(OWNER_B, "b");
+		expect(moved).toBeDefined();
+		expect(claims.ownerOf(FILE)).toEqual(OWNER_B);
+		expect(res.lease.release()).toBe(false);
+		expect(moved?.release()).toBe(true);
+		expect(moved?.release()).toBe(false);
+		expect(claims.ownerOf(FILE)).toBeUndefined();
+	});
 });

@@ -64,6 +64,7 @@ export interface PluginFacadeGuardOptions {
 export function guardPluginFacade<T extends object>(facade: T, options: PluginFacadeGuardOptions): T {
 	// 按路径缓存代理：同一成员多次读取必须拿到同一个函数包装，否则 `host.x === host.x` 会翻车。
 	const cache = new Map<string, object>();
+	const fnCache = new Map<string, (...args: unknown[]) => unknown>();
 	const wrap = <O extends object>(target: O, prefix: string): O => {
 		const hit = cache.get(prefix);
 		if (hit) return hit as O;
@@ -76,13 +77,17 @@ export function guardPluginFacade<T extends object>(facade: T, options: PluginFa
 						return wrap(value, path);
 					return value;
 				}
-				return (...args: unknown[]) => {
+				const cachedFn = fnCache.get(path);
+				if (cachedFn) return cachedFn;
+				const wrapped = (...args: unknown[]) => {
 					if (options.isCurrent()) return Reflect.apply(value, obj, args);
 					const refusal = STALE_REFUSALS[path];
 					if (!refusal) return Reflect.apply(value, obj, args);
 					options.onRefuse?.(path);
 					return refusal();
 				};
+				fnCache.set(path, wrapped);
+				return wrapped;
 			},
 		});
 		cache.set(prefix, proxy);

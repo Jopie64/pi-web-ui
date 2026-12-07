@@ -2,7 +2,7 @@ import type { Conversation } from "../kernel/conversation/index.js";
 import { openTurnSession, type OpenedSession } from "../adapters/sdk/index.js";
 import type { PromptRenderHost } from "../contracts/prompt-render.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
-import type { TranscriptClaims, TranscriptOwner } from "./transcript-claims.js";
+import type { TranscriptClaims, TranscriptLease, TranscriptOwner } from "./transcript-claims.js";
 
 export interface SessionRegistryOptions {
 	agentDir: string;
@@ -57,12 +57,17 @@ export class SessionHeldError extends Error {
 	}
 }
 
+interface RegisteredSession {
+	opened: OpenedSession;
+	lease?: TranscriptLease;
+}
+
 /**
  * 按对话持有的 SDK 会话：建/开一个、换掉旧的、退役时释放。
  * 相位闸在这里复述一次（fail-closed 先于开会话）：退役中的对话不会因为调用顺序而被重新拉起来。
  */
 export class SessionRegistry {
-	private readonly byConversation = new Map<string, OpenedSession>();
+	private readonly byConversation = new Map<string, RegisteredSession>();
 	private readonly inFlight = new Map<string, Promise<OpenedSession>>();
 	private disposed = false;
 	private readonly options: SessionRegistryOptions;
@@ -86,7 +91,7 @@ export class SessionRegistry {
 	}
 
 	get(conversationId: string): OpenedSession | undefined {
-		return this.byConversation.get(conversationId);
+		return this.byConversation.get(conversationId)?.opened;
 	}
 
 	/** 模式开关拨完之后的门控重放（会话没开就什么也不做：开会话时 `onOpened` 会重放一次）。 */
@@ -95,23 +100,36 @@ export class SessionRegistry {
 	}
 
 	transferFrom(other: SessionRegistry, sourceId: string, targetId: string): OpenedSession | undefined {
-		const opened = other.byConversation.get(sourceId);
-		if (!opened) return undefined;
+		const entry = other.byConversation.get(sourceId);
+		if (!entry) return undefined;
 		// 目标这边已经有会话了 = 这次搬迁没真正发生（或已经搬过）：**不覆盖**。
 		// 覆盖会把一份活着的、正在跑的会话换成空壳（过户回滚时在跑的那一轮就此蒸发）。
 		if (this.byConversation.has(targetId)) return undefined;
+		const { opened } = entry;
 		const claims = this.options.claims ?? other.options.claims;
 		const fromClient = other.options.clientId;
 		const toClient = this.options.clientId;
+		let nextLease = entry.lease;
 		if (opened.sessionFile && claims && fromClient && toClient) {
+			const toOwner: TranscriptOwner = { clientId: toClient, conversationId: targetId };
 			// 所有权和会话一起搬：任何一刻只有一个 writer。搬不动就留在原处，让调用方回滚。
-			const moved = claims.transferOrAdopt(
-				opened.sessionFile,
-				{ clientId: fromClient, conversationId: sourceId },
-				{ clientId: toClient, conversationId: targetId },
-				opened,
-			);
-			if (!moved) {
+			if (entry.lease) {
+				nextLease = entry.lease.transferTo(toOwner, opened);
+			} else {
+				const moved = claims.transferOrAdopt(
+					opened.sessionFile,
+					{ clientId: fromClient, conversationId: sourceId },
+					toOwner,
+					opened,
+				);
+				if (moved) {
+					const adopted = claims.adopt(opened.sessionFile, toOwner, opened);
+					if (adopted.ok) nextLease = adopted.lease;
+				} else {
+					nextLease = undefined;
+				}
+			}
+			if (!nextLease) {
 				// 所有权搬不动 = 目标/第三方已经持有：不能只搬 session 不搬所有权，交给过户回滚。
 				throw new SessionHeldError(
 					claims.ownerOf(opened.sessionFile) ?? { clientId: fromClient, conversationId: sourceId },
@@ -119,7 +137,7 @@ export class SessionRegistry {
 			}
 		}
 		other.byConversation.delete(sourceId);
-		this.byConversation.set(targetId, opened);
+		this.byConversation.set(targetId, { opened, lease: nextLease });
 		this.options.onTransferred?.(other, sourceId, targetId);
 		return opened;
 	}
@@ -129,10 +147,11 @@ export class SessionRegistry {
 		if (existing) {
 			const owner = this.ownerOf(conv);
 			if (owner && conv.meta.sessionFile && this.options.claims) {
-				const adopted = this.options.claims.adopt(conv.meta.sessionFile, owner, existing);
+				const adopted = this.options.claims.adopt(conv.meta.sessionFile, owner, existing.opened);
 				if (!adopted.ok) throw new SessionHeldError(adopted.owner);
+				existing.lease ??= adopted.lease;
 			}
-			return existing;
+			return existing.opened;
 		}
 		const pending = this.inFlight.get(conv.id);
 		if (pending) return pending;
@@ -151,6 +170,8 @@ export class SessionRegistry {
 		if (!file || !owner || !claims) return this.openAndRegister(conv, options);
 		const claimed = await claims.claim(file, owner, () => this.openAndRegister(conv, options));
 		if (!claimed.ok) throw new SessionHeldError(claimed.owner);
+		const entry = this.byConversation.get(conv.id);
+		if (entry && !entry.lease) entry.lease = claimed.lease;
 		return claimed.value as OpenedSession;
 	}
 
@@ -203,40 +224,43 @@ export class SessionRegistry {
 			this.options.onSessionFile?.(conv, opened.sessionFile);
 		}
 		// 空白对话开会话前没有文件可 claim；落盘后立刻补登记，挡住别的 runtime 再开同一份。
-		if (opened.sessionFile) {
-			const owner = this.ownerOf(conv);
-			if (owner && this.options.claims) {
-				const adopted = this.options.claims.adopt(opened.sessionFile, owner, opened);
-				if (!adopted.ok) {
-					opened.dispose();
-					throw new SessionHeldError(adopted.owner);
-				}
+		const owner = this.ownerOf(conv);
+		let lease: TranscriptLease | undefined;
+		if (opened.sessionFile && owner && this.options.claims) {
+			const adopted = this.options.claims.adopt(opened.sessionFile, owner, opened);
+			if (!adopted.ok) {
+				opened.dispose();
+				throw new SessionHeldError(adopted.owner);
 			}
+			if (!adopted.joined) lease = adopted.lease;
 		}
+		const cleanupFailure = () => {
+			lease?.release();
+			opened.dispose();
+			this.options.onClosed?.(conv.id);
+		};
 		try {
 			if (this.options.bindBotSession) await this.options.bindBotSession(conv, opened);
 		} catch (error) {
-			opened.dispose();
-			this.options.onClosed?.(conv.id);
+			cleanupFailure();
 			throw error;
 		}
 		if (this.disposed || !conv.acceptsTurns) {
-			opened.dispose();
-			this.options.onClosed?.(conv.id);
+			cleanupFailure();
 			throw new SessionUnavailableError(conv.id, this.disposed ? "disposed" : `phase ${conv.phase}`);
 		}
-		this.byConversation.set(conv.id, opened);
+		this.byConversation.set(conv.id, { opened, lease });
 		this.options.onOpened?.(conv, opened);
 		return opened;
 	}
 
 	close(conversationId: string): void {
-		const opened = this.byConversation.get(conversationId);
-		if (!opened) return;
+		const entry = this.byConversation.get(conversationId);
+		if (!entry) return;
 		this.byConversation.delete(conversationId);
-		this.options.claims?.releaseConversation(conversationId);
+		entry.lease?.release();
 		try {
-			opened.dispose();
+			entry.opened.dispose();
 		} finally {
 			this.options.onClosed?.(conversationId);
 		}
