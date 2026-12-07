@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { armDelay, isValidTimeZone, nextCronFire, parseCronSpec } from "./plugin-schedule.js";
 import { MATERIAL_LIMITS } from "./material.js";
 
@@ -427,7 +428,10 @@ export function sameSessionFile(a: string, b: string): boolean {
 const SCHEDULER_RUNS_KEEP_MAX = 200;
 
 function openSchedulerDb(dbPath: string): DatabaseSync {
-	const db = new DatabaseSync(dbPath);
+	const { DatabaseSync: NodeDatabaseSync } = createRequire(import.meta.url)(
+		"node:sqlite",
+	) as typeof import("node:sqlite");
+	const db = new NodeDatabaseSync(dbPath);
 	db.exec(`
 		PRAGMA journal_mode = WAL;
 		PRAGMA synchronous = NORMAL;

@@ -93,7 +93,6 @@
 		"showAllModelsTitle": "Сейчас показаны модели, разрешённые enabledModels в settings.json. Нажмите, чтобы показать все настроенные модели ({n})",
 		"showEnabledModelsTitle": "Нажмите, чтобы показать только модели, разрешённые enabledModels ({n})",
 		"searchAllModelsHint": "Нет среди включённых моделей? Нажмите, чтобы искать по всем моделям ({n})",
-		"notInScopeBadge": "Вне области",
 		"allProviders": "Все",
 		"providers": "Провайдеры",
 		"currentModelLabel": "In use",

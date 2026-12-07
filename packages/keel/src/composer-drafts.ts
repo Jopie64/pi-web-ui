@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { createRequire } from "node:module";
 import { basename, dirname, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 export const DRAFT_TEXT_MAX = 20_000;
 export const DRAFT_TTL_MS = 30 * 24 * 3600 * 1000;
@@ -39,7 +40,10 @@ function toDraftDbPath(filePath: string): string {
 
 function openDraftsDb(dbPath: string): DatabaseSync {
 	mkdirSync(dirname(dbPath), { recursive: true });
-	const db = new DatabaseSync(dbPath);
+	const { DatabaseSync: NodeDatabaseSync } = createRequire(import.meta.url)(
+		"node:sqlite",
+	) as typeof import("node:sqlite");
+	const db = new NodeDatabaseSync(dbPath);
 	db.exec(`
 		PRAGMA journal_mode = WAL;
 		PRAGMA synchronous = NORMAL;

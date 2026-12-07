@@ -89,7 +89,6 @@
 	"showAllModelsTitle": "当前仅显示 settings.json 中 enabledModels 选定的模型，点击查看全部已配置模型 ({n})",
 	"showEnabledModelsTitle": "点击仅显示 settings.json 中 enabledModels 选定的模型 ({n})",
 	"searchAllModelsHint": "未在已选模型中找到？点此在全部 {n} 个模型中查找",
-	"notInScopeBadge": "未在已选名单",
 	"allProviders": "全部",
 	"providers": "服务商",
 	"currentModelLabel": "当前使用",

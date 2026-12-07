@@ -93,7 +93,6 @@
 		"showAllModelsTitle": "Currently showing models allowed by enabledModels in settings.json. Click to show all configured models ({n})",
 		"showEnabledModelsTitle": "Click to show only models allowed by enabledModels ({n})",
 		"searchAllModelsHint": "Not in enabled models? Click to search all {n} models",
-		"notInScopeBadge": "Not in scope",
 		"allProviders": "전체",
 		"providers": "제공업체",
 		"currentModelLabel": "In use",
