@@ -17,14 +17,21 @@ function assertBuildOutputs(root) {
 	if (missing.length) throw new PackageError(`缺少构建产物：${missing.join("、")}（先跑 npm run build:release）`);
 }
 
-/** npm pack --json 的输出可能混着脚本日志，只取数组那一段。 */
+/** npm pack --json 的输出可能混着脚本日志（如 `[gen-atomic]`），从后往前找能解析出 `{ filename }` 的 JSON 数组段。 */
 function parsePackOutput(text) {
-	const start = text.indexOf("[");
 	const end = text.lastIndexOf("]");
-	if (start === -1 || end <= start) throw new PackageError(`看不懂 npm pack 的输出：\n${text.trim()}`);
-	const [info] = JSON.parse(text.slice(start, end + 1));
-	if (!info?.filename) throw new PackageError(`npm pack 没有给出文件名：\n${text.trim()}`);
-	return info;
+	if (end !== -1) {
+		for (let start = text.lastIndexOf("[", end); start !== -1; start = text.lastIndexOf("[", start - 1)) {
+			try {
+				const parsed = JSON.parse(text.slice(start, end + 1));
+				const info = Array.isArray(parsed) ? parsed[0] : undefined;
+				if (info?.filename) return info;
+			} catch {
+				// 继续向前找真正的 JSON 数组起点
+			}
+		}
+	}
+	throw new PackageError(`看不懂 npm pack 的输出：\n${text.trim()}`);
 }
 
 function writeAtomic(file, buffer) {
