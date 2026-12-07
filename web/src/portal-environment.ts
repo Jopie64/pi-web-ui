@@ -1,4 +1,5 @@
 import { relayBase } from "./base-url";
+import { THEME_STORAGE_KEY } from "./theme-key";
 
 export function createMemoryStorage(onChange?: (key: string, value: string | null) => void): Storage {
 	const entries = new Map<string, string>();
@@ -45,7 +46,7 @@ export function installPortalEnvironment(target: Window): boolean {
 				value: createMemoryStorage(
 					name === "localStorage"
 						? (key, value) => {
-								if (key === "pi-theme") {
+								if (key === THEME_STORAGE_KEY) {
 									target.parent.postMessage({ type: "device-portal-theme-write", value }, target.location.origin);
 								}
 							}
@@ -99,9 +100,9 @@ export function restorePortalTheme(target: Window, timeoutMs = 500): Promise<voi
 				return;
 			}
 			const value = event.data.value;
-			if (value === null) target.localStorage.removeItem("pi-theme");
+			if (value === null) target.localStorage.removeItem(THEME_STORAGE_KEY);
 			else if (typeof value === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(value)) {
-				target.localStorage.setItem("pi-theme", value);
+				target.localStorage.setItem(THEME_STORAGE_KEY, value);
 			}
 			finish();
 		};

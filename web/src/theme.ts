@@ -3,6 +3,7 @@ import { requestJson } from "./api-client";
 import { useAppField } from "./app-globals";
 import { withToken } from "./auth-token";
 import { appResourceCrossOrigin, appResourceUrl, appUrl } from "./base-url";
+import { THEME_STORAGE_KEY } from "./theme-key";
 
 export interface ThemeInfo {
 	id: string;
@@ -43,7 +44,7 @@ export interface ThemeCatalogResponse {
 	defaultUrl?: string;
 }
 
-const STORAGE_KEY = "pi-web-ui:theme";
+const STORAGE_KEY = THEME_STORAGE_KEY;
 export const DEFAULT_THEME_ID = "flow-zurich";
 const LINK_ID = "theme-stylesheet";
 const THEME_ASSET_REV = Date.now().toString(36);
