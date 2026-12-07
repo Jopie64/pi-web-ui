@@ -5,14 +5,15 @@ import {
 	useRef,
 	useState,
 	type CSSProperties,
+	type KeyboardEvent,
 	type ReactNode,
 	type RefObject,
 } from "react";
-import { FiRefreshCw, FiSearch, FiSettings } from "react-icons/fi";
+import { FiCpu, FiEye, FiRefreshCw, FiSearch, FiSettings, FiZap } from "react-icons/fi";
 import type { ModelInfo, ProviderKeyInfo } from "../types";
 import { DropdownItem } from "./Dropdown";
 import { useT } from "../i18n";
-import { loadModelUsage, sortByUsage } from "../model-usage";
+import { fetchModelUsage, loadModelUsage, sortByUsage } from "../model-usage";
 import { appSend } from "../app-globals";
 
 export function matchesModelId(m: ModelInfo, currentModelId?: string | null): boolean {
@@ -80,6 +81,10 @@ export function resolveCurrentModelRef(
 	};
 }
 
+function bareModelId(id: string): string {
+	return id.includes("/") ? id.slice(id.indexOf("/") + 1) : id;
+}
+
 export interface UniversalModelPickerProps {
 	models: ModelInfo[];
 	modelsLoading?: boolean;
@@ -126,15 +131,18 @@ export function UniversalModelPicker({
 	extraTopRow,
 	listRef,
 	autoFocusSearch = false,
-	hideTitle = false,
 	bodyStyle,
 	scrollStyle,
 }: UniversalModelPickerProps) {
 	const t = useT();
 	const [modelFilter, setModelFilter] = useState("");
 	const [providerFilter, setProviderFilter] = useState<{ provider: string; keyName: string | null } | null>(null);
+	const [onlyReasoning, setOnlyReasoning] = useState(false);
+	const [onlyVision, setOnlyVision] = useState(false);
 	const [usage, setUsage] = useState<Record<string, number>>({});
 	const [showAllModels, setShowAllModels] = useState(false);
+	const [highlightedIdx, setHighlightedIdx] = useState(0);
+	const [hoveredId, setHoveredId] = useState<string | null>(null);
 	const ensureRef = useRef(onEnsureModels);
 	ensureRef.current = onEnsureModels;
 
@@ -156,6 +164,8 @@ export function UniversalModelPicker({
 	const focusCurrentRow = () => {
 		setModelFilter("");
 		setProviderFilter(null);
+		setOnlyReasoning(false);
+		setOnlyVision(false);
 		requestAnimationFrame(() => {
 			const el = innerListRef.current?.querySelector<HTMLElement>(".dd-item.active");
 			if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
@@ -166,11 +176,22 @@ export function UniversalModelPicker({
 		if (!active) {
 			setModelFilter("");
 			setProviderFilter(null);
+			setOnlyReasoning(false);
+			setOnlyVision(false);
 			setShowAllModels(false);
+			setHighlightedIdx(0);
+			setHoveredId(null);
 			return;
 		}
+		let cancelled = false;
 		setUsage(loadModelUsage());
+		void fetchModelUsage().then((fresh) => {
+			if (!cancelled) setUsage(fresh);
+		});
 		ensureRef.current();
+		return () => {
+			cancelled = true;
+		};
 	}, [active]);
 
 	const enabledCount = useMemo(() => models.filter((m) => m.enabled !== false).length, [models]);
@@ -187,6 +208,12 @@ export function UniversalModelPicker({
 		if (providerFilter) {
 			base = base.filter((m) => m.provider === providerFilter.provider);
 		}
+		if (onlyReasoning) {
+			base = base.filter((m) => Boolean(m.reasoning));
+		}
+		if (onlyVision) {
+			base = base.filter((m) => Boolean(m.vision));
+		}
 		if (!q) return sortByUsage(base, usage);
 		return sortByUsage(
 			base.filter(
@@ -195,7 +222,7 @@ export function UniversalModelPicker({
 			),
 			usage,
 		);
-	}, [visibleModels, modelFilter, providerFilter, usage]);
+	}, [visibleModels, modelFilter, providerFilter, onlyReasoning, onlyVision, usage]);
 
 	const providerEntries = useMemo(() => {
 		const counts = new Map<string, number>();
@@ -234,47 +261,170 @@ export function UniversalModelPicker({
 		return rows;
 	}, [filteredModels, providerKeys, providerFilter, isRowActive, currentModelId]);
 
+	const clampedHighlight = Math.min(highlightedIdx, Math.max(0, displayRows.length - 1));
+	const hoveredRow =
+		(hoveredId ? displayRows.find((r) => r.model.id === hoveredId) : null) ?? displayRows[clampedHighlight] ?? null;
+
+	const handleSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+		if (displayRows.length === 0) return;
+		if (e.key === "ArrowDown") {
+			e.preventDefault();
+			setHighlightedIdx((prev) => Math.min(displayRows.length - 1, prev + 1));
+		} else if (e.key === "ArrowUp") {
+			e.preventDefault();
+			setHighlightedIdx((prev) => Math.max(0, prev - 1));
+		} else if (e.key === "Enter") {
+			const target = displayRows[clampedHighlight];
+			if (target) {
+				e.preventDefault();
+				onPickModel(target.model, target.key);
+			}
+		}
+	};
+
+	const selectedProviderValue = providerFilter
+		? providerFilter.keyName
+			? `${providerFilter.provider}::${providerFilter.keyName}`
+			: providerFilter.provider
+		: "";
+
 	/** 能力跟值分开看：没设默认（null）也得有 ☆；不传（undefined）才是「这本菜单不管默认模型」。 */
 	const canToggleDefault = defaultModel !== undefined;
+	const showCompactBar = Boolean(defaultModel) || hasEnabledScope || Boolean(currentRef);
 
 	return (
 		<>
-			<div className="dd-header dd-header-flex">
-				{!hideTitle && <span className="dd-header-title">{t("availableModels")}</span>}
-				<div className="dd-header-actions" style={hideTitle ? { marginLeft: "auto" } : undefined}>
-					{Boolean(defaultModel) && (
-						<div className="dd-header-default" title={t("defaultModelLabel", { model: defaultModel ?? "" })}>
-							<span className="dd-header-default-star">★</span>
-							<span className="dd-header-default-name">
-								{defaultModel!.includes("/") ? defaultModel!.split("/").slice(1).join("/") : defaultModel}
+			{showCompactBar && (
+				<div className="dd-header dd-header-flex dd-model-topbar">
+					{currentRef ? (
+						<button type="button" className="dd-current-row" title={t("currentModelHint")} onClick={focusCurrentRow}>
+							<span className="dd-current-tag">{t("currentModelLabel")}</span>
+							<span className="dd-current-name">{currentRef.modelName}</span>
+							<span className="dd-current-provider" title={currentRef.provider}>
+								{currentRef.providerLabel}
 							</span>
+							{currentRef.keyName && <span className="dd-current-key">{currentRef.keyName}</span>}
+						</button>
+					) : (
+						<span />
+					)}
+					<div className="dd-header-actions">
+						{Boolean(defaultModel) && (
+							<div className="dd-header-default" title={t("defaultModelLabel", { model: defaultModel ?? "" })}>
+								<span className="dd-header-default-star">★</span>
+								<span className="dd-header-default-name">
+									{defaultModel!.includes("/") ? defaultModel!.split("/").slice(1).join("/") : defaultModel}
+								</span>
+								<button
+									type="button"
+									className="dd-header-default-clear"
+									title={t("clearDefaultModel")}
+									onClick={(e) => {
+										e.stopPropagation();
+										appSend({ type: "clear_default_model" });
+									}}
+								>
+									✕
+								</button>
+							</div>
+						)}
+						{hasEnabledScope && (
 							<button
 								type="button"
-								className="dd-header-default-clear"
-								title={t("clearDefaultModel")}
-								onClick={(e) => {
-									e.stopPropagation();
-									appSend({ type: "clear_default_model" });
-								}}
+								className={`dd-scope-toggle ${showAllModels ? "active" : ""}`}
+								onClick={() => setShowAllModels((v) => !v)}
+								title={
+									showAllModels
+										? t("showEnabledModelsTitle", { n: enabledCount })
+										: t("showAllModelsTitle", { n: models.length })
+								}
 							>
-								✕
+								{showAllModels ? t("showEnabledModels", { n: enabledCount }) : t("showAllModels", { n: models.length })}
 							</button>
-						</div>
-					)}
-					{hasEnabledScope && (
-						<button
-							type="button"
-							className={`dd-scope-toggle ${showAllModels ? "active" : ""}`}
-							onClick={() => setShowAllModels((v) => !v)}
-							title={
-								showAllModels
-									? t("showEnabledModelsTitle", { n: enabledCount })
-									: t("showAllModelsTitle", { n: models.length })
+						)}
+					</div>
+				</div>
+			)}
+
+			<div className="dd-search-row dd-model-toolbar">
+				<div className="dd-model-search-box">
+					<FiSearch />
+					<input
+						className="dd-search"
+						type="text"
+						autoFocus={autoFocusSearch}
+						placeholder={t("searchModels")}
+						value={modelFilter}
+						onChange={(e) => {
+							setModelFilter(e.target.value);
+							setHighlightedIdx(0);
+						}}
+						onKeyDown={handleSearchKeyDown}
+					/>
+				</div>
+				{providerEntries.length > 1 && (
+					<select
+						className="dd-provider-select"
+						aria-label={t("providers")}
+						value={selectedProviderValue}
+						onChange={(e) => {
+							const val = e.target.value;
+							setHighlightedIdx(0);
+							if (!val) {
+								setProviderFilter(null);
+								return;
 							}
-						>
-							{showAllModels ? t("showEnabledModels", { n: enabledCount }) : t("showAllModels", { n: models.length })}
-						</button>
-					)}
+							const sep = val.indexOf("::");
+							if (sep > 0) {
+								setProviderFilter({ provider: val.slice(0, sep), keyName: val.slice(sep + 2) });
+							} else {
+								setProviderFilter({ provider: val, keyName: null });
+							}
+						}}
+					>
+						<option value="">
+							{t("allProviders")} ({visibleModels.length})
+						</option>
+						{providerEntries.map((entry) => {
+							const val = entry.keyName ? `${entry.provider}::${entry.keyName}` : entry.provider;
+							const label = providerLabel(entry.provider, providers);
+							return (
+								<option key={val} value={val}>
+									{entry.keyName ? `${label} · ${entry.keyName}` : label} ({entry.count})
+								</option>
+							);
+						})}
+					</select>
+				)}
+				<div className="dd-model-cap-filters">
+					<button
+						type="button"
+						className={`dd-cap-filter-btn ${onlyReasoning ? "active" : ""}`}
+						title={t("reasoning")}
+						aria-label={t("reasoning")}
+						aria-pressed={onlyReasoning}
+						onClick={() => {
+							setOnlyReasoning((v) => !v);
+							setHighlightedIdx(0);
+						}}
+					>
+						<FiCpu />
+					</button>
+					<button
+						type="button"
+						className={`dd-cap-filter-btn ${onlyVision ? "active" : ""}`}
+						title={t("vision")}
+						aria-label={t("vision")}
+						aria-pressed={onlyVision}
+						onClick={() => {
+							setOnlyVision((v) => !v);
+							setHighlightedIdx(0);
+						}}
+					>
+						<FiEye />
+					</button>
+				</div>
+				<div className="dd-model-toolbar-actions">
 					<button
 						type="button"
 						className="dd-header-btn dd-refresh-btn"
@@ -297,64 +447,8 @@ export function UniversalModelPicker({
 					)}
 				</div>
 			</div>
-			<div className="dd-search-row">
-				<FiSearch />
-				<input
-					className="dd-search"
-					type="text"
-					autoFocus={autoFocusSearch}
-					placeholder={t("searchModels")}
-					value={modelFilter}
-					onChange={(e) => setModelFilter(e.target.value)}
-				/>
-			</div>
-			{currentRef && (
-				<button type="button" className="dd-current-row" title={t("currentModelHint")} onClick={focusCurrentRow}>
-					<span className="dd-current-tag">{t("currentModelLabel")}</span>
-					<span className="dd-current-name">{currentRef.modelName}</span>
-					<span className="dd-current-provider" title={currentRef.provider}>
-						{currentRef.providerLabel}
-					</span>
-					{currentRef.keyName && <span className="dd-current-key">{currentRef.keyName}</span>}
-				</button>
-			)}
+
 			<div className="dd-model-body" style={bodyStyle}>
-				{providerEntries.length > 1 && (
-					<div className="dd-provider-col">
-						<div className="dd-provider-head">{t("providers")}</div>
-						<button
-							type="button"
-							className={`dd-provider-item ${providerFilter === null ? "active" : ""}`}
-							onClick={() => setProviderFilter(null)}
-						>
-							<span>{t("allProviders")}</span>
-						</button>
-						{providerEntries.map((entry) => {
-							const active = providerFilter?.provider === entry.provider && providerFilter?.keyName === entry.keyName;
-							return (
-								<button
-									type="button"
-									key={entry.keyName ? `${entry.provider}::${entry.keyName}` : entry.provider}
-									className={`dd-provider-item ${active ? "active" : ""}`}
-									onClick={() =>
-										setProviderFilter(active ? null : { provider: entry.provider, keyName: entry.keyName })
-									}
-									title={
-										entry.keyName
-											? `${providerLabel(entry.provider, providers)} (${entry.provider}) · ${entry.keyName}`
-											: `${providerLabel(entry.provider, providers)} (${entry.provider}) · ${entry.count}`
-									}
-								>
-									<span className="dd-provider-txt">
-										<span className="dd-provider-name">{providerLabel(entry.provider, providers)}</span>
-										{entry.keyName && <span className="dd-provider-key">{entry.keyName}</span>}
-									</span>
-									<span className="dd-provider-count">{entry.count}</span>
-								</button>
-							);
-						})}
-					</div>
-				)}
 				<div className="dd-model-scroll" ref={setListEl} style={scrollStyle}>
 					{(loading || modelsLoading) && <div className="dd-loading">{t("loading")}</div>}
 					{models.length === 0 && !loading && !modelsLoading && <div className="dd-loading">{t("noModels")}</div>}
@@ -369,67 +463,86 @@ export function UniversalModelPicker({
 							)}
 						</div>
 					)}
-					{displayRows.map((row) => {
+					{displayRows.map((row, idx) => {
 						const m = row.model;
 						const isDefault = defaultModel !== undefined && defaultModel === m.id;
+						const bare = bareModelId(m.id);
+						const pLabel = providerLabel(m.provider, providers);
+						const count = usage[m.id] ?? 0;
+						const hoverTip = row.key ? `${pLabel} (${row.key.name}) · ${bare}` : `${pLabel} · ${bare}`;
 						return (
 							<DropdownItem
 								key={row.key ? `${m.id}::${row.key.name}` : m.id}
 								active={row.active}
+								className={idx === clampedHighlight && !row.active ? "dd-item-highlighted" : undefined}
+								title={hoverTip}
+								onMouseEnter={() => {
+									setHoveredId(m.id);
+									setHighlightedIdx(idx);
+								}}
 								onClick={() => onPickModel(m, row.key)}
 							>
-								<span className="dd-model-cell">
-									<span className="dd-model-head">
-										<span className="dd-model-name">{m.name}</span>
-										{row.active && <span className="dd-model-current">{t("currentModelBadge")}</span>}
-									</span>
-									<span className="dd-model-meta">
-										<span className="dd-model-provider" title={m.provider}>
-											{providerLabel(m.provider, providers)}
-										</span>
-										<span className="dd-model-id">
-											{m.id.includes("/") ? m.id.split("/").slice(1).join("/") : m.id}
-										</span>
-										{row.key && (
-											<span className={`dd-model-key ${row.key.active ? "active" : ""}`}>
-												{row.key.active ? "●" : "○"} {row.key.name}
-											</span>
-										)}
-										{(usage[m.id] ?? 0) > 0 && (
-											<span className="dd-model-usage">{t("modelUsedCount", { n: usage[m.id] })}</span>
-										)}
-										{(m.reasoning || m.vision || (showAllModels && m.enabled === false)) && (
-											<span className="dd-model-badges">
-												{m.reasoning && <span className="dd-model-badge">{t("reasoning")}</span>}
-												{m.vision && <span className="dd-model-badge">{t("vision")}</span>}
-												{showAllModels && m.enabled === false && (
-													<span className="dd-model-badge out-of-scope">{t("notInScopeBadge")}</span>
-												)}
-											</span>
-										)}
-									</span>
+								<span className="dd-model-row">
+									<span className="dd-model-name">{m.name}</span>
+									{row.active && <span className="dd-model-current">{t("currentModelBadge")}</span>}
 								</span>
-								{canToggleDefault &&
-									(onToggleDefault ? (
-										<button
-											type="button"
-											className={`dd-star-btn ${isDefault ? "active" : ""}`}
-											title={isDefault ? t("cancelDefaultTooltip") : t("setDefaultTooltip")}
-											onClick={(e) => {
-												e.stopPropagation();
-												onToggleDefault(m, isDefault);
-											}}
-										>
-											{isDefault ? "★" : "☆"}
-										</button>
-									) : (
-										<span className={`dd-star-btn ${isDefault ? "active" : ""}`}>{isDefault ? "★" : "☆"}</span>
-									))}
+								<span className="dd-model-trailing">
+									{count > 0 && (
+										<span className="dd-model-usage" title={t("modelUsedCount", { n: count })}>
+											<FiZap aria-hidden="true" />
+											<span>{count}</span>
+										</span>
+									)}
+									{(m.reasoning || m.vision) && (
+										<span className="dd-model-badges">
+											{m.reasoning && (
+												<span className="dd-model-cap-icon" title={t("reasoning")} aria-label={t("reasoning")}>
+													<FiCpu aria-hidden="true" />
+												</span>
+											)}
+											{m.vision && (
+												<span className="dd-model-cap-icon" title={t("vision")} aria-label={t("vision")}>
+													<FiEye aria-hidden="true" />
+												</span>
+											)}
+										</span>
+									)}
+									{canToggleDefault &&
+										(onToggleDefault ? (
+											<button
+												type="button"
+												className={`dd-star-btn ${isDefault ? "active" : ""}`}
+												title={isDefault ? t("cancelDefaultTooltip") : t("setDefaultTooltip")}
+												onClick={(e) => {
+													e.stopPropagation();
+													onToggleDefault(m, isDefault);
+												}}
+											>
+												{isDefault ? "★" : "☆"}
+											</button>
+										) : (
+											<span className={`dd-star-btn ${isDefault ? "active" : ""}`}>{isDefault ? "★" : "☆"}</span>
+										))}
+								</span>
 							</DropdownItem>
 						);
 					})}
 				</div>
 			</div>
+
+			{hoveredRow && (
+				<div className="dd-model-hover-bar">
+					<span className="dd-model-hover-provider">{providerLabel(hoveredRow.model.provider, providers)}</span>
+					<span className="dd-model-hover-id" title={hoveredRow.model.id}>
+						{bareModelId(hoveredRow.model.id)}
+					</span>
+					{hoveredRow.key && (
+						<span className={`dd-model-key ${hoveredRow.key.active ? "active" : ""}`}>
+							{hoveredRow.key.active ? "●" : "○"} {hoveredRow.key.name}
+						</span>
+					)}
+				</div>
+			)}
 		</>
 	);
 }

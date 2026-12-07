@@ -141,7 +141,7 @@ describe("UniversalModelPicker 通用模型菜单", () => {
 		expect(rowNames()).toEqual(["Claude Sonnet", "Claude Opus", "GPT-5"]);
 	});
 
-	it("搜索框按名称过滤；服务商侧栏出现并可筛选", () => {
+	it("搜索框按名称过滤；供应商下拉出现并可筛选", () => {
 		renderPicker();
 		const input = document.body.querySelector(".dd-search") as HTMLInputElement;
 		act(() => {
@@ -159,10 +159,12 @@ describe("UniversalModelPicker 通用模型菜单", () => {
 		act(() => {
 			(document.body.querySelector(".dd-scope-toggle") as HTMLButtonElement).click();
 		});
-		const sidebar = Array.from(document.body.querySelectorAll(".dd-provider-item"));
-		expect(sidebar.length).toBe(4);
+		const select = document.body.querySelector(".dd-provider-select") as HTMLSelectElement;
+		expect(select).toBeTruthy();
+		expect(select.options.length).toBe(4);
 		act(() => {
-			(sidebar[3] as HTMLButtonElement).click();
+			select.value = "openai";
+			select.dispatchEvent(new Event("change", { bubbles: true }));
 		});
 		expect(rowNames()).toEqual(["GPT-5"]);
 	});
@@ -292,8 +294,9 @@ describe("UniversalModelPicker 通用模型菜单", () => {
 		expect(onEnsureModels).toHaveBeenCalledTimes(2);
 	});
 
-	it("顶部「当前使用」摘要显示模型名与服务商显示名，行内带「当前」徽标", () => {
+	it("顶部「当前使用」摘要显示模型名与服务商显示名，行内带「当前」徽标且不渲染「可用模型」标题", () => {
 		renderPicker({ providers });
+		expect(document.body.querySelector(".dd-header-title")).toBeNull();
 		const summary = document.body.querySelector(".dd-current-row");
 		expect(summary).toBeTruthy();
 		expect(summary!.querySelector(".dd-current-name")?.textContent).toBe("Claude Sonnet");
@@ -304,17 +307,54 @@ describe("UniversalModelPicker 通用模型菜单", () => {
 		const activeRow = rows()[0];
 		expect(activeRow.classList.contains("active")).toBe(true);
 		expect(activeRow.querySelector(".dd-model-current")?.textContent).toBeTruthy();
-		expect(activeRow.querySelector(".dd-model-provider")?.textContent).toBe("Anthropic 官方");
+		expect(activeRow.getAttribute("title")).toContain("claude-sonnet");
 		expect(rows()[1].querySelector(".dd-model-current")).toBeNull();
 	});
 
-	it("无当前模型时不渲染摘要行；服务商侧栏回退到 provider id", () => {
+	it("支持能力图标筛选、悬浮展示 ID、键盘 ↑/↓/Enter 切换与模型设置入口", () => {
+		const onManageModels = vi.fn();
+		const { onPickModel } = renderPicker({ providers, onManageModels });
+		const manageBtn = document.body.querySelector(".dd-manage-btn") as HTMLButtonElement;
+		expect(manageBtn).toBeTruthy();
+		act(() => {
+			manageBtn.click();
+		});
+		expect(onManageModels).toHaveBeenCalledTimes(1);
+		const capBtns = document.body.querySelectorAll(".dd-cap-filter-btn");
+		expect(capBtns.length).toBe(2);
+
+		// 仅看推理模型
+		act(() => {
+			(capBtns[0] as HTMLButtonElement).click();
+		});
+		expect(rowNames()).toEqual(["Claude Opus"]);
+		expect(document.body.querySelector(".dd-model-hover-id")?.textContent).toBe("claude-opus");
+
+		// 取消筛选，使用键盘 ArrowDown + Enter 选中第二项
+		act(() => {
+			(capBtns[0] as HTMLButtonElement).click();
+		});
+		const input = document.body.querySelector(".dd-search") as HTMLInputElement;
+		act(() => {
+			input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+		});
+		act(() => {
+			input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		});
+		expect(onPickModel).toHaveBeenCalledTimes(1);
+		expect(onPickModel.mock.calls[0][0]).toEqual(models[1]);
+	});
+
+	it("无当前模型时不渲染摘要行；供应商下拉回退到 provider id", () => {
 		renderPicker({ currentModelId: null, providerKeys: {}, providers: [{ id: "anthropic", name: "" }] });
 		expect(document.body.querySelector(".dd-current-row")).toBeNull();
 		act(() => {
 			(document.body.querySelector(".dd-scope-toggle") as HTMLButtonElement).click();
 		});
-		const sidebar = Array.from(document.body.querySelectorAll(".dd-provider-name"));
-		expect(sidebar.map((n) => n.textContent)).toEqual(["anthropic", "openai"]);
+		const select = document.body.querySelector(".dd-provider-select") as HTMLSelectElement;
+		const labels = Array.from(select.options)
+			.slice(1)
+			.map((o) => o.textContent);
+		expect(labels).toEqual(["anthropic (2)", "openai (1)"]);
 	});
 });

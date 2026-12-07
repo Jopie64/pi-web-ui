@@ -35,7 +35,6 @@ const FILE_WRITE = /writeJsonAtomicSync\(|writeAtomicSync\(|writeFileSync\(|\bwr
  * 迁完把行删掉；新增行只有在证明它不是版本化文档时才允许（并在注释里写清楚）。
  */
 const LEGACY_STORES = new Set([
-	"server/claim-store.ts",
 	"server/compaction-state.ts",
 	"server/device-center/device-portals.ts",
 	"server/device-center/hub-transaction-log.ts",

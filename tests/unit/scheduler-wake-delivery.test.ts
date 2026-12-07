@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -7,7 +8,12 @@ import {
 	hasConversationAddress,
 	type SchedulerDeliveryHost,
 } from "../../server/scheduler-delivery.js";
-import { normalizeSchedulerInput, SchedulerStore, type SchedulerTask } from "../../server/scheduler-tasks.js";
+import {
+	normalizeSchedulerInput,
+	schedulerDbFile,
+	SchedulerStore,
+	type SchedulerTask,
+} from "../../server/scheduler-tasks.js";
 
 /**
  * issue #959：定时任务报告投递策略。
@@ -187,12 +193,21 @@ describe("occurrence 对账（issues #976：终态单调、不静默重投）", 
 			conversationId: "c1",
 		});
 		await store.runNow(task.id);
-		const persisted = JSON.parse(readFileSync(join(dir, "scheduler-tasks.json"), "utf8"));
-		const record = persisted.tasks[task.id];
-		expect(record.occurrence).toBeUndefined();
-		expect(typeof record.history[0].runId).toBe("string");
-		expect(record.history[0].runId.startsWith("run-")).toBe(true);
-		expect(typeof record.history[0].scheduledFor).toBe("number");
+		const db = new DatabaseSync(schedulerDbFile(dir));
+		try {
+			const taskRow = db.prepare("SELECT occurrence_json FROM scheduler_tasks WHERE id = ?").get(task.id) as {
+				occurrence_json: string | null;
+			};
+			const runRow = db
+				.prepare("SELECT run_id, scheduled_for FROM scheduler_runs WHERE task_id = ? ORDER BY seq DESC LIMIT 1")
+				.get(task.id) as { run_id: string | null; scheduled_for: number | null };
+			expect(taskRow.occurrence_json).toBeNull();
+			expect(typeof runRow.run_id).toBe("string");
+			expect(runRow.run_id!.startsWith("run-")).toBe(true);
+			expect(typeof runRow.scheduled_for).toBe("number");
+		} finally {
+			db.close();
+		}
 		rmSync(dir, { recursive: true, force: true });
 	});
 
@@ -224,10 +239,19 @@ describe("occurrence 对账（issues #976：终态单调、不静默重投）", 
 		});
 		reopened.start();
 		reopened.stop();
-		// 对账清理是排队落盘（不阻塞启动）：等到它真写完再看文件。
+		// 对账清理是排队落盘（不阻塞启动）：等到它真写完再看数据库。
+		const readOccurrence = () => {
+			const db = new DatabaseSync(schedulerDbFile(dir));
+			try {
+				const row = db.prepare("SELECT occurrence_json FROM scheduler_tasks WHERE id = ?").get(task.id) as
+					{ occurrence_json: string | null } | undefined;
+				return row?.occurrence_json ?? null;
+			} finally {
+				db.close();
+			}
+		};
 		for (let i = 0; i < 200; i++) {
-			const raw = JSON.parse(readFileSync(join(dir, "scheduler-tasks.json"), "utf8"));
-			if (!raw.tasks[task.id]?.occurrence) break;
+			if (readOccurrence() === null) break;
 			await new Promise((resolve) => setTimeout(resolve, 1));
 		}
 
@@ -235,8 +259,7 @@ describe("occurrence 对账（issues #976：终态单调、不静默重投）", 
 		expect(notices[0]?.level).toBe("warning");
 		expect(notices[0]?.text).toContain("结果未知");
 		expect(notices[0]?.text).toContain("run-x");
-		const after = JSON.parse(readFileSync(join(dir, "scheduler-tasks.json"), "utf8"));
-		expect(after.tasks[task.id].occurrence).toBeUndefined();
+		expect(readOccurrence()).toBeNull();
 		rmSync(dir, { recursive: true, force: true });
 	});
 });

@@ -181,6 +181,7 @@ export function makeScheduleTool(
 			materials: Type.Optional(Type.Array(Type.String())),
 			label: Type.Optional(Type.String()),
 			recurring: Type.Optional(Type.Boolean()),
+			timezone: Type.Optional(Type.String()),
 			id: Type.Optional(Type.String()),
 		}),
 		execute: async (_id, p, signal) => {
@@ -285,6 +286,7 @@ export function makeScheduleTool(
 								cwd: bindCwd,
 								kind: parsed.kind,
 								spec: parsed.spec,
+								...(typeof p.timezone === "string" && p.timezone.trim() ? { timezone: p.timezone.trim() } : {}),
 								prompt,
 								...(Array.isArray(p.materials) && p.materials.length ? { materials: p.materials } : {}),
 								conversationId: convId,

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Cron } from "croner";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "./serialized-json-writer.js";
 
 export interface CronParts {
@@ -8,6 +9,8 @@ export interface CronParts {
 	dom: number[];
 	month: number[];
 	dow: number[];
+	/** 归一化后的 5 字段表达式（供 croner O(1) 跳算使用）。 */
+	spec?: string;
 }
 
 const MONTH_NAMES: Record<string, number> = {
@@ -96,6 +99,17 @@ export function parseCronField(raw: string, min: number, max: number, names?: Re
 	return [...out].sort((a, b) => a - b);
 }
 
+export function isValidTimeZone(tz: string): boolean {
+	const s = String(tz ?? "").trim();
+	if (!s) return false;
+	try {
+		new Intl.DateTimeFormat(undefined, { timeZone: s });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 export function parseCronSpec(spec: string): CronParts | null {
 	const fields = String(spec ?? "")
 		.trim()
@@ -107,36 +121,38 @@ export function parseCronSpec(spec: string): CronParts | null {
 	const month = parseCronField(fields[3]!, 1, 12, MONTH_NAMES);
 	const dow = parseCronField(fields[4]!, 0, 6, DOW_NAMES);
 	if (!minute || !hour || !dom || !month || !dow) return null;
-	return { minute, hour, dom, month, dow };
+	return { minute, hour, dom, month, dow, spec: fields.join(" ") };
 }
 
-function isFull(values: number[], min: number, max: number): boolean {
-	return values.length === max - min + 1;
+function cronSpecFromParts(parts: CronParts): string {
+	if (parts.spec) return parts.spec;
+	const fmt = (vals: number[], min: number, max: number) => (vals.length === max - min + 1 ? "*" : vals.join(","));
+	return [
+		fmt(parts.minute, 0, 59),
+		fmt(parts.hour, 0, 23),
+		fmt(parts.dom, 1, 31),
+		fmt(parts.month, 1, 12),
+		fmt(parts.dow, 0, 6),
+	].join(" ");
 }
 
-export function nextCronFire(parts: CronParts, fromMs: number): number | null {
-	const minuteSet = new Set(parts.minute);
-	const hourSet = new Set(parts.hour);
-	const monthSet = new Set(parts.month);
-	const domRestricted = !isFull(parts.dom, 1, 31);
-	const dowRestricted = !isFull(parts.dow, 0, 6);
-	const domSet = new Set(parts.dom);
-	const dowSet = new Set(parts.dow);
-	let t = Math.floor(Number(fromMs) / 60000) * 60000 + 60000;
-	const limit = t + 366 * 24 * 60 * 60000;
-	for (; t <= limit; t += 60000) {
-		const d = new Date(t);
-		if (!monthSet.has(d.getMonth() + 1)) continue;
-		const domHit = domSet.has(d.getDate());
-		const dowHit = dowSet.has(d.getDay());
-		const dayHit =
-			domRestricted && dowRestricted ? domHit || dowHit : domRestricted ? domHit : dowRestricted ? dowHit : true;
-		if (!dayHit) continue;
-		if (!hourSet.has(d.getHours())) continue;
-		if (!minuteSet.has(d.getMinutes())) continue;
-		return t;
+export function nextCronFire(parts: CronParts, fromMs: number, timezone?: string): number | null {
+	const base = Number(fromMs);
+	if (!Number.isFinite(base)) return null;
+	try {
+		const tz = timezone?.trim() || undefined;
+		const expr = cronSpecFromParts(parts);
+		const job = new Cron(expr, {
+			paused: true,
+			...(tz ? { timezone: tz } : {}),
+		});
+		// 保持「严格下一分钟起算」语义：对齐到当前分钟末尾再让 croner 跳算。
+		const anchor = Math.floor(base / 60000) * 60000 + 59999;
+		const next = job.nextRun(new Date(anchor));
+		return next ? next.getTime() : null;
+	} catch {
+		return null;
 	}
-	return null;
 }
 
 export const MAX_TIMEOUT_MS = 2_147_483_647;

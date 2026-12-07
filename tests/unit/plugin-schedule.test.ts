@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
 	parseCronField,
 	parseCronSpec,
+	isValidTimeZone,
 	armDelay,
 	nextCronFire,
 	MAX_TIMEOUT_MS,
@@ -73,6 +74,15 @@ describe("nextCronFire（本地时区构造，跨 TZ 稳定）", () => {
 	it("分钟步长：10:30 → 10:35", () => {
 		const parts = parseCronSpec("*/5 * * * *")!;
 		expect(nextCronFire(parts, sunday1030)).toBe(new Date(2026, 8, 20, 10, 35, 0).getTime());
+	});
+	it("时区支持：同一 UTC 时刻按指定 IANA 时区跳算", () => {
+		const parts = parseCronSpec("0 9 * * *")!;
+		const utcMidnight = Date.UTC(2026, 8, 20, 0, 0, 0);
+		expect(nextCronFire(parts, utcMidnight, "Asia/Shanghai")).toBe(Date.UTC(2026, 8, 20, 1, 0, 0));
+		expect(nextCronFire(parts, utcMidnight, "UTC")).toBe(Date.UTC(2026, 8, 20, 9, 0, 0));
+		expect(isValidTimeZone("Asia/Shanghai")).toBe(true);
+		expect(isValidTimeZone("UTC")).toBe(true);
+		expect(isValidTimeZone("Invalid/Zone")).toBe(false);
 	});
 });
 

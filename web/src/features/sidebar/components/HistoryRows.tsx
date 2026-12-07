@@ -112,6 +112,8 @@ export function HistorySessionRow({
 	);
 
 	const sessionKey = normPath || normalizeSessionPathKey(s.sessionId) || s.path;
+	const botId = runInfo?.conv?.botId;
+	const botName = runInfo?.conv?.botName;
 
 	return (
 		<div
@@ -224,7 +226,7 @@ export function HistorySessionRow({
 							</ConversationRowIndicator>
 						</span>
 					</div>
-					{(s.pinned || runInfo?.conv?.isEphemeral || categoryTag) && (
+					{(s.pinned || runInfo?.conv?.isEphemeral || categoryTag || Boolean(botId)) && (
 						<div className="conv-tags-row">
 							{s.pinned && (
 								<span className="pin-badge" title={t("pinnedConversation")}>
@@ -244,6 +246,12 @@ export function HistorySessionRow({
 										</>
 									)}
 									{categoryTag.label}
+								</span>
+							)}
+							{botId && (
+								<span className="category-badge-pill bot" title={t("botChatWith", { name: botName ?? botId })}>
+									<HostIcon name="bot" />
+									<span className="category-badge-pill-text">{botName ?? t("lpBadgeBot")}</span>
 								</span>
 							)}
 						</div>

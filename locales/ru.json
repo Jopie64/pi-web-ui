@@ -1669,6 +1669,7 @@
 		"lpCollapsedHistory": "+ скрыто записей истории: {n}",
 		"lpBadgeFork": "Ветка",
 		"lpBadgeScheduler": "По расписанию",
+		"lpBadgeBot": "Agent",
 		"lpChannelWechat": "WeChat",
 		"lpChannelFeishu": "Feishu",
 		"lpChannelDingtalk": "DingTalk",

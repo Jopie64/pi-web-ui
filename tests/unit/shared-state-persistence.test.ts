@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fs from "node:fs";
@@ -270,7 +271,15 @@ describe("shared drafts by file", () => {
 		expect((await a.get("b"))?.text).toBe("two");
 		await b.clear("a");
 		await a.save("c", "three", 3);
-		expect(Object.keys(JSON.parse(readFileSync(path, "utf8"))).sort()).toEqual(["b", "c"]);
+		const db = new DatabaseSync(path.replace(/\.json$/, ".db"));
+		try {
+			const keys = (
+				db.prepare("SELECT session_id FROM composer_drafts ORDER BY session_id").all() as { session_id: string }[]
+			).map((r) => r.session_id);
+			expect(keys).toEqual(["b", "c"]);
+		} finally {
+			db.close();
+		}
 	});
 	it("isolates watermarks between files and rejects stale empty updates", async () => {
 		const a = new ComposerDraftsStore(file());
@@ -288,16 +297,18 @@ describe("shared drafts by file", () => {
 		const a = new ComposerDraftsStore(path);
 		const b = new ComposerDraftsStore(path);
 		await a.save("s", "old", 100);
-		// 原子写改成异步后（open + write + rename）失败注入要打在发布那一步：
-		// 让目标路径被一个目录占住，rename 必然失败，save 必须把失败抛出来而不是假装成功。
-		rmSync(path, { force: true });
-		mkdirSync(path);
+		// 让 SQLite 目标路径被一个目录占住，open/write 必然失败，save/clear 必须把失败抛出来且不推进清理水位。
+		const dbPath = path.replace(/\.json$/, ".db");
+		rmSync(dbPath, { force: true });
+		rmSync(`${dbPath}-wal`, { force: true });
+		rmSync(`${dbPath}-shm`, { force: true });
+		mkdirSync(dbPath);
 		try {
 			await expect(b.save("s", "new", 101)).rejects.toThrow();
 			await expect(b.clear("s")).rejects.toThrow();
 			expect(await a.get("s")).toEqual({ text: "old", ts: 100 });
 		} finally {
-			rmSync(path, { recursive: true, force: true });
+			rmSync(dbPath, { recursive: true, force: true });
 		}
 		await b.save("s", "retry", 101);
 		expect(await a.get("s")).toEqual({ text: "retry", ts: 101 });

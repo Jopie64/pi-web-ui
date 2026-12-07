@@ -1665,6 +1665,7 @@
 	"lpCollapsedHistory": "+ 已收起 {n} 条历史",
 	"lpBadgeFork": "分支",
 	"lpBadgeScheduler": "调度",
+	"lpBadgeBot": "智能体",
 	"lpChannelWechat": "微信",
 	"lpChannelFeishu": "飞书",
 	"lpChannelDingtalk": "钉钉",

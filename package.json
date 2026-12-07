@@ -1,6 +1,6 @@
 {
 	"name": "keel-agent",
-	"version": "0.131.0",
+	"version": "0.131.1",
 	"description": "Just open your browser to get all your work done — browser cockpit for AI coding agents (chat, code, files, terminal, Git in one tab)",
 	"license": "MIT",
 	"author": {
@@ -148,6 +148,7 @@
 	"dependencies": {
 		"@earendil-works/pi-mcp": "^1.4.0",
 		"compression": "^1.8.2",
+		"croner": "^11.1.0",
 		"electron-chrome-extensions": "4.10.0",
 		"electron-updater": "^6.8.9",
 		"express": "^5.2.1",

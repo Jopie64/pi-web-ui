@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -129,7 +129,7 @@ describe("草稿保存（B4）", () => {
 		const cs = runtime.handlers();
 		expect(cs.saveDraft).toBeDefined();
 		await cs.saveDraft?.("sess-1", "写了一半", 1234);
-		expect(readFileSync(file, "utf8")).toContain("写了一半");
+		expect(existsSync(join(dir, "drafts.db"))).toBe(true);
 		const reopened = new ComposerDraftsStore(file);
 		expect(await reopened.get("sess-1")).toMatchObject({ text: "写了一半" });
 	});

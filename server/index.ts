@@ -56,6 +56,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { registerTtsRoutes } from "./tts-routes.js";
 import { registerConversationImportRoutes } from "./conversation-import-routes.js";
 import { registerCustomCliRoutes } from "./custom-cli-routes.js";
+import { registerModelUsageRoutes } from "./model-usage-routes.js";
 import express, { type Response } from "express";
 import { mobileCors, mobileOriginAuthorized } from "./mobile-origin.js";
 import { createMobilePushService } from "./mobile-push.js";
@@ -857,6 +858,7 @@ mobilePush.registerRoutes(app);
 registerTtsRoutes(app);
 registerConversationImportRoutes(app, { dataDir: DATA_DIR });
 registerCustomCliRoutes(app, { dataDir: DATA_DIR });
+registerModelUsageRoutes(app, { dataDir: DATA_DIR });
 registerCanvasMediaRoutes(app, DATA_DIR);
 
 // Shared state store already initialized above before CWD resolution.

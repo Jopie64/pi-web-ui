@@ -275,6 +275,13 @@ export function ConversationRow({
 							</span>
 						)}
 
+						{c.botId && (
+							<span className="category-badge-pill bot" title={t("botChatWith", { name: c.botName ?? c.botId })}>
+								<HostIcon name="bot" />
+								<span className="category-badge-pill-text">{c.botName ?? t("lpBadgeBot")}</span>
+							</span>
+						)}
+
 						{c.agentPreset && c.agentPreset !== "standard" && (
 							<span className="category-badge-pill subagent" title={c.agentPreset}>
 								{presetNames?.[c.agentPreset] ?? c.agentPreset}
@@ -499,6 +506,7 @@ export function ConversationRow({
 							c.pinned ||
 							c.isEphemeral ||
 							categoryTag ||
+							Boolean(c.botId) ||
 							(c.agentPreset && c.agentPreset !== "standard") ||
 							Boolean(verdict);
 						if (!hasTags) return null;
@@ -522,6 +530,12 @@ export function ConversationRow({
 											</>
 										)}
 										{categoryTag.label}
+									</span>
+								)}
+								{c.botId && (
+									<span className="category-badge-pill bot" title={t("botChatWith", { name: c.botName ?? c.botId })}>
+										<HostIcon name="bot" />
+										<span className="category-badge-pill-text">{c.botName ?? t("lpBadgeBot")}</span>
 									</span>
 								)}
 								{c.agentPreset && c.agentPreset !== "standard" && (

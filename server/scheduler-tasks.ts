@@ -1,7 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { join } from "node:path";
-import { nextCronFire, parseCronSpec } from "./plugin-schedule.js";
-import { createSerializedJsonWriter, type SerializedJsonWriter } from "./serialized-json-writer.js";
+import { DatabaseSync } from "node:sqlite";
+import { armDelay, isValidTimeZone, nextCronFire, parseCronSpec } from "./plugin-schedule.js";
 import { MATERIAL_LIMITS } from "./material.js";
 
 export type SchedulerKind = "cron" | "interval";
@@ -36,6 +36,8 @@ export interface SchedulerTaskInput {
 	cwd?: string;
 	kind?: SchedulerKind;
 	spec?: string | number;
+	/** IANA 时区（如 "Asia/Shanghai" / "UTC"），仅对 cron 生效；缺省使用系统本地时区。 */
+	timezone?: string;
 	prompt?: string;
 	/** 材料指针（路径字符串，相对 `cwd` 解释）；见 docs/proposals/material-spec-contract.md */
 	materials?: string[];
@@ -62,6 +64,7 @@ export interface SchedulerTask {
 	cwd: string;
 	kind: SchedulerKind;
 	spec: string;
+	timezone?: string;
 	prompt: string;
 	/**
 	 * 材料指针：规格里只存**路径字符串**（契约 R1）。
@@ -119,18 +122,28 @@ export interface SchedulerExecutorResult {
 	error?: string;
 }
 
-export type SchedulerExecutor = (task: SchedulerTask) => Promise<SchedulerExecutorResult>;
+export type SchedulerExecutor = (
+	task: SchedulerTask,
+	ctx?: { signal?: AbortSignal },
+) => Promise<SchedulerExecutorResult>;
 
 export const SCHEDULER_FILE = "scheduler-tasks.json";
+export const SCHEDULER_DB_FILE = "scheduler-tasks.db";
 export const SCHEDULER_MIN_INTERVAL_MS = 60_000;
 export const SCHEDULER_MAX_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000;
 export const SCHEDULER_HISTORY_MAX = 20;
+export const DEFAULT_MAX_CONCURRENT_RUNS = 3;
+export const DEFAULT_MAX_RUN_MS = 15 * 60_000;
 const TICK_MS = 10_000;
 
 export const SCHEDULER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export function schedulerFile(dataDir: string): string {
 	return join(dataDir, SCHEDULER_FILE);
+}
+
+export function schedulerDbFile(dataDir: string): string {
+	return join(dataDir, SCHEDULER_DB_FILE);
 }
 
 function randomTaskId(): string {
@@ -233,6 +246,14 @@ export function normalizeSchedulerInput(input: SchedulerTaskInput, now = Date.no
 		}
 		spec = String(ms);
 	}
+	const timezone = String(input.timezone ?? "").trim();
+	if (timezone && !isValidTimeZone(timezone)) {
+		throw new SchedulerValidationError(
+			"invalid_timezone",
+			`时区非法（需 IANA 时区名如 "Asia/Shanghai" / "UTC"）：${timezone}`,
+			`Invalid timezone (requires IANA timezone like "Asia/Shanghai" / "UTC"): ${timezone}`,
+		);
+	}
 	if (input.target !== undefined && input.target !== "conversation" && input.target !== "canvas") {
 		throw new SchedulerValidationError("invalid_target", "任务目标非法", "Invalid task target");
 	}
@@ -289,6 +310,7 @@ export function normalizeSchedulerInput(input: SchedulerTaskInput, now = Date.no
 		cwd,
 		kind,
 		spec,
+		...(timezone ? { timezone } : {}),
 		prompt,
 		...(materials.length ? { materials } : {}),
 		enabled: input.enabled !== false,
@@ -304,12 +326,15 @@ export function normalizeSchedulerInput(input: SchedulerTaskInput, now = Date.no
 	};
 }
 
-export function computeNextFire(task: Pick<SchedulerTask, "kind" | "spec">, fromMs: number): number | null {
+export function computeNextFire(
+	task: Pick<SchedulerTask, "kind" | "spec" | "timezone">,
+	fromMs: number,
+): number | null {
 	try {
 		if (task.kind === "cron") {
 			const parts = parseCronSpec(task.spec);
 			if (!parts) return null;
-			return nextCronFire(parts, fromMs);
+			return nextCronFire(parts, fromMs, task.timezone);
 		}
 		const ms = Math.floor(Number(task.spec));
 		if (!Number.isFinite(ms) || ms <= 0) return null;
@@ -399,21 +424,294 @@ export function sameSessionFile(a: string, b: string): boolean {
 	return norm(x) === norm(y);
 }
 
+const SCHEDULER_RUNS_KEEP_MAX = 200;
+
+function openSchedulerDb(dbPath: string): DatabaseSync {
+	const db = new DatabaseSync(dbPath);
+	db.exec(`
+		PRAGMA journal_mode = WAL;
+		PRAGMA synchronous = NORMAL;
+		CREATE TABLE IF NOT EXISTS scheduler_tasks (
+			id TEXT PRIMARY KEY,
+			target TEXT NOT NULL DEFAULT 'conversation',
+			graph_id TEXT,
+			name TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			cwd TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			spec TEXT NOT NULL,
+			timezone TEXT,
+			prompt TEXT NOT NULL DEFAULT '',
+			materials_json TEXT,
+			enabled INTEGER NOT NULL DEFAULT 1,
+			model TEXT NOT NULL DEFAULT '',
+			thinking_level TEXT NOT NULL DEFAULT '',
+			catch_up TEXT NOT NULL DEFAULT 'skip',
+			conversation_id TEXT NOT NULL DEFAULT '',
+			session_file TEXT NOT NULL DEFAULT '',
+			bot_id TEXT,
+			one_shot INTEGER NOT NULL DEFAULT 0,
+			origin_json TEXT,
+			started_at INTEGER,
+			occurrence_json TEXT,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS scheduler_runs (
+			seq INTEGER PRIMARY KEY AUTOINCREMENT,
+			task_id TEXT NOT NULL,
+			at INTEGER NOT NULL,
+			ok INTEGER NOT NULL,
+			duration_ms INTEGER NOT NULL,
+			target TEXT,
+			graph_id TEXT,
+			run_id TEXT,
+			scheduled_for INTEGER,
+			conversation_id TEXT,
+			session_file TEXT,
+			error TEXT,
+			manual INTEGER
+		);
+		CREATE INDEX IF NOT EXISTS idx_scheduler_runs_task_seq ON scheduler_runs(task_id, seq DESC);
+	`);
+	return db;
+}
+
+function parseJsonSafe<T>(raw: unknown): T | undefined {
+	if (typeof raw !== "string" || !raw) return undefined;
+	try {
+		return JSON.parse(raw) as T;
+	} catch {
+		return undefined;
+	}
+}
+
+function parseLegacyJsonTasks(filePath: string): Map<string, StoredTask> {
+	const parsed = JSON.parse(readFileSync(filePath, "utf8")) as {
+		v?: unknown;
+		tasks?: unknown;
+	};
+	if (!parsed || typeof parsed !== "object" || !parsed.tasks || typeof parsed.tasks !== "object") {
+		return new Map();
+	}
+	const next = new Map<string, StoredTask>();
+	for (const [id, raw] of Object.entries(parsed.tasks as Record<string, unknown>)) {
+		if (!raw || typeof raw !== "object") continue;
+		const r = raw as Record<string, unknown>;
+		try {
+			const task = normalizeSchedulerInput({
+				id,
+				target: r.target as SchedulerTaskInput["target"],
+				graphId: r.graphId as string,
+				name: r.name as string,
+				description: r.description as string,
+				cwd: r.cwd as string,
+				kind: r.kind as SchedulerKind,
+				spec: r.spec as string,
+				timezone: (r as { timezone?: unknown }).timezone as string,
+				prompt: r.prompt as string,
+				enabled: r.enabled as boolean,
+				model: r.model as string,
+				thinkingLevel: r.thinkingLevel as string,
+				catchUp: r.catchUp as SchedulerCatchUp,
+				conversationId: r.conversationId as string,
+				sessionFile: (r as { sessionFile?: unknown }).sessionFile as string,
+				botId: (r as { botId?: unknown }).botId as string,
+				materials: (r as { materials?: unknown }).materials as string[],
+				oneShot: r.oneShot as boolean,
+			});
+			task.createdAt = typeof r.createdAt === "number" && Number.isFinite(r.createdAt) ? r.createdAt : Date.now();
+			task.updatedAt = typeof r.updatedAt === "number" && Number.isFinite(r.updatedAt) ? r.updatedAt : task.createdAt;
+			next.set(id, {
+				...task,
+				...(validOrigin(r.origin) ? { origin: { ...r.origin } } : {}),
+				...(typeof r.startedAt === "number" && Number.isFinite(r.startedAt) ? { startedAt: r.startedAt } : {}),
+				...(validOccurrence(r.occurrence) ? { occurrence: { ...r.occurrence } } : {}),
+				history: sanitizeHistory(r.history),
+			});
+		} catch {}
+	}
+	return next;
+}
+
+function readTasksFromDb(db: DatabaseSync): Map<string, StoredTask> {
+	const taskRows = db.prepare("SELECT * FROM scheduler_tasks").all() as Record<string, unknown>[];
+	const runRows = db.prepare("SELECT * FROM scheduler_runs ORDER BY at DESC, seq DESC").all() as Record<
+		string,
+		unknown
+	>[];
+	const runsByTask = new Map<string, SchedulerRunRecord[]>();
+	for (const r of runRows) {
+		const taskId = String(r.task_id ?? "");
+		if (!taskId) continue;
+		let list = runsByTask.get(taskId);
+		if (!list) {
+			list = [];
+			runsByTask.set(taskId, list);
+		}
+		if (list.length >= SCHEDULER_HISTORY_MAX) continue;
+		list.push({
+			at: Number(r.at),
+			ok: Number(r.ok) === 1,
+			durationMs: Number(r.duration_ms ?? 0),
+			...(r.target === "canvas" || r.target === "conversation" ? { target: r.target } : {}),
+			...(typeof r.graph_id === "string" && r.graph_id ? { graphId: r.graph_id } : {}),
+			...(typeof r.run_id === "string" && r.run_id ? { runId: r.run_id } : {}),
+			...(typeof r.scheduled_for === "number" && Number.isFinite(r.scheduled_for)
+				? { scheduledFor: r.scheduled_for }
+				: {}),
+			...(typeof r.conversation_id === "string" && r.conversation_id ? { conversationId: r.conversation_id } : {}),
+			...(typeof r.session_file === "string" && r.session_file ? { sessionFile: r.session_file } : {}),
+			...(typeof r.error === "string" && r.error ? { error: r.error } : {}),
+			...(Number(r.manual) === 1 ? { manual: true as const } : {}),
+		});
+	}
+	const next = new Map<string, StoredTask>();
+	for (const r of taskRows) {
+		const id = String(r.id ?? "");
+		if (!id) continue;
+		try {
+			const materials = parseJsonSafe<string[]>(r.materials_json);
+			const task = normalizeSchedulerInput({
+				id,
+				target: r.target as SchedulerTaskInput["target"],
+				graphId: (r.graph_id as string) ?? undefined,
+				name: r.name as string,
+				description: r.description as string,
+				cwd: r.cwd as string,
+				kind: r.kind as SchedulerKind,
+				spec: r.spec as string,
+				timezone: (r.timezone as string) ?? undefined,
+				prompt: r.prompt as string,
+				enabled: Number(r.enabled) !== 0,
+				model: r.model as string,
+				thinkingLevel: r.thinking_level as string,
+				catchUp: r.catch_up as SchedulerCatchUp,
+				conversationId: r.conversation_id as string,
+				sessionFile: r.session_file as string,
+				botId: (r.bot_id as string) ?? undefined,
+				materials,
+				oneShot: Number(r.one_shot) === 1,
+			});
+			task.createdAt = typeof r.created_at === "number" && Number.isFinite(r.created_at) ? r.created_at : Date.now();
+			task.updatedAt =
+				typeof r.updated_at === "number" && Number.isFinite(r.updated_at) ? r.updated_at : task.createdAt;
+			const origin = parseJsonSafe<SchedulerTaskOrigin>(r.origin_json);
+			const occurrence = parseJsonSafe<SchedulerOccurrence>(r.occurrence_json);
+			next.set(id, {
+				...task,
+				...(validOrigin(origin) ? { origin: { ...origin } } : {}),
+				...(typeof r.started_at === "number" && Number.isFinite(r.started_at) ? { startedAt: r.started_at } : {}),
+				...(validOccurrence(occurrence) ? { occurrence: { ...occurrence } } : {}),
+				history: sanitizeHistory(runsByTask.get(id) ?? []),
+			});
+		} catch {}
+	}
+	return next;
+}
+
+function upsertTaskStmt(db: DatabaseSync) {
+	return db.prepare(`
+		INSERT INTO scheduler_tasks (
+			id, target, graph_id, name, description, cwd, kind, spec, timezone, prompt,
+			materials_json, enabled, model, thinking_level, catch_up, conversation_id,
+			session_file, bot_id, one_shot, origin_json, started_at, occurrence_json,
+			created_at, updated_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			target = excluded.target,
+			graph_id = excluded.graph_id,
+			name = excluded.name,
+			description = excluded.description,
+			cwd = excluded.cwd,
+			kind = excluded.kind,
+			spec = excluded.spec,
+			timezone = excluded.timezone,
+			prompt = excluded.prompt,
+			materials_json = excluded.materials_json,
+			enabled = excluded.enabled,
+			model = excluded.model,
+			thinking_level = excluded.thinking_level,
+			catch_up = excluded.catch_up,
+			conversation_id = excluded.conversation_id,
+			session_file = excluded.session_file,
+			bot_id = excluded.bot_id,
+			one_shot = excluded.one_shot,
+			origin_json = excluded.origin_json,
+			started_at = excluded.started_at,
+			occurrence_json = excluded.occurrence_json,
+			created_at = excluded.created_at,
+			updated_at = excluded.updated_at
+	`);
+}
+
+function runUpsertTask(stmt: ReturnType<DatabaseSync["prepare"]>, t: StoredTask): void {
+	stmt.run(
+		t.id,
+		t.target ?? "conversation",
+		t.graphId ?? null,
+		t.name,
+		t.description,
+		t.cwd,
+		t.kind,
+		t.spec,
+		t.timezone ?? null,
+		t.prompt,
+		t.materials?.length ? JSON.stringify(t.materials) : null,
+		t.enabled ? 1 : 0,
+		t.model,
+		t.thinkingLevel,
+		t.catchUp,
+		t.conversationId,
+		t.sessionFile ?? "",
+		t.botId ?? null,
+		t.oneShot ? 1 : 0,
+		t.origin ? JSON.stringify(t.origin) : null,
+		t.startedAt ?? null,
+		t.occurrence ? JSON.stringify(t.occurrence) : null,
+		t.createdAt,
+		t.updatedAt,
+	);
+}
+
+function insertRunStmt(db: DatabaseSync) {
+	return db.prepare(`
+		INSERT INTO scheduler_runs (
+			task_id, at, ok, duration_ms, target, graph_id, run_id, scheduled_for,
+			conversation_id, session_file, error, manual
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`);
+}
+
+function runInsertRun(stmt: ReturnType<DatabaseSync["prepare"]>, taskId: string, r: SchedulerRunRecord): void {
+	stmt.run(
+		taskId,
+		r.at,
+		r.ok ? 1 : 0,
+		r.durationMs,
+		r.target ?? null,
+		r.graphId ?? null,
+		r.runId ?? null,
+		r.scheduledFor ?? null,
+		r.conversationId ?? null,
+		r.sessionFile ?? null,
+		r.error ?? null,
+		r.manual ? 1 : 0,
+	);
+}
+
 export class SchedulerStore {
 	private tasks = new Map<string, StoredTask>();
 	private nextFire = new Map<string, number>();
 	private running = new Set<string>();
-	private timer: ReturnType<typeof setInterval> | null = null;
+	private timer: ReturnType<typeof setTimeout> | null = null;
 	private started = false;
 
-	/**
-	 * 落盘队列：调度任务是真相（重启后要照原样恢复），所以 mutator 必须等到落盘再返回——
-	 * 否则「新建一个 SchedulerStore 读同一个文件」会读到旧任务。同一个队列也让读侧的
-	 * 重启对账（在同步的 start() 里执行）不会逆序覆盖后面的写入。
-	 */
-	private writer: SerializedJsonWriter;
 	/** 变更与落盘的串行链（见 commit）。 */
 	private chain: Promise<unknown> = Promise.resolve();
+
+	private readonly maxConcurrentRuns: number;
+	private readonly maxRunMs: number;
 
 	constructor(
 		private readonly dataDir: string,
@@ -423,9 +721,24 @@ export class SchedulerStore {
 			onChange?: () => void;
 			notify?: (level: "info" | "warning" | "error", text: string, textEn?: string) => void;
 			onTaskRemoved?: (taskId: string) => void;
+			/** 同一时刻允许并发执行的定时任务上限（默认 3，防止整点并发打爆资源）。 */
+			maxConcurrentRuns?: number;
+			/** 单次执行硬超时毫秒数（默认 15 分钟；传 0 表示不限制）。 */
+			maxRunMs?: number;
+			/** 仅测试注入：拦截落盘前校验（模拟磁盘故障回滚）。 */
+			beforePersist?: () => void;
 		} = {},
 	) {
-		this.writer = createSerializedJsonWriter(schedulerFile(this.dataDir), { label: "scheduler-tasks" });
+		this.maxConcurrentRuns =
+			typeof opts.maxConcurrentRuns === "number" &&
+			Number.isFinite(opts.maxConcurrentRuns) &&
+			opts.maxConcurrentRuns > 0
+				? Math.floor(opts.maxConcurrentRuns)
+				: DEFAULT_MAX_CONCURRENT_RUNS;
+		this.maxRunMs =
+			typeof opts.maxRunMs === "number" && Number.isFinite(opts.maxRunMs) && opts.maxRunMs >= 0
+				? Math.floor(opts.maxRunMs)
+				: DEFAULT_MAX_RUN_MS;
 	}
 
 	setExecutor(executor: SchedulerExecutor): void {
@@ -452,89 +765,127 @@ export class SchedulerStore {
 				this.nextFire.set(task.id, next);
 			}
 		}
-		this.timer = setInterval(() => void this.tick().catch((err) => this.reportFailure(err)), TICK_MS);
-		this.timer.unref?.();
+		this.scheduleNextTimer();
 	}
 
 	stop(): void {
 		if (this.timer) {
-			clearInterval(this.timer);
+			clearTimeout(this.timer);
 			this.timer = null;
 		}
 		this.started = false;
 	}
 
+	private scheduleNextTimer(): void {
+		if (this.timer) {
+			clearTimeout(this.timer);
+			this.timer = null;
+		}
+		if (!this.started) return;
+		const now = Date.now();
+		let earliest: number | null = null;
+		for (const task of this.tasks.values()) {
+			if (!task.enabled || this.running.has(task.id)) continue;
+			let next = this.nextFire.get(task.id);
+			if (next === undefined) {
+				next = computeNextFire(task, Math.max(now, task.updatedAt)) ?? now + TICK_MS;
+				this.nextFire.set(task.id, next);
+			}
+			if (earliest === null || next < earliest) earliest = next;
+		}
+		if (earliest === null) return;
+		const delay = armDelay(earliest, now);
+		this.timer = setTimeout(() => {
+			void this.onTimerFired().catch((err) => this.reportFailure(err));
+		}, delay);
+		this.timer.unref?.();
+	}
+
+	private async onTimerFired(): Promise<void> {
+		if (!this.started) return;
+		try {
+			await this.tick(Date.now());
+		} finally {
+			this.scheduleNextTimer();
+		}
+	}
+
 	load(): void {
 		try {
-			const parsed = JSON.parse(readFileSync(schedulerFile(this.dataDir), "utf8")) as {
-				v?: unknown;
-				tasks?: unknown;
-			};
-			if (!parsed || typeof parsed !== "object" || !parsed.tasks || typeof parsed.tasks !== "object") {
-				this.tasks = new Map();
+			const dbPath = schedulerDbFile(this.dataDir);
+			const legacyPath = schedulerFile(this.dataDir);
+			if (existsSync(dbPath)) {
+				const db = openSchedulerDb(dbPath);
+				try {
+					this.tasks = readTasksFromDb(db);
+				} finally {
+					db.close();
+				}
 				return;
 			}
-			const next = new Map<string, StoredTask>();
-			for (const [id, raw] of Object.entries(parsed.tasks as Record<string, unknown>)) {
-				if (!raw || typeof raw !== "object") continue;
-				const r = raw as Record<string, unknown>;
-				try {
-					const task = normalizeSchedulerInput({
-						id,
-						target: r.target as SchedulerTaskInput["target"],
-						graphId: r.graphId as string,
-						name: r.name as string,
-						description: r.description as string,
-						cwd: r.cwd as string,
-						kind: r.kind as SchedulerKind,
-						spec: r.spec as string,
-						prompt: r.prompt as string,
-						enabled: r.enabled as boolean,
-						model: r.model as string,
-						thinkingLevel: r.thinkingLevel as string,
-						catchUp: r.catchUp as SchedulerCatchUp,
-						conversationId: r.conversationId as string,
-						sessionFile: (r as { sessionFile?: unknown }).sessionFile as string,
-						botId: (r as { botId?: unknown }).botId as string,
-						materials: (r as { materials?: unknown }).materials as string[],
-						oneShot: r.oneShot as boolean,
-					});
-					task.createdAt = typeof r.createdAt === "number" && Number.isFinite(r.createdAt) ? r.createdAt : Date.now();
-					task.updatedAt =
-						typeof r.updatedAt === "number" && Number.isFinite(r.updatedAt) ? r.updatedAt : task.createdAt;
-					next.set(id, {
-						...task,
-						...(validOrigin(r.origin) ? { origin: { ...r.origin } } : {}),
-						...(typeof r.startedAt === "number" && Number.isFinite(r.startedAt) ? { startedAt: r.startedAt } : {}),
-						...(validOccurrence(r.occurrence) ? { occurrence: { ...r.occurrence } } : {}),
-						history: sanitizeHistory(r.history),
-					});
-				} catch {}
+			if (existsSync(legacyPath)) {
+				const migrated = parseLegacyJsonTasks(legacyPath);
+				if (migrated.size > 0) {
+					mkdirSync(this.dataDir, { recursive: true });
+					const db = openSchedulerDb(dbPath);
+					try {
+						this.writeFullTx(db, migrated, true);
+					} finally {
+						db.close();
+					}
+					try {
+						renameSync(legacyPath, `${legacyPath}.migrated`);
+					} catch {}
+				}
+				this.tasks = migrated;
+				return;
 			}
-			this.tasks = next;
+			this.tasks = new Map();
 		} catch {
 			this.tasks = new Map();
 		}
 	}
 
-	private snapshot(next: Map<string, StoredTask>) {
-		const tasks: Record<string, StoredTask> = Object.fromEntries(next);
-		return { v: 1, tasks };
+	private writeFullTx(db: DatabaseSync, next: Map<string, StoredTask>, includeRuns: boolean): void {
+		const upsertStmt = upsertTaskStmt(db);
+		const runStmt = includeRuns ? insertRunStmt(db) : null;
+		db.exec("BEGIN IMMEDIATE");
+		try {
+			const existingIds = (db.prepare("SELECT id FROM scheduler_tasks").all() as { id: string }[]).map((r) => r.id);
+			const delTaskStmt = db.prepare("DELETE FROM scheduler_tasks WHERE id = ?");
+			const delRunsStmt = db.prepare("DELETE FROM scheduler_runs WHERE task_id = ?");
+			for (const oldId of existingIds) {
+				if (!next.has(oldId)) {
+					delTaskStmt.run(oldId);
+					delRunsStmt.run(oldId);
+				}
+			}
+			for (const task of next.values()) {
+				runUpsertTask(upsertStmt, task);
+				if (runStmt && task.history?.length) {
+					// 按时间升序插入，保证 seq 与历史顺序一致
+					const chronological = [...task.history].reverse();
+					for (const r of chronological) runInsertRun(runStmt, task.id, r);
+				}
+			}
+			db.exec("COMMIT");
+		} catch (err) {
+			try {
+				db.exec("ROLLBACK");
+			} catch {}
+			throw err;
+		}
 	}
 
 	/**
 	 * 真值提交：把这次变更应用到**最新状态**上，串行落盘，写完才切换内存投影。
-	 *
-	 * 为什么不是「先算好整张表再写」：落盘是异步的，两个变更之间出现了 await 窗口；
-	 * 各自拿着旧快照去写就会互相覆盖（同步写时代这个窗口不存在，所以以前随便写都对）。
-	 * 传入变更函数、在队列里才读最新状态，才是把 old 语义完整带过来。
 	 * 落盘失败则不提交（内存保持原样，调用方各自兜底）。
 	 */
 	private commit(apply: (tasks: Map<string, StoredTask>) => void): Promise<void> {
 		const run = async () => {
 			const next = new Map(this.tasks);
 			apply(next);
-			await this.persist(this.snapshot(next));
+			await this.persist(next);
 			this.tasks = next;
 		};
 		const chained = this.chain.then(run, run);
@@ -547,17 +898,43 @@ export class SchedulerStore {
 		void this.commit(apply).catch((err) => this.reportFailure(err));
 	}
 
-	/**
-	 * 同一文件的写入共有一条队列（顺序不变量只住在这里）。
-	 * 队列的链一经拒绝就永久拒绝（见 `serialized-json-writer`），所以失败后换一条新链：
-	 * 否则一次磁盘抖动会让调度任务从此再也写不下去。
-	 */
-	private async persist(snapshot: ReturnType<SchedulerStore["snapshot"]>): Promise<void> {
+	private async persist(next: Map<string, StoredTask>): Promise<void> {
+		this.opts.beforePersist?.();
+		mkdirSync(this.dataDir, { recursive: true });
+		const db = openSchedulerDb(schedulerDbFile(this.dataDir));
 		try {
-			await this.writer.writeNow(snapshot);
-		} catch (error) {
-			this.writer = createSerializedJsonWriter(schedulerFile(this.dataDir), { label: "scheduler-tasks" });
-			throw error;
+			this.writeFullTx(db, next, false);
+		} finally {
+			db.close();
+		}
+	}
+
+	private persistRunAndClearOccurrence(id: string, run: SchedulerRunRecord): void {
+		this.opts.beforePersist?.();
+		mkdirSync(this.dataDir, { recursive: true });
+		const db = openSchedulerDb(schedulerDbFile(this.dataDir));
+		try {
+			db.exec("BEGIN IMMEDIATE");
+			try {
+				const exists = db.prepare("SELECT 1 FROM scheduler_tasks WHERE id = ?").get(id);
+				if (exists) {
+					runInsertRun(insertRunStmt(db), id, run);
+					db.prepare("UPDATE scheduler_tasks SET occurrence_json = NULL WHERE id = ?").run(id);
+					db.prepare(
+						`DELETE FROM scheduler_runs WHERE task_id = ? AND seq NOT IN (
+							SELECT seq FROM scheduler_runs WHERE task_id = ? ORDER BY seq DESC LIMIT ?
+						)`,
+					).run(id, id, SCHEDULER_RUNS_KEEP_MAX);
+				}
+				db.exec("COMMIT");
+			} catch (err) {
+				try {
+					db.exec("ROLLBACK");
+				} catch {}
+				throw err;
+			}
+		} finally {
+			db.close();
 		}
 	}
 
@@ -593,6 +970,7 @@ export class SchedulerStore {
 					cwd: t.cwd,
 					kind: t.kind,
 					spec: t.spec,
+					...(t.timezone ? { timezone: t.timezone } : {}),
 					prompt: t.prompt,
 					...(t.materials?.length ? { materials: [...t.materials] } : {}),
 					enabled: t.enabled,
@@ -646,6 +1024,7 @@ export class SchedulerStore {
 		const history = prev?.history ? sanitizeHistory(prev.history) : [];
 		await this.commit((tasks) => tasks.set(task.id, { ...task, history }));
 		this.nextFire.set(task.id, computeNextFire(task, Date.now()) ?? Date.now() + TICK_MS);
+		this.scheduleNextTimer();
 		this.changed();
 		return task;
 	}
@@ -703,6 +1082,7 @@ export class SchedulerStore {
 				this.reportFailure(err);
 			}
 		}
+		this.scheduleNextTimer();
 		this.changed();
 		return removed.length;
 	}
@@ -712,6 +1092,7 @@ export class SchedulerStore {
 		if (ok) {
 			await this.commit((tasks) => tasks.delete(id));
 			this.nextFire.delete(id);
+			this.scheduleNextTimer();
 			this.changed();
 			try {
 				this.opts.onTaskRemoved?.(id);
@@ -726,6 +1107,7 @@ export class SchedulerStore {
 		const t = { ...prev, enabled, updatedAt: Date.now() };
 		await this.commit((tasks) => tasks.set(id, t));
 		this.nextFire.set(id, computeNextFire(t, Date.now()) ?? Date.now() + TICK_MS);
+		this.scheduleNextTimer();
 		this.changed();
 		return { ...t };
 	}
@@ -761,6 +1143,7 @@ export class SchedulerStore {
 	}
 
 	async tick(now = Date.now()): Promise<void> {
+		const dueTasks: Array<{ task: StoredTask; next: number }> = [];
 		for (const task of this.tasks.values()) {
 			if (!task.enabled) continue;
 			let next = this.nextFire.get(task.id);
@@ -782,8 +1165,14 @@ export class SchedulerStore {
 				continue;
 			}
 			if (next <= now) {
-				void this.fire(task.id, false, now).catch((err) => this.reportFailure(err));
+				dueTasks.push({ task, next });
 			}
+		}
+		// 按到期时间升序触发，避免并发上限下排在前面的高频任务饿死更早到期的任务。
+		dueTasks.sort((a, b) => a.next - b.next);
+		for (const { task } of dueTasks) {
+			if (this.running.size >= this.maxConcurrentRuns) break;
+			void this.fire(task.id, false, now).catch((err) => this.reportFailure(err));
 		}
 	}
 
@@ -827,6 +1216,7 @@ export class SchedulerStore {
 			this.running.delete(id);
 			// 保留已推进的下次触发时间：失败一次不该在同一槽位反复重试。
 			if (prevNextFire === undefined) this.nextFire.delete(id);
+			this.scheduleNextTimer();
 			this.reportFailure(err);
 			const persistError = `Failed to persist scheduled-task start: ${String(err)}`;
 			this.notify(
@@ -838,12 +1228,31 @@ export class SchedulerStore {
 		}
 		this.changed();
 		let result: SchedulerExecutorResult;
+		let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+		const ac = new AbortController();
 		try {
-			result = executor
-				? await executor({ ...task })
-				: { ok: false, error: "调度器执行器未接入（当前引擎不支持定时任务）" };
+			if (!executor) {
+				result = { ok: false, error: "调度器执行器未接入（当前引擎不支持定时任务）" };
+			} else if (this.maxRunMs > 0) {
+				const execPromise = executor({ ...task }, { signal: ac.signal });
+				const timeoutPromise = new Promise<SchedulerExecutorResult>((resolve) => {
+					timeoutHandle = setTimeout(() => {
+						ac.abort();
+						resolve({
+							ok: false,
+							error: `执行超时（超过 ${Math.max(1, Math.round(this.maxRunMs / 1000))} 秒）`,
+						});
+					}, this.maxRunMs);
+					timeoutHandle.unref?.();
+				});
+				result = await Promise.race([execPromise, timeoutPromise]);
+			} else {
+				result = await executor({ ...task }, { signal: ac.signal });
+			}
 		} catch (err) {
 			result = { ok: false, error: String(err instanceof Error ? err.message : err) };
+		} finally {
+			if (timeoutHandle) clearTimeout(timeoutHandle);
 		}
 		const durationMs = Date.now() - startedAt;
 		try {
@@ -884,6 +1293,7 @@ export class SchedulerStore {
 				}
 			}
 			this.running.delete(id);
+			this.scheduleNextTimer();
 			this.changed();
 		}
 		const label = `⏰ ${task.name}`;
@@ -905,14 +1315,20 @@ export class SchedulerStore {
 
 	private async recordRun(id: string, run: SchedulerRunRecord): Promise<void> {
 		if (!this.tasks.has(id)) return;
-		// 终态与「清 occurrence」必须同一次提交：中间崩溃会留下「有终态但仍有待对账记录」的假象。
-		// 在提交时才读当前行：执行器等着的这段时间里面板可能的编辑不能被这条运行记录盖掉。
-		await this.commit((tasks) => {
-			const t = tasks.get(id);
+		// 终态与「清 occurrence」在同一个 SQLite 事务内提交，并与 commit() 串行链保持顺序一致。
+		const execute = async () => {
+			if (!this.tasks.has(id)) return;
+			this.persistRunAndClearOccurrence(id, run);
+			const next = new Map(this.tasks);
+			const t = next.get(id);
 			if (!t) return;
 			const { occurrence: _settled, ...rest } = t;
-			tasks.set(id, { ...rest, history: [run, ...sanitizeHistory(t.history)].slice(0, SCHEDULER_HISTORY_MAX) });
-		});
+			next.set(id, { ...rest, history: [run, ...sanitizeHistory(t.history)].slice(0, SCHEDULER_HISTORY_MAX) });
+			this.tasks = next;
+		};
+		const chained = this.chain.then(execute, execute);
+		this.chain = chained.catch(() => {});
+		return chained;
 	}
 
 	/**

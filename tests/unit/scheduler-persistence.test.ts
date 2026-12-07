@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SchedulerStore } from "../../server/scheduler-tasks.js";
+import { schedulerDbFile, SchedulerStore } from "../../server/scheduler-tasks.js";
 
 /** 等异步落盘真正完成（fake timers 不推进真实 I/O）。 */
 const realSetTimeout = globalThis.setTimeout;
@@ -10,29 +11,10 @@ async function flushDisk(check: () => boolean): Promise<void> {
 	for (let i = 0; i < 200 && !check(); i++) await new Promise((resolve) => realSetTimeout(resolve, 1));
 }
 
-const fault = vi.hoisted(() => ({ stage: "" }));
-// 落盘改走 writeAtomic（node:fs/promises）：故障注入必须拦在同一层，否则「写失败」根本不会发生。
-vi.mock("node:fs/promises", async (importOriginal) => {
-	const fsp = await importOriginal<typeof import("node:fs/promises")>();
-	return {
-		...fsp,
-		open: (async (...args: Parameters<typeof fsp.open>) => {
-			const handle = await fsp.open(...args);
-			if (fault.stage !== "write") return handle;
-			Object.defineProperty(handle, "writeFile", {
-				configurable: true,
-				value: async () => {
-					throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
-				},
-			});
-			return handle;
-		}) as typeof fsp.open,
-		rename: (async (...args: Parameters<typeof fsp.rename>) => {
-			if (fault.stage === "rename") throw Object.assign(new Error("disk rename failed"), { code: "EIO" });
-			return fsp.rename(...args);
-		}) as typeof fsp.rename,
-	};
-});
+const fault = { stage: "" };
+const beforePersist = () => {
+	if (fault.stage) throw Object.assign(new Error(`disk ${fault.stage} failed`), { code: "EIO" });
+};
 
 const base = {
 	id: "task",
@@ -55,15 +37,24 @@ afterEach(() => {
 	vi.restoreAllMocks();
 	rmSync(dir, { recursive: true, force: true });
 });
-const disk = () => readFileSync(join(dir, "scheduler-tasks.json"), "utf8");
+const disk = () => {
+	const db = new DatabaseSync(schedulerDbFile(dir));
+	try {
+		const tasks = db.prepare("SELECT * FROM scheduler_tasks ORDER BY id").all();
+		const runs = db.prepare("SELECT * FROM scheduler_runs ORDER BY seq").all();
+		return JSON.stringify({ tasks, runs });
+	} finally {
+		db.close();
+	}
+};
 
-describe.each(["write", "rename"])("scheduler persistence failure: %s", (stage) => {
+describe.each(["write", "commit"])("scheduler persistence failure: %s", (stage) => {
 	it.each(["create", "update", "delete", "disable", "enable", "rebind"])(
 		"%s commits neither memory nor callbacks",
 		async (op) => {
 			const onChanged = vi.fn();
 			const onTaskRemoved = vi.fn();
-			const store = new SchedulerStore(dir, { onChange: onChanged, onTaskRemoved });
+			const store = new SchedulerStore(dir, { onChange: onChanged, onTaskRemoved, beforePersist });
 			await store.upsert({ ...base, enabled: op !== "enable" });
 			const before = store.list();
 			const bytes = disk();
@@ -91,7 +82,7 @@ describe.each(["write", "rename"])("scheduler persistence failure: %s", (stage) 
 			expect(disk()).toBe(bytes);
 			expect(onChanged).not.toHaveBeenCalled();
 			expect(onTaskRemoved).not.toHaveBeenCalled();
-			expect(readdirSync(dir)).toEqual(["scheduler-tasks.json"]);
+			expect(existsSync(schedulerDbFile(dir))).toBe(true);
 			fault.stage = "";
 			await mutate();
 			expect(disk()).not.toBe(bytes);
@@ -105,6 +96,7 @@ describe.each(["write", "rename"])("scheduler persistence failure: %s", (stage) 
 			const notify = vi.fn();
 			const store = new SchedulerStore(dir, {
 				notify,
+				beforePersist,
 				...(mode === "missing executor"
 					? {}
 					: {
@@ -139,6 +131,7 @@ describe.each(["write", "rename"])("scheduler persistence failure: %s", (stage) 
 			release = resolve;
 		});
 		const store = new SchedulerStore(dir, {
+			beforePersist,
 			executor: async () => {
 				await gate;
 				return { ok: true };
@@ -167,7 +160,7 @@ describe.each(["write", "rename"])("scheduler persistence failure: %s", (stage) 
 	it("timer advances only memory after disk failure and does not retry on subsequent ticks", async () => {
 		const executor = vi.fn(async () => ({ ok: true }));
 		const notify = vi.fn();
-		const store = new SchedulerStore(dir, { executor, notify });
+		const store = new SchedulerStore(dir, { executor, notify, beforePersist });
 		await store.upsert(base);
 		const bytes = disk();
 		fault.stage = stage;
@@ -212,7 +205,7 @@ describe.each(["write", "rename"])("scheduler persistence failure: %s", (stage) 
 				await gate;
 				return { ok: true };
 			});
-			const store = new SchedulerStore(dir, { executor });
+			const store = new SchedulerStore(dir, { executor, beforePersist });
 			await store.upsert(base);
 			store.start();
 			try {
@@ -251,6 +244,7 @@ it("catch-up handles failed persistence even if the notification callback throws
 	const executor = vi.fn(async () => ({ ok: true }));
 	const store = new SchedulerStore(dir, {
 		executor,
+		beforePersist,
 		notify: () => {
 			throw new Error("notification failed");
 		},

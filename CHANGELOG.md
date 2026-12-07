@@ -12,6 +12,38 @@
 
 暂无未发布内容。
 
+## [0.131.1] - 2026-12-07
+
+### Added
+
+- **模型使用频次服务端持久化与选择器排序**：新增 `server/model-usage-store.ts` 与 `server/model-usage-routes.ts`（版本化文档 `model-usage.json`），将模型使用频次从浏览器缓存迁至数据目录持久化；优化 `UniversalModelPicker` 下拉交互、高亮态与常用模型展示。
+- **侧栏智能体会话徽标**：侧栏对话行与历史行新增 Bot（智能体）徽标提示（`lpBadgeBot`）及对应样式。
+- **红果观看记录续播**：观看记录列表支持续播，剧场首屏提供「继续观看」入口。
+
+### Changed
+
+- **定时调度与草稿箱持久化升级**：引入 `croner` 重构 `scheduler-tasks` 与 `plugin-schedule` 的 cron 调度、认领与唤醒投递逻辑；`composer-drafts` 迁移至 SQLite（`node:sqlite` WAL 模式）存储草稿；同步完善后台任务、会话排序与文件预览的本地校验。
+
+### Fixed
+
+- **单源收口与运行态修复**：
+  - 抽出零依赖主题存储键单源，修复 Hub 门户主题桥接（#1121）。
+  - 面板喂轮标为 `source: rpc`，非全局安装拒绝执行 `keel upgrade`（#1122, #1119）。
+  - 引入 `TranscriptLease` 租约单源、转录所有权单源与过户 fail-closed（#1118），以及终态收口单源实现一 run 一条通知（#1120）。
+  - 失效插件门面调用拒而不抛，引入门面函数缓存（#1116）。
+  - 布局几何权威收口，超长消息按块切分（#1117）；Windows 命令翻译收口至 `command-spawn`（#1115）。
+  - 清理 `topbar.css` 未定义 CSS 变量 `--bg-hover` 并同步 12 个语言包。
+
+<!-- auto-i18n:start -->
+
+### i18n
+
+- 前端新增 key（3）：`bgTaskCleanupNow`、`bgTaskCleanupNowHint`、`lpBadgeBot`
+- 前端中文变更（2）：`bgTaskCleanup`、`bgTaskCleanupHint`
+- 前端英文变更（2）：`bgTaskCleanup`、`bgTaskCleanupHint`
+
+<!-- auto-i18n:end -->
+
 ## [0.131.0] - 2026-12-06
 
 ### Added
@@ -2872,7 +2904,8 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.90.1]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.1
 [0.90.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.0
 [0.89.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.89.0
-[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.131.0...main
+[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.131.1...main
+[0.131.1]: https://github.com/xing-shuyin/keel/releases/tag/v0.131.1
 [0.131.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.131.0
 [0.130.1]: https://github.com/xing-shuyin/keel/releases/tag/v0.130.1
 [0.130.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.130.0

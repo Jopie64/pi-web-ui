@@ -376,22 +376,27 @@ export function Dropdown({
 export function DropdownItem({
 	active,
 	disabled = false,
+	className,
 	title,
+	onMouseEnter,
 	onClick,
 	children,
 }: {
 	active?: boolean;
 	disabled?: boolean;
+	className?: string;
 	title?: string;
+	onMouseEnter?: () => void;
 	onClick: () => void;
 	children: ReactNode;
 }) {
 	return (
 		<button
 			type="button"
-			className={`dd-item ${active ? "active" : ""}`}
+			className={`dd-item ${active ? "active" : ""}${className ? ` ${className}` : ""}`}
 			disabled={disabled}
 			title={title}
+			onMouseEnter={onMouseEnter}
 			onClick={onClick}
 		>
 			{children}

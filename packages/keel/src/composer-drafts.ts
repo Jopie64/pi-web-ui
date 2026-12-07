@@ -1,6 +1,6 @@
-import { readFileSync, renameSync } from "node:fs";
-import { basename, resolve } from "node:path";
-import { createSerializedJsonWriter, type SerializedJsonWriter } from "./serialized-json-writer.js";
+import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 export const DRAFT_TEXT_MAX = 20_000;
 export const DRAFT_TTL_MS = 30 * 24 * 3600 * 1000;
@@ -31,31 +31,60 @@ function isValidDraft(d: unknown): d is ComposerDraft {
 	return typeof o.text === "string" && typeof o.ts === "number" && typeof o.updatedAt === "number";
 }
 
+function toDraftDbPath(filePath: string): string {
+	const abs = resolve(filePath);
+	if (/\.db$/i.test(abs)) return abs;
+	return `${abs.replace(/\.json$/i, "")}.db`;
+}
+
+function openDraftsDb(dbPath: string): DatabaseSync {
+	mkdirSync(dirname(dbPath), { recursive: true });
+	const db = new DatabaseSync(dbPath);
+	db.exec(`
+		PRAGMA journal_mode = WAL;
+		PRAGMA synchronous = NORMAL;
+		CREATE TABLE IF NOT EXISTS composer_drafts (
+			session_id TEXT PRIMARY KEY,
+			text TEXT NOT NULL,
+			ts INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL
+		);
+	`);
+	return db;
+}
+
 interface DraftFileState {
 	cache: Record<string, ComposerDraft> | null;
 	clearedAt: Map<string, number>;
-	/** 同一文件只有一个写队列（多个 store 实例共用这份 state，否则并发写仍会互相覆盖）。 */
-	writer?: SerializedJsonWriter;
+	/** 同一库只允许一条串行写链（多个 store 实例共用这份 state）。 */
+	chain: Promise<unknown>;
 }
 const draftFiles = new Map<string, DraftFileState>();
 
 export class ComposerDraftsStore {
 	private readonly filePath: string;
+	private readonly dbPath: string;
 	private readonly state: DraftFileState;
 
 	constructor(filePath: string) {
 		this.filePath = resolve(filePath);
-		const key = process.platform === "win32" ? this.filePath.toLowerCase() : this.filePath;
+		this.dbPath = toDraftDbPath(this.filePath);
+		const key = process.platform === "win32" ? this.dbPath.toLowerCase() : this.dbPath;
 		let state = draftFiles.get(key);
 		if (!state) {
-			state = { cache: null, clearedAt: new Map() };
+			state = { cache: null, clearedAt: new Map(), chain: Promise.resolve() };
 			draftFiles.set(key, state);
 		}
 		this.state = state;
 	}
 
-	private async load(): Promise<Record<string, ComposerDraft>> {
-		if (this.state.cache) return this.state.cache;
+	private enqueue<T>(fn: () => T): Promise<T> {
+		const next = this.state.chain.then(fn, fn);
+		this.state.chain = next.catch(() => {});
+		return next;
+	}
+
+	private readLegacyJson(now: number): Record<string, ComposerDraft> {
 		let raw: Record<string, unknown> = {};
 		try {
 			raw = JSON.parse(readFileSync(this.filePath, "utf8")) as Record<string, unknown>;
@@ -67,33 +96,102 @@ export class ComposerDraftsStore {
 			} catch (renameError) {
 				if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw renameError;
 			}
-			raw = {};
+			return {};
 		}
 		if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid composer drafts file");
-		const now = Date.now();
 		const kept: Record<string, ComposerDraft> = {};
-		let pruned = false;
 		for (const [k, v] of Object.entries(raw)) {
-			if (!isValidDraft(v)) {
-				pruned = true;
-				continue;
-			}
-			if (now - v.updatedAt > DRAFT_TTL_MS) {
-				pruned = true;
-				continue;
-			}
+			if (!isValidDraft(v)) continue;
+			if (now - v.updatedAt > DRAFT_TTL_MS) continue;
 			kept[k] = v;
 		}
-		if (pruned) await this.persist(kept);
-		else this.state.cache = kept;
 		return kept;
 	}
 
-	private async persist(next: Record<string, ComposerDraft>): Promise<void> {
-		// 草稿是真值且写得很频（每次输入都可能落盘）：主文件必须排队写，否则并发时旧草稿会覆盖新草稿。
-		this.state.writer ??= createSerializedJsonWriter(this.filePath, { label: "composer-drafts" });
-		await this.state.writer.writeNow(next);
-		this.state.cache = next;
+	private async load(): Promise<Record<string, ComposerDraft>> {
+		if (this.state.cache) return this.state.cache;
+		return this.enqueue(() => {
+			if (this.state.cache) return this.state.cache;
+			const now = Date.now();
+			const hasDb = existsSync(this.dbPath);
+			if (!hasDb && this.filePath !== this.dbPath && existsSync(this.filePath)) {
+				const migrated = this.readLegacyJson(now);
+				const db = openDraftsDb(this.dbPath);
+				try {
+					const stmt = db.prepare(
+						"INSERT OR REPLACE INTO composer_drafts (session_id, text, ts, updated_at) VALUES (?, ?, ?, ?)",
+					);
+					db.exec("BEGIN IMMEDIATE");
+					try {
+						for (const [sid, d] of Object.entries(migrated)) {
+							stmt.run(sid, d.text, d.ts, d.updatedAt);
+						}
+						db.exec("COMMIT");
+					} catch (err) {
+						try {
+							db.exec("ROLLBACK");
+						} catch {}
+						throw err;
+					}
+				} finally {
+					db.close();
+				}
+				if (existsSync(this.filePath)) {
+					try {
+						renameSync(this.filePath, `${this.filePath}.migrated`);
+					} catch {}
+				}
+				this.state.cache = migrated;
+				return migrated;
+			}
+			let db: DatabaseSync;
+			try {
+				db = openDraftsDb(this.dbPath);
+			} catch {
+				try {
+					renameSync(this.dbPath, `${this.dbPath}.corrupt-${Date.now()}`);
+				} catch {}
+				db = openDraftsDb(this.dbPath);
+			}
+			try {
+				db.prepare("DELETE FROM composer_drafts WHERE ? - updated_at > ?").run(now, DRAFT_TTL_MS);
+				const rows = db.prepare("SELECT session_id, text, ts, updated_at FROM composer_drafts").all() as Array<{
+					session_id: string;
+					text: string;
+					ts: number;
+					updated_at: number;
+				}>;
+				const kept: Record<string, ComposerDraft> = {};
+				for (const r of rows) {
+					kept[r.session_id] = { text: r.text, ts: r.ts, updatedAt: r.updated_at };
+				}
+				this.state.cache = kept;
+				return kept;
+			} finally {
+				db.close();
+			}
+		});
+	}
+
+	private writeRow(sessionId: string, draft: ComposerDraft | null): Promise<void> {
+		return this.enqueue(() => {
+			const db = openDraftsDb(this.dbPath);
+			try {
+				if (draft) {
+					db.prepare(
+						"INSERT OR REPLACE INTO composer_drafts (session_id, text, ts, updated_at) VALUES (?, ?, ?, ?)",
+					).run(sessionId, draft.text, draft.ts, draft.updatedAt);
+				} else {
+					db.prepare("DELETE FROM composer_drafts WHERE session_id = ?").run(sessionId);
+				}
+			} finally {
+				db.close();
+			}
+			const next = { ...(this.state.cache ?? {}) };
+			if (draft) next[sessionId] = draft;
+			else delete next[sessionId];
+			this.state.cache = next;
+		});
 	}
 
 	/** 同步读内存镜像：快照构建等同步路径用（不触发磁盘读）。 */
@@ -118,30 +216,27 @@ export class ComposerDraftsStore {
 		if (!sessionId || !Number.isFinite(ts)) return;
 		const cut = this.state.clearedAt.get(sessionId);
 		if (cut !== undefined && ts <= cut) return;
-		const map = { ...(await this.load()) };
+		const map = await this.load();
 		const prev = map[sessionId];
 		if (prev && prev.ts > ts) return;
 		const norm = normalizeDraftText(text);
 		if (norm === undefined) {
 			if (map[sessionId] !== undefined) {
-				delete map[sessionId];
-				await this.persist(map);
+				await this.writeRow(sessionId, null);
 			}
 			this.state.clearedAt.set(sessionId, ts);
 			return;
 		}
 		if (prev && prev.ts === ts && prev.text === norm) return;
-		map[sessionId] = { text: norm, ts, updatedAt: Date.now() };
-		await this.persist(map);
+		await this.writeRow(sessionId, { text: norm, ts, updatedAt: Date.now() });
 	}
 
 	async clear(sessionId: string): Promise<void> {
 		if (!sessionId) return;
-		const map = { ...(await this.load()) };
+		const map = await this.load();
 		const prevTs = map[sessionId]?.ts ?? 0;
 		if (map[sessionId] !== undefined) {
-			delete map[sessionId];
-			await this.persist(map);
+			await this.writeRow(sessionId, null);
 		}
 		this.state.clearedAt.set(sessionId, Math.max(this.state.clearedAt.get(sessionId) ?? 0, prevTs, Date.now()));
 	}

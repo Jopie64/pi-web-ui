@@ -1372,6 +1372,21 @@ svg.status-spinner-right {
 	background: rgba(245, 158, 11, 0.14);
 	color: var(--amber);
 }
+.category-badge-pill.bot {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	max-width: 100%;
+	background: color-mix(in srgb, var(--accent) 14%, transparent);
+	color: var(--accent);
+}
+.category-badge-pill.bot svg {
+	flex-shrink: 0;
+}
+.category-badge-pill-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
 .category-badge-pill.tui {
 	background: rgba(255, 255, 255, 0.08);
 	color: var(--text-faint);

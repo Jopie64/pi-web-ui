@@ -74,7 +74,7 @@ describe("持久化", () => {
 			const rows = s2.list(CWD, 2000);
 			expect(rows).toHaveLength(1);
 			expect(rows[0].ownerTitle).toBe("对话A");
-			writeFileSync(file, "not json {{{");
+			writeFileSync(join(dir, "claims.db"), "not sqlite {{{");
 			expect(new ClaimStore(file).list(CWD, 2000)).toEqual([]);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });

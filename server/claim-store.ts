@@ -1,6 +1,6 @@
-import { readFileSync, unlinkSync } from "node:fs";
-import { resolve, sep } from "node:path";
-import { createSerializedJsonWriter, type SerializedJsonWriter } from "./serialized-json-writer.js";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
+import { dirname, resolve, sep } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { normalizeTouchPath, type TouchedFile } from "./conversation-touches.js";
 
 export const CLAIM_TTL_MS = 30 * 60 * 1000;
@@ -64,17 +64,41 @@ function isValidClaim(c: unknown): c is Claim {
 	);
 }
 
+function toClaimDbPath(filePath: string): string {
+	const abs = resolve(filePath);
+	if (/\.db$/i.test(abs)) return abs;
+	return `${abs.replace(/\.json$/i, "")}.db`;
+}
+
+function openClaimsDb(dbPath: string): DatabaseSync {
+	mkdirSync(dirname(dbPath), { recursive: true });
+	const db = new DatabaseSync(dbPath);
+	db.exec(`
+		PRAGMA journal_mode = WAL;
+		PRAGMA synchronous = NORMAL;
+		CREATE TABLE IF NOT EXISTS claims (
+			cwd_key TEXT NOT NULL,
+			path TEXT NOT NULL,
+			owner_conv_id TEXT NOT NULL,
+			owner_title TEXT NOT NULL,
+			note TEXT,
+			claimed_at INTEGER NOT NULL,
+			expires_at INTEGER NOT NULL,
+			PRIMARY KEY (cwd_key, path)
+		);
+		CREATE INDEX IF NOT EXISTS idx_claims_owner ON claims(owner_conv_id);
+		CREATE INDEX IF NOT EXISTS idx_claims_expires ON claims(expires_at);
+	`);
+	return db;
+}
+
 export class ClaimStore {
 	private tables = new Map<string, Claim[]>();
-	/**
-	 * 认领表是真相（跨对话互斥靠它），所以 mutator 必须等到真正落盘再返回：
-	 * 否则 `new ClaimStore(同一个文件)` 会读到旧数据，互斥当场失效。
-	 * 排队与等待共用同一个队列，`list()` 里的过期清理（同步读侧）也不会逆序覆盖。
-	 */
-	private writer: SerializedJsonWriter;
+	private readonly dbPath: string;
+	private chain: Promise<unknown> = Promise.resolve();
 
 	constructor(private file: string) {
-		this.writer = createSerializedJsonWriter(file, { label: "claims" });
+		this.dbPath = toClaimDbPath(file);
 		this.load();
 	}
 
@@ -187,6 +211,45 @@ export class ClaimStore {
 	}
 
 	private load(): void {
+		try {
+			if (existsSync(this.dbPath)) {
+				const db = openClaimsDb(this.dbPath);
+				try {
+					const rows = db
+						.prepare("SELECT cwd_key, path, owner_conv_id, owner_title, note, claimed_at, expires_at FROM claims")
+						.all() as Array<{
+						cwd_key: string;
+						path: string;
+						owner_conv_id: string;
+						owner_title: string;
+						note: string | null;
+						claimed_at: number;
+						expires_at: number;
+					}>;
+					for (const r of rows) {
+						let list = this.tables.get(r.cwd_key);
+						if (!list) {
+							list = [];
+							this.tables.set(r.cwd_key, list);
+						}
+						list.push({
+							path: r.path,
+							ownerConvId: r.owner_conv_id,
+							ownerTitle: r.owner_title,
+							...(typeof r.note === "string" && r.note ? { note: r.note } : {}),
+							claimedAt: r.claimed_at,
+							expiresAt: r.expires_at,
+						});
+					}
+				} finally {
+					db.close();
+				}
+				return;
+			}
+		} catch {
+			this.tables.clear();
+			return;
+		}
 		let raw = "";
 		try {
 			raw = readFileSync(this.file, "utf8");
@@ -205,24 +268,60 @@ export class ClaimStore {
 				}));
 				if (valid.length > 0) this.tables.set(key, valid);
 			}
+			if (this.tables.size > 0 && this.file !== this.dbPath) {
+				this.writeAllToDb(this.tables);
+				try {
+					renameSync(this.file, `${this.file}.migrated`);
+				} catch {}
+			}
 		} catch {
 			this.tables.clear();
 		}
 	}
 
-	private snapshot() {
-		return { version: CLAIMS_FILE_VERSION, tables: Object.fromEntries(this.tables) };
+	private writeAllToDb(snapshot: Map<string, Claim[]>): void {
+		const db = openClaimsDb(this.dbPath);
+		try {
+			const ins = db.prepare(
+				"INSERT INTO claims (cwd_key, path, owner_conv_id, owner_title, note, claimed_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+			);
+			db.exec("BEGIN IMMEDIATE");
+			try {
+				db.exec("DELETE FROM claims");
+				for (const [key, list] of snapshot) {
+					for (const c of list) {
+						ins.run(key, c.path, c.ownerConvId, c.ownerTitle, c.note ?? null, c.claimedAt, c.expiresAt);
+					}
+				}
+				db.exec("COMMIT");
+			} catch (err) {
+				try {
+					db.exec("ROLLBACK");
+				} catch {}
+				throw err;
+			}
+		} finally {
+			db.close();
+		}
 	}
 
 	/** 真值落盘：等到写完才返回（失败静默，与原契约一致）。 */
-	private async save(): Promise<void> {
-		try {
-			await this.writer.writeNow(this.snapshot());
-		} catch {
-			// 串行队列的链一经拒绝就永久拒绝（见 `serialized-json-writer`）：换一条新链，
-			// 否则一次磁盘抖动之后所有认领都静默落不了盘。
-			this.writer = createSerializedJsonWriter(this.file, { label: "claims" });
+	private save(): Promise<void> {
+		const snapshot = new Map<string, Claim[]>();
+		for (const [k, list] of this.tables) {
+			snapshot.set(
+				k,
+				list.map((c) => ({ ...c })),
+			);
 		}
+		const run = () => {
+			try {
+				this.writeAllToDb(snapshot);
+			} catch {}
+		};
+		const chained = this.chain.then(run, run);
+		this.chain = chained.catch(() => {});
+		return chained;
 	}
 
 	/** 读侧触发的清理：排队写，不等待。 */

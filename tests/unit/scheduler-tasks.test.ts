@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -8,6 +9,7 @@ import {
 	describeIntervalMs,
 	normalizeSchedulerInput,
 	sameSessionFile,
+	schedulerDbFile,
 } from "../../server/scheduler-tasks.js";
 
 /**
@@ -166,9 +168,7 @@ describe("SchedulerStore", () => {
 	});
 
 	it("坏文件当空表（不抛错）", async () => {
-		const s = new SchedulerStore(dir, {});
-		await s.upsert({ ...BASE, id: "a" });
-		writeFileSync(join(dir, "scheduler-tasks.json"), "{broken");
+		writeFileSync(schedulerDbFile(dir), "not-a-sqlite-db");
 		const s2 = new SchedulerStore(dir, {});
 		s2.load();
 		expect(s2.list()).toHaveLength(0);
@@ -221,19 +221,33 @@ describe("SchedulerStore", () => {
 		expect(s2.list()[0]!.conversationId).toBe("c9");
 	});
 
-	it("issue #231：老文件无 sessionFile 照读（默认空串，不炸）", async () => {
-		const s = new SchedulerStore(dir, {});
-		await s.upsert({ ...BASE, id: "a", conversationId: "c1" });
-		const raw = JSON.parse(readFileSync(join(dir, "scheduler-tasks.json"), "utf8")) as {
-			tasks: Record<string, Record<string, unknown>>;
-		};
-		delete raw.tasks["a"]!["sessionFile"];
-		writeFileSync(join(dir, "scheduler-tasks.json"), JSON.stringify(raw));
-		const s2 = new SchedulerStore(dir, {});
-		s2.load();
-		expect(s2.list()).toHaveLength(1);
-		expect(s2.list()[0]!.sessionFile).toBe("");
-		expect(s2.list()[0]!.conversationId).toBe("c1");
+	it("issue #231：老文件无 sessionFile 照读（迁移到 SQLite 默认空串，不炸）", async () => {
+		const legacyDir = mkdtempSync(join(tmpdir(), "sched-legacy-"));
+		try {
+			const now = Date.now();
+			writeFileSync(
+				join(legacyDir, "scheduler-tasks.json"),
+				JSON.stringify({
+					v: 1,
+					tasks: {
+						a: {
+							...BASE,
+							id: "a",
+							conversationId: "c1",
+							createdAt: now,
+							updatedAt: now,
+						},
+					},
+				}),
+			);
+			const s2 = new SchedulerStore(legacyDir, {});
+			s2.load();
+			expect(s2.list()).toHaveLength(1);
+			expect(s2.list()[0]!.sessionFile).toBe("");
+			expect(s2.list()[0]!.conversationId).toBe("c1");
+		} finally {
+			rmSync(legacyDir, { recursive: true, force: true });
+		}
 	});
 
 	it("runNow 无 executor 记失败（不抛错）", async () => {
@@ -305,10 +319,19 @@ describe("SchedulerStore", () => {
 			},
 		});
 		await s.upsert({ ...BASE, id: "a", graphId: "exists" });
-		const before = readFileSync(join(dir, "scheduler-tasks.json"), "utf8");
+		const readDbGraphId = () => {
+			const db = new DatabaseSync(schedulerDbFile(dir));
+			try {
+				return (db.prepare("SELECT graph_id FROM scheduler_tasks WHERE id = 'a'").get() as { graph_id: string })
+					.graph_id;
+			} finally {
+				db.close();
+			}
+		};
+		expect(readDbGraphId()).toBe("exists");
 		await expect(s.upsert({ ...BASE, id: "a", graphId: "missing" })).rejects.toThrow("missing graph");
 		expect(s.list()[0].graphId).toBe("exists");
-		expect(readFileSync(join(dir, "scheduler-tasks.json"), "utf8")).toBe(before);
+		expect(readDbGraphId()).toBe("exists");
 		const restored = new SchedulerStore(dir, {
 			validateTask: () => {
 				throw new Error("offline");
@@ -484,5 +507,95 @@ describe("SchedulerStore", () => {
 		await flushDisk(() => !s.list()[0]!.running);
 		expect(s.list()[0]!.running).toBe(false);
 		expect(s.list()[0]!.nextFire).toBe(next0 + 30 * 60 * 1000);
+	});
+
+	it("timezone：校验非法时区并按指定 IANA 时区计算下次触发", async () => {
+		expect(() => normalizeSchedulerInput({ ...BASE, timezone: "Invalid/Zone" })).toThrow();
+		const t = normalizeSchedulerInput({ ...BASE, timezone: "UTC" });
+		expect(t.timezone).toBe("UTC");
+		const from = Date.UTC(2026, 8, 20, 0, 0, 0);
+		expect(computeNextFire(t, from)).toBe(Date.UTC(2026, 8, 20, 9, 0, 0));
+		const sh = normalizeSchedulerInput({ ...BASE, timezone: "Asia/Shanghai" });
+		expect(computeNextFire(sh, from)).toBe(Date.UTC(2026, 8, 20, 1, 0, 0));
+	});
+
+	it("并发上限：tick 超过 maxConcurrentRuns 时顺延剩余任务到下一次 tick", async () => {
+		const started: string[] = [];
+		const releases = new Map<string, () => void>();
+		const s = new SchedulerStore(dir, {
+			maxConcurrentRuns: 2,
+			executor: (task) =>
+				new Promise((resolve) => {
+					started.push(task.id);
+					releases.set(task.id, () => resolve({ ok: true }));
+				}),
+		});
+		await s.upsert({ ...BASE, id: "t1", kind: "interval", spec: "60000" });
+		await s.upsert({ ...BASE, id: "t2", kind: "interval", spec: "60000" });
+		await s.upsert({ ...BASE, id: "t3", kind: "interval", spec: "60000" });
+		const due = Math.max(...s.list().map((t) => t.nextFire!));
+
+		await s.tick(due);
+		await flushDisk(() => started.length === 2);
+		expect(started).toEqual(["t1", "t2"]);
+
+		// 释放 t1 后，下一次 tick 应补跑 t3
+		releases.get("t1")!();
+		await flushDisk(() => !s.list().find((t) => t.id === "t1")!.running);
+
+		await s.tick(due);
+		await flushDisk(() => started.length === 3);
+		expect(started).toEqual(["t1", "t2", "t3"]);
+
+		releases.get("t2")!();
+		releases.get("t3")!();
+		await flushDisk(() => s.list().every((t) => !t.running));
+	});
+
+	it("单次执行硬超时：卡死任务触发 AbortSignal、记失败并释放 running", async () => {
+		let aborted = false;
+		const s = new SchedulerStore(dir, {
+			maxRunMs: 30,
+			executor: (_task, ctx) =>
+				new Promise(() => {
+					ctx?.signal?.addEventListener("abort", () => {
+						aborted = true;
+					});
+				}),
+		});
+		await s.upsert({ ...BASE, id: "hang-1", kind: "interval", spec: "60000" });
+		const res = await s.runNow("hang-1");
+		expect(res.ok).toBe(false);
+		expect(res.error).toContain("超时");
+		expect(aborted).toBe(true);
+		const view = s.list()[0]!;
+		expect(view.running).toBe(false);
+		expect(view.lastRun?.ok).toBe(false);
+	});
+
+	it("单定时器按最近 nextFire 精确触发（无需 10s 轮询等待）", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
+		try {
+			const fired: string[] = [];
+			const s = new SchedulerStore(dir, {
+				executor: async (task) => {
+					fired.push(task.id);
+					return { ok: true };
+				},
+			});
+			await s.upsert({ ...BASE, id: "exact-1", kind: "interval", spec: "75000" });
+			s.start();
+			try {
+				await vi.advanceTimersByTimeAsync(74_999);
+				expect(fired).toEqual([]);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(fired).toEqual(["exact-1"]);
+			} finally {
+				s.stop();
+			}
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });

@@ -1665,6 +1665,7 @@
 	"lpCollapsedHistory": "+ {n} history items hidden",
 	"lpBadgeFork": "Fork",
 	"lpBadgeScheduler": "Scheduled",
+	"lpBadgeBot": "Agent",
 	"lpChannelWechat": "WeChat",
 	"lpChannelFeishu": "Feishu",
 	"lpChannelDingtalk": "DingTalk",

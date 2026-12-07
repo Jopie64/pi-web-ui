@@ -87,12 +87,14 @@ describe("ComposerDraftsStore", () => {
 	it("文件损坏/脏条目不崩，读到即清扫", async () => {
 		const dir = mkdtempSync(join(tmpdir(), "drafts-"));
 		const file = join(dir, "composer-drafts.json");
-		const store = new ComposerDraftsStore(file);
-		await store.save("ok", "v", Date.now());
-		const raw = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-		raw.junk = 42;
-		raw.old = { text: "o", ts: 1, updatedAt: 1 };
-		writeFileSync(file, JSON.stringify(raw));
+		writeFileSync(
+			file,
+			JSON.stringify({
+				ok: { text: "v", ts: 1, updatedAt: Date.now() },
+				junk: 42,
+				old: { text: "o", ts: 1, updatedAt: 1 },
+			}),
+		);
 		const s2 = new ComposerDraftsStore(file);
 		expect(await s2.get("ok")).toEqual({ text: "v", ts: expect.any(Number) });
 		expect(await s2.get("junk" as string)).toBeUndefined();
