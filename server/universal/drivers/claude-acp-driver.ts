@@ -80,9 +80,6 @@ export class ClaudeAcpDriver extends AcpAgentDriver {
 		// 轮中插队由 ACP 基类按 `initialize._meta.steering.supported` 判定，
 		// 这里不再重复声明「可能有」——广告才是唯一真相。
 		mcpTransport: "http",
-		// 系统提示词实际走能力协商（适配器广告 `sessionCapabilities.systemPrompt` 就由 ACP 层随会话发，
-		// 否则回落 turn-prefix），这个字段只是历史标注，没有读者；保留值不动，免得误读成「只能用 turn-prefix」。
-		systemPromptChannel: "turn-prefix",
 	};
 
 	private readonly agentDir: string;
