@@ -466,7 +466,7 @@ export const LeftPanel = memo(function LeftPanel({
 	};
 
 	const renderSection = (key: LpSectionKey): React.ReactNode => {
-		return key === "projects" || key === "convs" || key === "sessions"
+		return key === "groups" || key === "projects" || key === "convs" || key === "sessions"
 			? sectionNodes[key]
 			: renderPluginSection(key, sectionHeader);
 	};
