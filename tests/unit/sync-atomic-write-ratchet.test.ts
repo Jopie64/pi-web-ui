@@ -32,7 +32,6 @@ const ALLOWED: Record<string, number> = {
 	"server/atomic-file.ts": 1,
 
 	// 启动期一次性引导 / SDK 补丁：发生在 HTTP/WS 开始服务之前，不存在「请求被阻塞」。
-	"server/ensure-bash.ts": 1,
 	"server/patch-node-pty.ts": 1,
 	"server/patch-remote-catalog.ts": 1,
 

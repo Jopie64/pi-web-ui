@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { resolveDefaultDataDir } from "../shared/data-dir.js";
-import { writeAtomicSync } from "./atomic-file.js";
+import { writeAtomic } from "./atomic-file.js";
 import { runProcess } from "./run-process.js";
 
 /** busybox-w32（GPL-2.0）固定版本：升级必须同时换 url 与 sha256，否则安装期与运行期会各拿一份。 */
@@ -101,7 +101,7 @@ export async function installWindowsBash(
 	const digest = createHash("sha256").update(bytes).digest("hex");
 	if (digest !== BUSYBOX_PIN.sha256) return { ok: false, reason: "sha256-mismatch" };
 	try {
-		writeAtomicSync(target, bytes);
+		await writeAtomic(target, bytes);
 	} catch (error) {
 		return { ok: false, reason: `write-failed: ${error instanceof Error ? error.message : String(error)}` };
 	}
