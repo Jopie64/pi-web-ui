@@ -60,6 +60,24 @@ export interface CompactionMarkerPort {
 	consume(file: string): CompactionMark | undefined;
 }
 
+/**
+ * 打开会话时的那句「上次压缩被中断」（#1042）：标注与文案都归压缩这一层，会话装配只负责发。
+ * 读完即删（`consume`），`null` = 上次没有被打断。
+ */
+export function interruptedCompactionNotice(
+	marker: CompactionMarkerPort | undefined,
+	file: string | undefined,
+): { type: "notice"; level: "warning"; text: string; textEn: string } | null {
+	const interrupted = marker?.consume(file ?? "");
+	if (!interrupted) return null;
+	return {
+		type: "notice",
+		level: "warning",
+		text: `上次的上下文压缩被中断（${interrupted.reason}），已重新打开会话`,
+		textEn: `The previous context compaction was interrupted (${interrupted.reason}); the session was reopened`,
+	};
+}
+
 /** SDK 的 `queue_update`（插话/跟进队列的唯一真相，#1055）→ 对话排队镜像；返回是否处理了该事件。 */
 export function applyQueueUpdateEvent(conv: Conversation, event: unknown): boolean {
 	const e = event as { type?: string; steering?: readonly string[]; followUp?: readonly string[] };

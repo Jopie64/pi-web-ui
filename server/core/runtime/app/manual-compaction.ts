@@ -111,6 +111,24 @@ export function restoreManualCompaction(
 	return restored;
 }
 
+/**
+ * 会话打开时把上次没执行完的请求读回来（句读即删）的「要不要告诉用户」那一半。
+ *
+ * 提示文案跟这个特性放在一起（单源）：会话装配那边只负责发，不再抄一份字符串。
+ * 返回 `null` = 没有待补做的条目。
+ */
+export function restorePendingCheckpointNotice(
+	conv: Conversation,
+	file: string | undefined,
+	store?: PendingCheckpointStorePort,
+): { text: string; textEn: string } | null {
+	if (!restoreManualCompaction(conv, file, store)) return null;
+	return {
+		text: "上次登记的上下文压缩还没执行，将在本轮结束后补做",
+		textEn: "The compaction registered earlier never ran; it will be applied after the next turn",
+	};
+}
+
 export function hasManualCompaction(conv: Conversation): boolean {
 	return pending.has(conv);
 }

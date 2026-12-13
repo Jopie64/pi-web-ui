@@ -22,9 +22,13 @@ import type { BashKills } from "../domains/background/index.js";
 import { terminalBashOption } from "./terminal-bash-wiring.js";
 import { gateConversationPreset } from "./preset-handlers.js";
 import { subscribePluginSessionEvents } from "./plugin-engine-hooks.js";
-import { bindSessionFileWithNotice, subscribeSessionCompactionAndRetry } from "./session-compaction.js";
+import {
+	bindSessionFileWithNotice,
+	interruptedCompactionNotice,
+	subscribeSessionCompactionAndRetry,
+} from "./session-compaction.js";
 import { createToolGating } from "./tool-gating.js";
-import { hasManualCompaction, restoreManualCompaction, takePendingCheckpoint } from "./manual-compaction.js";
+import { hasManualCompaction, restorePendingCheckpointNotice, takePendingCheckpoint } from "./manual-compaction.js";
 import { compactionKeysChanged, gatingKeysChanged, pluginKeysChanged } from "./engine-sessions-settings-keys.js";
 import { SessionRegistry } from "./session-registry.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
@@ -487,27 +491,15 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				const sessionFile = opened.sessionFile ?? conv.meta.sessionFile;
 				restoreTranscriptTitle(conv, opened.title, runtime.options.clock.now());
 				// 上次压缩在进程死掉时没走完（#1042）：打开时提示一句，读完即删（只说一次）。
-				const interrupted = deps.compactionMarker?.consume(sessionFile ?? "");
-				if (interrupted && !deps.transport.isClosed()) {
-					deps.transport.send({
-						type: "notice",
-						level: "warning",
-						text: `上次的上下文压缩被中断（${interrupted.reason}），已重新打开会话`,
-						textEn: `The previous context compaction was interrupted (${interrupted.reason}); the session was reopened`,
-					});
-				}
+				const interruptedNotice = interruptedCompactionNotice(deps.compactionMarker, sessionFile);
+				if (interruptedNotice && !deps.transport.isClosed()) deps.transport.send(interruptedNotice);
 				runtime.noteSessionFile(opened.sessionFile, conv.meta.cwd);
 				faces.settingsFrame?.applySessionOverrides?.(opened.session);
 				// 登记了但没来得及压的 checkpoint（进程在「工具返回 → 压缩开始」那几毫秒里被杀）：
-				// 读回来当 pending，不关门、不立刻压——没回合可压就等下一轮，有回合就下一次收口补做。
-				const restored = restoreManualCompaction(conv, sessionFile, deps.pendingCheckpoint);
-				if (restored && !deps.transport.isClosed()) {
-					deps.transport.send({
-						type: "notice",
-						level: "info",
-						text: "上次登记的上下文压缩还没执行，将在本轮结束后补做",
-						textEn: "The compaction registered earlier never ran; it will be applied after the next turn",
-					});
+				// 读回来当 pending，**不关门**——没回合可压就等下一轮，有回合就下一次收口补做。
+				const restoredNotice = restorePendingCheckpointNotice(conv, sessionFile, deps.pendingCheckpoint);
+				if (restoredNotice && !deps.transport.isClosed()) {
+					deps.transport.send({ type: "notice", level: "info", ...restoredNotice });
 				}
 				// 压缩正文单源：模型自写的 checkpoint 交给会话上的压缩补丁——压缩时直接取走当结果，
 				// 不另发摘要请求；排队期间自动阈值压缩让位（一次请求只压一次）。

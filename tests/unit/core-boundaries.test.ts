@@ -37,6 +37,10 @@ const LEGACY_LEAF_BUDGET: Record<string, number> = {
 	// 分发表的装配面：一张平铺的接线表（bg-task / note-delivery / 会话实体都在这里汇合）。
 	// 拆开只会把同一份接线撒到多个文件，所以留在这里，但只许降。
 	"server/core/runtime/app/dispatch-handlers.ts": 610,
+	// 会话打开/切换的接线面（迁移前 598）：加「待补做的 checkpoint 读回」后 613，
+	// 已把两条压缩提示的文案与判据分别抽回 manual-compaction / session-compaction（→605）。
+	// 剩下的都是装配接线（deps 端口 × 门面），反向拆只会导出更多私有面；上限钉死，只许降。
+	"server/core/runtime/app/engine-sessions.ts": 605,
 };
 
 /** 只允许这些路径碰 SDK 与喂轮出口；其余层只认 `contracts/session.ts` 的窄面。 */
