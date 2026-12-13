@@ -166,6 +166,26 @@ export function shouldCarryOverDraft(
 	return true;
 }
 
+/**
+ * 作用域**第一次拿到会话身份**（`null → 真实 id`）时，要不要把输入框里已有的东西收编进这条会话的草稿。
+ *
+ * 为什么不能当成「切会话」清空：新对话的首屏快照可能比用户打字 / 贴附件慢一拍。
+ * 那一下的作用域变化是 `null → id`，对话还是同一条、输入框里的东西也是同一条输入，
+ * 按切会话清掉就是「刚贴的文件凭空消失」（E2E 上表现为 60s 定位不到移除键，
+ * 真机上就是用户白贴一次）。
+ *
+ * 只认「从无身份→有身份」这一步，且必须**已经动过输入框**；其余作用域变化（换会话、回大厅）照旧清空。
+ * 注意：调用方还要排除「挂载后的首次运行」——那时用户还没机会动输入框，已有的附件来自草稿恢复，
+ * 不该被当成收编（否则启动会多发一条 `draft_update`）。
+ */
+export function shouldAdoptFirstIdentity(input: {
+	previousScope: string | null;
+	nextScope: string | null;
+	touched: boolean;
+}): boolean {
+	return input.previousScope === null && input.nextScope !== null && input.touched;
+}
+
 export function shouldPreserveDraftOnSwitch(
 	pendingCarry: { text?: string; attachments?: DraftAttachmentRef[] } | string | null | undefined,
 	userEditedAfterSwitch: boolean,

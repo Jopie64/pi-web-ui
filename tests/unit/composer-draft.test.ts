@@ -5,6 +5,7 @@ import {
 	applyTemplateFill,
 	mergeRecalledDraft,
 	selectDraftToRestore,
+	shouldAdoptFirstIdentity,
 	shouldCarryOverDraft,
 	shouldPreserveDraftOnSwitch,
 	shouldConfirmTemplateFill,
@@ -310,5 +311,23 @@ describe("draftAttachmentRef / toDraftAttachments（草稿只存引用）", () =
 		expect(
 			draftAttachmentRef({ path: "", name: "对话A", mode: "conversation", conversationId: "c1" })?.conversationId,
 		).toBe("c1");
+	});
+});
+
+describe("新对话落身份时收编输入框（不是切会话）", () => {
+	it("无身份 → 有身份，且用户已经动过输入框：收编，不清空", () => {
+		// 首屏快照比用户打字/贴附件慢一拍时，作用域会从 null 变成真实 id；
+		// 那一拍若按「切会话」清空，刚贴的附件 / 刚打的字就凭空消失。
+		expect(shouldAdoptFirstIdentity({ previousScope: null, nextScope: "conv|sess", touched: true })).toBe(true);
+	});
+
+	it("没动过输入框就照旧清空（新对话、没草稿）", () => {
+		expect(shouldAdoptFirstIdentity({ previousScope: null, nextScope: "conv|sess", touched: false })).toBe(false);
+	});
+
+	it("换会话 / 回大厅 / 一直是同一作用域都不算收编", () => {
+		expect(shouldAdoptFirstIdentity({ previousScope: "a", nextScope: "b", touched: true })).toBe(false);
+		expect(shouldAdoptFirstIdentity({ previousScope: "a", nextScope: null, touched: true })).toBe(false);
+		expect(shouldAdoptFirstIdentity({ previousScope: "a", nextScope: "a", touched: true })).toBe(false);
 	});
 });

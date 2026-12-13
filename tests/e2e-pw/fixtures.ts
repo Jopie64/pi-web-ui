@@ -73,7 +73,8 @@ export const test = base.extend<KeelFixture>({
 		try {
 			await use(dir);
 		} finally {
-			rmSync(dir, { recursive: true, force: true });
+			// 服务进程刚被 kill，句柄未必立刻释放：Windows 上直接删会 EPERM（与单测同一套退避参数）。
+			rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 		}
 	},
 
@@ -148,7 +149,7 @@ export const test = base.extend<KeelFixture>({
 		} finally {
 			if (server.pid) killTree(server.pid);
 			freePort(port);
-			rmSync(rootDir, { recursive: true, force: true });
+			rmSync(rootDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 		}
 	},
 });

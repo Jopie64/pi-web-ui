@@ -4,6 +4,7 @@ import { getLastSessionSwitchTime, restoreComposerAttachments } from "../../comp
 import {
 	fromDraftAttachments,
 	selectDraftToRestore,
+	shouldAdoptFirstIdentity,
 	shouldPreserveDraftOnSwitch,
 	toDraftAttachments,
 	type DraftAttachment,
@@ -81,6 +82,8 @@ export function useComposerDraft({
 	const appliedDraftTsRef = useRef(0);
 	const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const draftScopeRef = useRef<string | null>(null);
+	/** 作用域 effect 是否已经跑过：首次运行是「挂载」，不是切换。 */
+	const scopeInitializedRef = useRef(false);
 	const pendingCarryOverRef = useRef<{
 		text: string;
 		attachments: DraftAttachmentRef[];
@@ -230,6 +233,11 @@ export function useComposerDraft({
 	}, [draftSessionKey]);
 
 	useEffect(() => {
+		// 上一次的作用域要先取出来：`null → 真实 id` 是新对话落身份，不是换会话。
+		const previousScope = draftScopeRef.current;
+		// 第一次跑只是「挂载时把作用域写进去」，不是切换（挂载时用户还没机会动输入框）。
+		const transitionedScope = scopeInitializedRef.current;
+		scopeInitializedRef.current = true;
 		draftScopeRef.current = draftSessionKey;
 		const carryInfo = pendingCarryOverRef.current;
 		pendingCarryOverRef.current = null;
@@ -251,6 +259,23 @@ export function useComposerDraft({
 			preserveAcrossRef.current,
 		);
 
+		// 首屏快照比用户打字/贴附件慢一拍：作用域从「无身份」变成「有身份」，这还是同一段输入，
+		// 不能当成切会话清空（否则刚贴的附件、刚打的字会凭空消失）。
+		const adoptFirstIdentity =
+			transitionedScope &&
+			shouldAdoptFirstIdentity({
+				previousScope,
+				nextScope: draftSessionKey,
+				touched: touchedRef.current,
+			});
+		if (adoptFirstIdentity && !shouldPreserve) {
+			appliedDraftTsRef.current = Date.now();
+			lastEditTsRef.current = appliedDraftTsRef.current;
+			if (draftLocalKey && sessionId) {
+				persistComposerDraft(sessionId, draftLocalKey, textMirrorRef.current, lastEditTsRef.current);
+			}
+		}
+
 		if (shouldPreserve && carryText !== null && draftLocalKey && sessionId) {
 			touchedRef.current = true;
 			appliedDraftTsRef.current = Date.now();
@@ -261,7 +286,7 @@ export function useComposerDraft({
 			if (!hasExistingDraft) {
 				persistComposerDraft(sessionId, draftLocalKey, carryText, lastEditTsRef.current, carryAttachments);
 			}
-		} else {
+		} else if (!adoptFirstIdentity) {
 			touchedRef.current = false;
 			appliedDraftTsRef.current = 0;
 			textMirrorRef.current = "";

@@ -12,15 +12,19 @@ test.describe("输入框日常路径（迁移自 02-chat-and-composer）", () =>
 		// 1. 输入 `/` 弹出斜杠命令菜单
 		await textarea.fill("/");
 		await expect(page.locator(".slash-menu").first()).toBeVisible({ timeout: 5_000 });
-		expect(await page.locator(".slash-item").count()).toBeGreaterThan(0);
+		// 用「看得见第一项」而不是立刻数一次：菜单与条目同一帧渲染，但固定快照的 count 不重试。
+		await expect(page.locator(".slash-item").first()).toBeVisible({ timeout: 5_000 });
 		await page.keyboard.press("Escape");
 		await textarea.fill("");
 
 		// 2. 添加本地附件并验证附件芯片渲染与移除
 		await page.locator('.inputbox input[type="file"]').first().setInputFiles(join(workDir, "hello.ts"));
-		const chip = page.locator(".attach-chip").first();
-		await expect(chip).toBeVisible({ timeout: 5_000 });
-		await page.locator(".attach-chip .attach-remove").first().click();
+		// 上传中的芯片（`.attach-chip.is-pending`）**没有**移除键：先等它就绪再点。
+		// 以前先用 `.attach-chip` 撞到 pending chip、再点 `.attach-remove`，上传慢/失败时就是一个
+		// 60s 的 `locator.click` 超时 + 快照里连芯片都没有（CI 上偶发，见 0.134.0 发版记录）。
+		const chip = page.locator(".attach-chip:not(.is-pending)").first();
+		await expect(chip).toBeVisible({ timeout: 15_000 });
+		await chip.locator(".attach-remove").click();
 		await expect(page.locator(".attach-chip")).toHaveCount(0);
 
 		// 3. 发送消息，用户气泡与助手回复均渲染
