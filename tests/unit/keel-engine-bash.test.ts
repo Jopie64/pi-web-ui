@@ -104,10 +104,11 @@ describe("Windows bash 候选单源", () => {
 	});
 
 	it("取第一条存在的；一条都没有返回 null（调用方 fail-closed）", () => {
-		const existing = new Set(["C:\\Program Files\\Git\\bin\\bash.exe"]);
-		expect(resolveWindowsBash(env, (path) => existing.has(path), dataDir)).toBe(
-			"C:\\Program Files\\Git\\bin\\bash.exe",
-		);
+		// 候选表用宿主的 `path.join` 拼（本函数只在 win32 上有意义），所以期望值也得用 join 构造：
+		// 硬编码反斜杠在 POSIX runner 上永远匹配不上（CI 上就是这么红的）。
+		const gitBash = join("C:\\Program Files", "Git", "bin", "bash.exe");
+		const existing = new Set([gitBash]);
+		expect(resolveWindowsBash(env, (path) => existing.has(path), dataDir)).toBe(gitBash);
 		expect(resolveWindowsBash({}, () => false, dataDir)).toBeNull();
 	});
 });
