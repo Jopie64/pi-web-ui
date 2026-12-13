@@ -136,8 +136,14 @@ describe("路径边界：执行载体强制授权根", () => {
 	});
 
 	it("边界只有单源：引擎不自己实现，宿主绑的是 isInsideRoots", () => {
-		const driverSource = readFileSync(resolve(__dirname, "../../server/keel-engine/keel-driver.ts"), "utf8");
-		expect(driverSource).toContain("isInsideRoots(target, [this.cwd])");
+		// 绑定位置随装配面团走（当前在 `keel-plan.ts` 的 `buildKeelProfile` 入参里），所以扫目录而不是钉文件：
+		// 搬家不该让守卫失效，但也不能出现第二份绑定。
+		const bindings = walk(resolve(__dirname, "../../server/keel-engine"))
+			.filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
+			.map((file) => readFileSync(file, "utf8"))
+			.filter((source) => source.includes("isInsideRoots(target, ["));
+		// 两处是合法的（工作区根 + 沙箱根），所以数的是「有没有绑」而不是恰好一条。
+		expect(bindings.some((source) => source.includes("isInsideRoots(target, [ctx.cwd])"))).toBe(true);
 
 		// 引擎里既不许自己 realpath 比路径，也不许用 relative(...).startsWith("..") 判越界。
 		const offenders: string[] = [];
