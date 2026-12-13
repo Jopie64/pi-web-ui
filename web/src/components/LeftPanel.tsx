@@ -29,7 +29,7 @@ import { ProjectPicker } from "./ProjectPicker.js";
 import { sessionLookupKeys } from "../session-identity";
 import { isPinnedRowVisible, isRowUnread, rowInlineEntries, type LeftPanelProps } from "../features/sidebar/model";
 import { useCollapsedSubagents } from "../features/sidebar/hooks/use-collapsed-state";
-import { HandoffMenu, type HandoffRequest } from "../features/sidebar/components/HandoffMenu";
+import { useHandoffMenu } from "../features/sidebar/hooks/use-handoff-menu";
 
 export { isPinnedRowVisible };
 export type { LeftPanelProps };
@@ -188,30 +188,8 @@ export const LeftPanel = memo(function LeftPanel({
 		projectSessionsPartial,
 	});
 
-	// 交接给其它引擎：右键菜单只负责给锚点，悬浮菜单与确认都在 HandoffMenu 里。
-	const [handoffReq, setHandoffReq] = useState<{
-		conversationId: string;
-		title: string;
-		anchor: { x: number; y: number };
-	} | null>(null);
-	const requestHandoff = useCallback(
-		(conversationId: string, anchor: { x: number; y: number }) => {
-			const title = conversations.find((conv) => conv.id === conversationId)?.title ?? "";
-			setHandoffReq({ conversationId, title, anchor });
-		},
-		[conversations],
-	);
-	const sendHandoff = useCallback(
-		(request: HandoffRequest) => {
-			panelSend({
-				type: "handoff_conversation",
-				id: request.conversationId,
-				engine: request.engine,
-				detailed: request.detailed,
-			});
-		},
-		[panelSend],
-	);
+	// 交接给其它引擎：右键菜单只给锚点，菜单本体与确认都在 hooks/use-handoff-menu 里。
+	const handoff = useHandoffMenu({ conversations, panelSend, currentEngine: engine });
 
 	const finishedSubagentCount = useCallback(
 		(list: Parameters<typeof finishedSubagentCountFor>[0], scopeId?: string) =>
@@ -233,7 +211,7 @@ export const LeftPanel = memo(function LeftPanel({
 			setRenameDraft,
 			setRenaming,
 			onUiAction,
-			onHandoff: requestHandoff,
+			onHandoff: handoff.open,
 			sessionEngine: engine,
 		},
 	);
@@ -389,7 +367,7 @@ export const LeftPanel = memo(function LeftPanel({
 		/>
 	);
 
-	const sectionNodes: Record<"projects" | "convs" | "sessions", React.ReactNode> = {
+	const sectionNodes: Record<"groups" | "projects" | "convs" | "sessions", React.ReactNode> = {
 		projects: (
 			<ProjectsSection
 				hasGroupsSection={hasGroupsSection}
@@ -473,22 +451,21 @@ export const LeftPanel = memo(function LeftPanel({
 				renderPluginRunning={renderPluginRunning}
 			/>
 		),
+		// 内建分区全在这张表里：新增一段就加一个键，别再往 renderSection 里塞 if。
+		groups: (
+			<DeviceGroupSection
+				entry={uiSections?.find((entry) => entry.id === "host:lp-groups")}
+				active={active}
+				selectedRoomId={activeGroupId}
+				flex={effFlex("groups")}
+				onCollapsedChange={setCollapseGroups}
+			/>
+		),
 		convs: null,
 		sessions: null,
 	};
 
 	const renderSection = (key: LpSectionKey): React.ReactNode => {
-		if (key === "groups") {
-			return (
-				<DeviceGroupSection
-					entry={uiSections?.find((entry) => entry.id === "host:lp-groups")}
-					active={active}
-					selectedRoomId={activeGroupId}
-					flex={effFlex("groups")}
-					onCollapsedChange={setCollapseGroups}
-				/>
-			);
-		}
 		return key === "projects" || key === "convs" || key === "sessions"
 			? sectionNodes[key]
 			: renderPluginSection(key, sectionHeader);
@@ -502,17 +479,7 @@ export const LeftPanel = memo(function LeftPanel({
 					{sashAfter.get(key) ?? null}
 				</Fragment>
 			))}
-			{handoffReq ? (
-				<HandoffMenu
-					anchor={handoffReq.anchor}
-					conversationId={handoffReq.conversationId}
-					conversationTitle={handoffReq.title}
-					currentEngine={engine ?? ""}
-					lang={typeof document !== "undefined" && document.documentElement.lang === "en" ? "en" : "zh"}
-					onSend={sendHandoff}
-					onClose={() => setHandoffReq(null)}
-				/>
-			) : null}
+			{handoff.element}
 			<ProjectPicker
 				open={projectPickerOpen}
 				initialTab={projectPickerInitialTab}
