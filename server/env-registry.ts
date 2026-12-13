@@ -54,6 +54,12 @@ export const ENV_SPECS: readonly EnvSpec[] = [
 	{ name: "PI_HUB_TEST_TMP", scope: "test" },
 	{ name: "KEEL_SUBAGENT_WAIT_CAP_SECONDS", scope: "test" },
 	{ name: "KEEL_TEST_TAKEOVER_FAIL_INSERT", scope: "test" },
+	// 手动联调脚本（`npm run verify:keel-live` / `verify:remote-ssh`）：不设就 SKIP，不是配置面。
+	{ name: "KEEL_MODEL", scope: "test" },
+	{ name: "KEEL_AGENT_DIR", scope: "test" },
+	{ name: "KEEL_SSH_URI", scope: "test" },
+	{ name: "KEEL_SSH_KEY", scope: "test" },
+	{ name: "KEEL_SSH_PASSWORD", scope: "test" },
 
 	// ── 插件私有 ─────────────────────────────────────────────────────────────
 	{ name: "PI_DB_CLIENT_NO_AUTOINSTALL", scope: "plugin" },
