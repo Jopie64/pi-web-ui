@@ -35,7 +35,9 @@ import {
 	handleAcpElicitationRequest,
 	isAcpExitCodeOnlyOutput,
 	parseAcpUsage,
+	supportsSessionSystemPrompt,
 	toAcpMcpServers,
+	withSessionSystemPrompt,
 } from "./protocol-helpers.js";
 import type {
 	AcpAvailableCommand,
@@ -120,6 +122,11 @@ interface AcpGeneration {
 	readonly rootChildOwner: Map<string, AgentEventSink>;
 	active: AcpTurnBinding | null;
 	last: AcpTurnBinding | null;
+	/**
+	 * 这一代把宿主提示词走的是会话级 `systemPrompt.append`（适配器广告了）而不是 turn-prefix。
+	 * 复用的连接沿用开代时的结论：每轮再探一次只会多一处可以不一致的地方。
+	 */
+	viaSessionSystemPrompt: boolean;
 	released: boolean;
 	releasePromise?: Promise<void>;
 	closeNotified: boolean;
@@ -1192,7 +1199,15 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 				this.noteSteeringSupport(initResult);
 				await this.beforeSessionOpen(connection, initResult);
 				const mcpServers = this.mcpServersForAgent(this.getMcpServers(cwd), initResult);
-				const sessionParams = this.getSessionParams(cwd, mcpServers);
+				// 适配器广告了会话级系统提示词就把它挂在 `session/new|load|resume` 上：拼进首条用户消息
+				// 会被引擎当会话标题，load 失败降到 `session/new` 时还会被塞进对话中间。没广告的照旧走 turn-prefix。
+				const viaSessionSystemPrompt =
+					Boolean(this.systemPromptAppendix.trim()) && supportsSessionSystemPrompt(initResult);
+				generation_.viaSessionSystemPrompt = viaSessionSystemPrompt;
+				const sessionParams = withSessionSystemPrompt(
+					this.getSessionParams(cwd, mcpServers),
+					viaSessionSystemPrompt ? this.systemPromptAppendix : "",
+				);
 				const caps = initResult.agentCapabilities;
 				const sessionCaps = caps?.sessionCapabilities ?? caps?.session_capabilities;
 				const canLoadSession =
@@ -1238,7 +1253,13 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 				}
 				if (!sessionResult) {
 					slot.origin = "fresh";
-					sessionResult = (await connection.request("session/new", sessionParams)) ?? {};
+					const created = (await connection.request<Record<string, any>>("session/new", sessionParams)) ?? {};
+					// `sessionId` 是协议必填：缺了就只能沿用上一代（可能已失效）的 id，prompt 会打进一个
+					// 不存在的会话，错误还要拖到下一轮才以别的形态冒出来。
+					if (typeof created.sessionId !== "string" || !created.sessionId) {
+						throw new Error(`${this.acpLabel} session/new returned no sessionId`);
+					}
+					sessionResult = created;
 				}
 				generation_.sessionResult = sessionResult;
 				run.slot.sessionId = String(sessionResult.sessionId ?? run.slot.sessionId);
@@ -1252,7 +1273,7 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 			// （load / resume 都可能失败回落 session/new）。复用的连接一定已有历史。
 			// 提前按 this.sessionId 猜的话，一次失败的 load 就会让宿主提示词整段丢掉——并且此后每一轮都丢。
 			let nextPromptContent: AcpContentBlock[] | null = buildAcpPromptContent(prompt, attachments, {
-				systemPromptAppendix: this.systemPromptAppendix,
+				systemPromptAppendix: generation_.viaSessionSystemPrompt ? "" : this.systemPromptAppendix,
 				hasExistingSession: reuse || slot.origin !== "fresh",
 				driverLabel: this.name,
 			});
@@ -1361,6 +1382,7 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 			rootChildOwner: new Map(),
 			active: null,
 			last: null,
+			viaSessionSystemPrompt: false,
 			released: false,
 			closeNotified: false,
 		};

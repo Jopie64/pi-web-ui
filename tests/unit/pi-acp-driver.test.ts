@@ -143,7 +143,9 @@ describe("PiAcpDriver · 独立 ACP 引擎（id: pi-acp）", () => {
 			expect.objectContaining({ label: "Pi ACP", packageNames: ["pi-acp"], installPackage: "pi-acp" }),
 		);
 		expect(spawnMock).toHaveBeenCalledWith(
-			"node",
+			// Windows 上命令翻译会把 `node` 换成绝对路径的 `node.exe`（`server/command-spawn`），
+			// 这里只钉「用 node 跑适配器入口」，不钉跑的是哪一个 node。
+			expect.stringMatching(/(^|[\\/])node(\.exe)?$/i),
 			["/opt/pi-acp/index.js"],
 			expect.objectContaining({ env: expect.objectContaining({ PI_CODING_AGENT_DIR: "/tmp/agent-dir" }) }),
 		);

@@ -24,6 +24,7 @@ import {
 	extractAcpToolOutput,
 	formatAcpPermissionResponse,
 	parseAcpUsage,
+	pickAcpPermissionOption,
 	questionsFromAcpElicitation,
 	toAcpMcpServers,
 	type AcpLaunchSpec,
@@ -230,6 +231,28 @@ describe("AcpConnection", () => {
 		await conn.cancel("sess-42", "notification");
 		expect(child.messages).toEqual([{ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "sess-42" } }]);
 		await conn.stop();
+	});
+
+	it("单行上限按字节且与分块无关：整块到达的超大消息也不能被放过", async () => {
+		for (const chunked of [false, true]) {
+			const child = makeFakeChild();
+			const conn = new AcpConnection(
+				child as any,
+				{ child: child as any, stop: child.stop, spec: { file: process.execPath, args: [], cmdLine: false } },
+				"Demo ACP",
+				() => {},
+				async () => ({}),
+			);
+			const pending = conn.request("session/prompt", {}, 0);
+			const line = `${JSON.stringify({ jsonrpc: "2.0", id: 1, result: { big: "x".repeat(9 * 1024 * 1024) } })}\n`;
+			if (chunked) {
+				for (let i = 0; i < line.length; i += 64 * 1024) child.stdout.write(line.slice(i, i + 64 * 1024));
+			} else {
+				child.stdout.write(line);
+			}
+			await expect(pending).rejects.toThrow(/exceeds limit|closed/);
+			expect(conn.isClosed).toBe(true);
+		}
 	});
 });
 
@@ -516,9 +539,88 @@ describe("ACP protocol helpers", () => {
 			outcome: { outcome: "cancelled" },
 		});
 	});
+
+	it("批准不兜到 reject_* 上：没有 allow_* 就回 cancelled", () => {
+		// 只有拒绝选项：approve 绝不能选中它（审核了放行、引擎却按拒绝执行）。
+		const onlyReject = {
+			options: [
+				{ optionId: "r1", kind: "reject_once" },
+				{ optionId: "r2", kind: "reject_always" },
+			],
+		};
+		expect(pickAcpPermissionOption(onlyReject.options, "approve")).toBeUndefined();
+		expect(formatAcpPermissionResponse(onlyReject, "approve")).toEqual({ outcome: { outcome: "cancelled" } });
+		// 没说 kind 的老适配器仍允许兜底（否则停用一切自定义 kind）。
+		expect(pickAcpPermissionOption([{ optionId: "x" }], "approve")).toBe("x");
+		// deny 反向同理：没有 reject_* 不拿 allow_* 顶。
+		expect(pickAcpPermissionOption([{ optionId: "a1", kind: "allow_once" }], "deny")).toBeUndefined();
+	});
 });
 
 describe("AcpAgentDriver", () => {
+	it("适配器广告会话级系统提示词时，提示词走 systemPrompt.append，不再拼进用户消息", async () => {
+		const sessionNewParams: any[] = [];
+		const loadParams: any[] = [];
+		const prompts: any[] = [];
+		spawnMock.mockImplementation(() =>
+			makeFakeChild((msg) => {
+				if (msg.method === "initialize") {
+					// ACP v1：`sessionCapabilities.systemPrompt` 存在即支持 append（`mode` 只列额外模式）。
+					return {
+						protocolVersion: 1,
+						agentCapabilities: {
+							loadSession: true,
+							sessionCapabilities: { systemPrompt: { mode: { override: {} } } },
+						},
+					};
+				}
+				if (msg.method === "session/new") {
+					sessionNewParams.push(msg.params);
+					return { sessionId: "sys-1" };
+				}
+				if (msg.method === "session/load") {
+					loadParams.push(msg.params);
+					return { sessionId: msg.params?.sessionId };
+				}
+				if (msg.method === "session/prompt") {
+					prompts.push(msg.params?.prompt);
+					return { stopReason: "end_turn" };
+				}
+				return undefined;
+			}),
+		);
+		const driver = new TestAcpDriver(process.cwd());
+		driver.setSystemPromptAppendix("HOST-GUIDANCE");
+		await driver.sendPrompt("hi", undefined, makeSink() as unknown as AgentEventSink);
+		expect(sessionNewParams[0].systemPrompt).toEqual({
+			mode: "append",
+			content: [{ type: "text", text: "HOST-GUIDANCE" }],
+		});
+		expect(JSON.stringify(prompts[0])).not.toContain("HOST-GUIDANCE");
+
+		// 第二回合复用同一代：不重开会话，系统提示词也没被拼进用户消息（它已经在会话里）。
+		await driver.sendPrompt("again", undefined, makeSink() as unknown as AgentEventSink);
+		expect(sessionNewParams).toHaveLength(1);
+		expect(loadParams).toHaveLength(0);
+		expect(JSON.stringify(prompts[1])).not.toContain("HOST-GUIDANCE");
+	});
+
+	it("session/new 不返回 sessionId 时报协议错，不拿上一代的 id 去发 prompt", async () => {
+		const child = makeFakeChild((msg) => {
+			if (msg.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+			if (msg.method === "session/new") return {};
+			return undefined;
+		});
+		spawnMock.mockReturnValue(child);
+		const sink = makeSink();
+		const driver = new TestAcpDriver(process.cwd());
+		await driver.resumeSession("stale-session");
+		await driver.sendPrompt("hi", undefined, sink as unknown as AgentEventSink);
+		expect(sink.onError).toHaveBeenCalledWith(
+			expect.objectContaining({ message: expect.stringContaining("no sessionId") }),
+		);
+		expect(child.messages.some((m: any) => m.method === "session/prompt")).toBe(false);
+	});
 	it("bridges session/request_permission to host approvals, streams tool updates, and exposes slash commands", async () => {
 		let pendingPromptId: number | undefined;
 		const child = makeFakeChild((msg) => {

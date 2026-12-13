@@ -55,6 +55,24 @@ export function buildAcpPromptContent(
 	return content;
 }
 
+/**
+ * 适配器广告了 `sessionCapabilities.systemPrompt` —— 按 ACP v1 schema，**广告存在即支持 `append`**
+ * （`mode` 只列额外模式，`append` 没有单独条目），而且只有广告了才允许发 `systemPrompt` 参数。
+ */
+export function supportsSessionSystemPrompt(initResult: { agentCapabilities?: unknown }): boolean {
+	const caps = initResult.agentCapabilities as Record<string, any> | undefined;
+	const sessionCaps = caps?.sessionCapabilities ?? caps?.session_caps;
+	const systemPrompt = sessionCaps?.systemPrompt;
+	return Boolean(systemPrompt && typeof systemPrompt === "object");
+}
+
+/** 把宿主提示词挂到 `session/new|load|resume` 的参数上；空串不加字段（空的 `content` 会被适配器拒）。 */
+export function withSessionSystemPrompt(params: Record<string, unknown>, appendix: string): Record<string, unknown> {
+	const text = appendix.trim();
+	if (!text) return params;
+	return { ...params, systemPrompt: { mode: "append", content: [{ type: "text", text }] } };
+}
+
 interface NormalizedOption {
 	label: string;
 	value: unknown;
@@ -524,8 +542,15 @@ export function pickAcpPermissionOption(
 		if (match) return match.optionId;
 	}
 	if (decision === "deny") return undefined;
-	const fallback = options.find((opt) => typeof opt.optionId === "string" && opt.optionId);
-	return fallback?.optionId;
+	// 批准也不兜到 reject_* 上：审核了放行、引擎却按拒绝执行，是同一种谎的两面。
+	// 只有「没说 kind」的选项（老适配器 / 自定义 kind）才允许当兜底。
+	return options.find(
+		(opt) =>
+			typeof opt.optionId === "string" &&
+			Boolean(opt.optionId) &&
+			opt.kind !== "reject_once" &&
+			opt.kind !== "reject_always",
+	)?.optionId;
 }
 
 /** Formats an ACP `session/request_permission` response from a host approval decision. */
