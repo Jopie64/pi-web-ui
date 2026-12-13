@@ -246,9 +246,9 @@ export function statsOfSession(
 		const m = (source as { model?: { provider?: unknown; id?: unknown } }).model;
 		const modelId =
 			m && typeof m.provider === "string" && typeof m.id === "string" ? `${m.provider}/${m.id}` : undefined;
-		const per = modelId ? resolveSoftCapOverride(softCapSettings.softCapByModel, modelId) : undefined;
+		const per = resolveSoftCapOverride(softCapSettings.softCapByModel, modelId);
 		const globalCap = softCapSettings.softCapTokens ?? 0;
-		const cap = per !== undefined && per > 0 ? per : globalCap > 0 ? globalCap : 0;
+		const cap = per ?? (globalCap > 0 ? globalCap : 0);
 		softCapField = { softCap: cap > 0 ? cap : null };
 	}
 	return {

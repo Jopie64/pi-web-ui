@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { FiPlus, FiX } from "react-icons/fi";
 import { useT } from "../../i18n";
-import { bareModelId, canonicalModelKey } from "../../model-key";
+import { groupModelsByProvider } from "../../model-key";
 import { formatTokenDraft, parseTokenInput } from "../../token-input";
 import type { ModelInfo, UiSettingsState } from "../../types";
 import { HintTip } from "../HintTip";
@@ -40,24 +40,9 @@ export function ContextQueueTab({
 
 	const [newCapModel, setNewCapModel] = useState<string>("");
 	const [newCapTokens, setNewCapTokens] = useState<string>("");
-	const modelGroups = useMemo(() => {
-		const groups = new Map<string, Array<{ key: string; label: string }>>();
-		for (const model of models) {
-			if (model.enabled === false) continue;
-			const bareId = bareModelId(model.id, model.provider);
-			const key = canonicalModelKey(model.provider, model.id);
-			const rows = groups.get(model.provider) ?? [];
-			rows.push({ key, label: model.name ? `${model.name} (${bareId})` : bareId });
-			groups.set(model.provider, rows);
-		}
-		return [...groups.entries()]
-			.sort(([a], [b]) => a.localeCompare(b))
-			.map(([provider, rows]) => ({
-				provider,
-				rows: rows.sort((a, b) => a.label.localeCompare(b.label)),
-			}));
-	}, [models]);
-	const showManualModel = models.length === 0;
+	const modelGroups = useMemo(() => groupModelsByProvider(models), [models]);
+	// 候选为空（没有模型，或全部被禁用）时才让人手写键，否则下拉里一个选项都没有就成了死路。
+	const showManualModel = modelGroups.length === 0;
 	const addOverride = () => {
 		const id = newCapModel.trim();
 		const n = parseTokenInput(newCapTokens);
