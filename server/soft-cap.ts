@@ -1,6 +1,6 @@
-/** 软上限的归一与生效值；按模型查表本身在 `packages/keel/src/soft-cap-match.ts`（单源）。 */
+/** 软上限的归一与生效值；按模型查表本身在 `server/core/runtime/soft-cap-match.ts`（单源）。 */
 import { DEFAULT_COMPACTION_SETTINGS } from "@earendil-works/pi-coding-agent";
-import { resolveSoftCapOverride } from "../packages/keel/src/soft-cap-match.js";
+import { resolveSoftCapOverride } from "./core/runtime/soft-cap-match.js";
 
 export const DEFAULT_COMPACTION_RESERVE_TOKENS = DEFAULT_COMPACTION_SETTINGS.reserveTokens;
 

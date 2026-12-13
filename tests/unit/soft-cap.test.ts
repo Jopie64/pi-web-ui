@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { statsOfSession } from "../../packages/keel/src/adapters/sdk/session-stats.js";
+import { statsOfSession } from "../../server/core/runtime/adapters/sdk/session-stats.js";
 import { createCoreSettingsAdapter } from "../../server/core-settings-adapter.js";
 import {
 	DEFAULT_COMPACTION_RESERVE_TOKENS,
