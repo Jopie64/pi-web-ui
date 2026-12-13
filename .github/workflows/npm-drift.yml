@@ -1,10 +1,10 @@
 name: npm drift
 
-# 为什么存在（issue #949）：发 npm 是发布流程里唯一必须本地带 OTP 手动跑的步骤，
-# tag 一推会自动出 Release 说明 / 桌面包 / 扩展，手机包有 release:check 盯着 ——
-# 唯独 npm 落后时全绿，没人发现，用户 `npm i -g pi-web-ui` 拿到的是几周前的包。
+# 为什么存在（issue #949）：npm 由 `npm-release.yml` 随 `v*` tag 自动发布（OIDC），
+# 但**它失败时其余资产照样全绿**（Release 说明 / 桌面包 / 扩展 / 手机包都有 release:check 盯）——
+# 唯独 npm 落后时没有任何信号，用户 `npm i -g keel-agent` 拿到的是几周前的包。
 # 这里每天核一次 registry 版本，漂移就当失败暴露出来（红叉 + GitHub 通知），
-# 人工发完包后自然转绿。
+# 补发完包后自然转绿。
 on:
   schedule:
     - cron: "17 3 * * *"

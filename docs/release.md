@@ -1,6 +1,9 @@
 # 发布流程
 
-> npm 发布者账号是 `xingshuyin`（`npm whoami` 验证）。`dist/server/`、`web/dist/` 被 gitignore 不进 git，但 `package.json` 的 `files` 白名单会把它们打进 npm 包；`dist/` 根目录的本地测试文件与桌面产物不进入 npm 包。`build:release`（也就是 `prepublishOnly`）会编译 P2P 助手、检查 Windows 桌面编码组件及其源码和重链接材料，再执行 `npm run build`；服务端构建先清理 `dist/server/`，避免已删除源码的旧输出留在发布包。发布前必须先准备下文所述的 Windows 构建产物。真正发出去的包由 `scripts/pack-npm.mjs` 打出（`npm pack` → 归一化 bin 可执行位 → 复查），不要裸 `npm publish`。
+> **事实源先说清楚**：发版路径以 `.github/workflows/*.yml` 的 `on:` 触发与 `package.json` 的 scripts 为准，本文只是它们的投影；砖不上的地方由 `tests/unit/release-doc-sync.test.ts` 判红（文档漏提 tag 触发的工作流、写了不存在的脚本、又把 npm 写成「必须手动发」都会直接失败）。
+> 现状是 **tag 即发版**：`v*` 一推，下面「tag 触发的五件事」并行跑，其中 npm 由 `npm-release.yml` 走 **OIDC Trusted Publishing** 自动发布（带 provenance），**本地不需要 OTP**；`npm run release:npm` 只在自动化不可用时做兜底。
+
+> npm 发布者账号是 `xingshuyin`（`npm whoami` 验证，仅在本地兜底发版时用得上）。`dist/server/`、`web/dist/` 被 gitignore 不进 git，但 `package.json` 的 `files` 白名单会把它们打进 npm 包；`dist/` 根目录的本地测试文件与桌面产物不进入 npm 包。`build:release`（也就是 `prepublishOnly`）会编译 P2P 助手、检查 Windows 桌面编码组件及其源码和重链接材料，再执行 `npm run build`；服务端构建先清理 `dist/server/`，避免已删除源码的旧输出留在发布包。发布前必须先准备下文所述的 Windows 构建产物。真正发出去的包由 `scripts/pack-npm.mjs` 打出（`npm pack` → 归一化 bin 可执行位 → 复查），不要裸 `npm publish`。
 
 ## 步骤
 
@@ -19,6 +22,7 @@
 
 # 3) 自检 + 构建
 npm run typecheck
+npm run release:pins   # 外部 pin 探活（FFmpeg / busybox / Termux / Node 镜像），腐烂早发现
 npm run build
 
 # 4) 提交（Conventional Commits：feat/fix/perf/chore(scope): 描述，说明 why）
@@ -51,11 +55,13 @@ node scripts/release-notes.mjs X.Y.Z --base v<上个版本>   # 预览（输出�
 #    若工作流仍不可用，可在本地依赖齐备后手动补发：
 # node scripts/release-notes.mjs X.Y.Z --base v<上个版本> --out /tmp/notes.md --create
 
-# 8) 发布 npm（封装里自带：构建 → 打包归一化 → 带 OTP 发布 → staged 自愈）
+# 8) npm（默认已自动：第 6 步的 tag 触发 npm-release.yml，OIDC 发布，无需 OTP）
+#    只有自动化不可用时才走下面的本地兜底（封装自带：构建 → 打包归一化 → 带 OTP 发布 → staged 自愈）。
 #    账号开了 2FA：用「绕过 2FA 的 granular token」直接 npm publish 会被 registry 降级成
 #    staged 发布（版本几分钟后才落库，期间重试只会 409 Cannot publish over previously
 #    staged version；unpublish / 改 dist-tag 更是直接 403）。走带 OTP 的封装：
 #    没 OTP 也能发（`~/.npmrc` 里那把 granular token 就够），代价是 staged：见下面「staged 发布」。
+#    已经发过的版本重跑会 409 Cannot publish over the previously published versions —— 那个红叉是正常的。
 NPM_OTP=123456 npm run release:npm     # 预检脏工作区/账号/tag + 构建 + 打包 + 带 OTP 发布 + staged 自愈
 #    只想看会打出什么（构建 + 打包 + 复查，不上传）：npm run release:npm -- --dry-run
 #    发布重试（复用现有 dist/，不再重复构建）：npm run release:npm -- --skip-build
@@ -102,8 +108,8 @@ npm run release:local -- vX.Y.Z --skip-desktop # 只打手机
 npm run release:local -- vX.Y.Z --skip-desktop --reuse-runtime  # 只打手机且不重建运行时（引擎没变时首选，几分钟）
 npm run release:local -- vX.Y.Z --no-upload    # 只打包，不碰 Release
 npm run release:local -- vX.Y.Z --portable     # 额外出便携版（内置 Git/Node，较慢）
-#    注意：上面的本地命令现在只在兜底时用；正常发版不需要跑——tag 一推，Release 说明 / 桌面三平台 /
-#    浏览器扩展 / 手机 APK 会并行自动出。唯一必须本地手动跑的仍是第 8 步的 npm 发布（2FA/OTP）。
+#    注意：上面的本地命令只在兜底时用；正常发版不需要跑——tag 一推，Release 说明 / npm 发布 /
+#    桌面三平台 / 浏览器扩展 / 手机 APK 全部并行自动出（清单见下文「tag 触发的五件事」）。
 #    --reuse-runtime 只在「服务端代码没变、只动了外壳/插件」时成立：运行时里装的就是本仓库
 #    npm pack 的服务端包，piWebUi 版本对不上时脚本会直接拦下（确认真没改可加 --allow-stale-engine）。
 #    脚本会先校验 tag 与 package.json 版本一致，然后：npm run build → 桌面打包 → （可选）构建
@@ -131,6 +137,22 @@ npm view pi-web-ui version        # 应显示新版本（registry 有缓存延�
 curl -s https://registry.npmjs.org/pi-web-ui/latest | jq .version
 git ls-remote --tags origin       # 应能看到 vX.Y.Z
 ```
+
+## tag 触发的五件事（自动发版清单）
+
+`git push origin vX.Y.Z` 之后同时起五条工作流，**都不需要人工介入**（只有跑挂时才要处理）：
+
+| 工作流                                    | 触发后做什么                                                                                                                           |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/release-notes.yml`     | 建/更新该 tag 的 Release 说明（CHANGELOG 小节 + 按上个 tag 生成的 `### i18n`），已存在则更新 notes                                     |
+| `.github/workflows/npm-release.yml`       | 构建 + 打包归一化 + **OIDC 发布到 npm**（带 provenance）；tag 与 `package.json` 版本不一致直接拒跑；重跑已发过的版本会 409（预期红叉） |
+| `.github/workflows/desktop-release.yml`   | 先 `detect` 判定壳是否变了：变了出三平台安装包并同步 `desktop-latest` 通道，没变只做 `carry-forward`                                   |
+| `.github/workflows/extension-release.yml` | 打浏览器扩展 zip 挂到该 Release                                                                                                        |
+| `.github/workflows/mobile-release.yml`    | 构建 arm64 运行时 + 打 APK 挂到该 Release（先校验 tag 与版本一致）                                                                     |
+
+另有一条**不跟 tag** 的发布门禁：`.github/workflows/hub-upgrade.yml`（真实服务升级验收，Windows/Linux/macOS × Node 22/24 六组），按路径或手动 `workflow_dispatch` 触发——发版前建议手动点一次。它最近一次真实拦截是 0.134.0：`memory` barrel 把 agent SDK 拖进 Hub 构建，升级路径 `--omit=optional` 装不到 SDK，新版本起不来。
+
+外部 pin（FFmpeg autobuild / busybox / Termux proot 等）的腐烂由 `.github/workflows/pin-drift.yml` 每周探活（`npm run release:pins`）；探到 404 就红，改完单源里的版本号自然转绿。
 
 ## 注意事项
 
@@ -171,7 +193,7 @@ git ls-remote --tags origin       # 应能看到 vX.Y.Z
   - 想立刻可见：网页上用 2FA 批准那次 staged（人或 OTP 二选一，token 本身没有「绕过 2FA 写入」的能力——那是 classic **Automation** token 才有的，granular 没有这一档）。
   - 落库后 `npm run release:check` 会自己变绿（它先核 npm，缺版本时其余检查都不跑）。
 - **Release 的 `SHA256SUMS.txt` 不在 CI 里产出**：`scripts/release-local.mjs`（本地兜底出包）会顺手写一个，但 tag 驱动的 `desktop-release` / `mobile-release` / `extension-release` 三条工作流只挂二进制。所以走 CI 出包时补一步 `npm run release:sums -- vX.Y.Z`（`scripts/release-sums.mjs`：`gh release download` 全部资产 → 算 sha256 → `gh release upload --clobber`，可反复跑），否则 `release:check` 会报「✗ 还缺：校验和」。
-- **发完 npm 必须看得见（issue #949）**：第 8 步是整条流程里唯一必须本地带 OTP 手动跑的步骤（tag 推送会自动出 Release / 桌面包 / 扩展 / 手机 APK，全部有 `release:check` 盯着） —— 唯独 npm 落后时全绿，用户 `npm i -g` 拿到几周前的旧包（#949 报的就是这个：registry 停在 0.120.0，仓库已经 0.121.3）。所以：
+- **发完 npm 必须看得见（issue #949）**：npm 现在随 tag 由 `npm-release.yml` 自动发布，但**自动发布失败时其余资产照样会全绿**（Release / 桌面包 / 扩展 / 手机 APK 都有 `release:check` 盯，唯独 npm 落后也能一片绿），用户 `npm i -g` 就拿到几周前的旧包（#949 报的就是这个：registry 停在 0.120.0，仓库已经 0.121.3）。所以：
   - `npm run release:check` 现在**先核 npm**（`scripts/check-npm-version.mjs`，纯读 registry，不需要登录态），缺版本 / `latest` 指向旧版 / registry 比本地新都直接 exit 1；只差 npm 时先跑 `npm run release:check:npm` 就能确认。
   - `.github/workflows/npm-drift.yml` 每天 03:17 UTC 跑一次同样的校验，漂移就红（红叉 + GitHub 通知），不需要任何人想起来手查。
   - 漏发了补就是 `NPM_OTP=<验证码> npm run release:npm`（脚本自带「registry 已有该版本就跳过」的幂等预检），补完再跑一次 `release:check`；**刚发完的几分钟里 404 属于 staged 窗口，不是漏发**（见上面那条）。

@@ -1,0 +1,29 @@
+name: release pin drift
+
+# 为什么存在：发版真正的失败点常常不是本仓库的代码，而是别人家 URL 上的固定文件
+# —— FFmpeg autobuild、busybox、Termux 的 proot / libtalloc / libandroid-shmem、Node 镜像。
+# 上游会清理旧 autobuild（0.134.0：FFmpeg 与 proot 两条 pin 同时 404，发包直接在「构建」那步炸），
+# 而发版工作流不在 CI 档位里，平时全绿也看不见。这里每周探一次活，腐烂就当失败暴露
+# （红叉 + GitHub 通知），改完单源里的版本号自然转绿。
+on:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # 只做 HEAD 探活，不装依赖：脚本只用 node 内置 fetch + 读单源文件
+      - name: Probe release pins
+        run: node scripts/check-release-pins.mjs
