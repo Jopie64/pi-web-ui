@@ -5,15 +5,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	MemoryService,
-	createMemoryToolDefinitions,
 	disposeSharedMemoryService,
 	getSharedMemoryService,
 	l2Normalize,
-	makeMemoryTool,
 	workspaceScopeForCwd,
 	type EmbeddingProvider,
 	type MemoryCaller,
 } from "../../server/memory/index.js";
+import { createMemoryToolDefinitions, makeMemoryTool } from "../../server/memory/tools.js";
 import { createBotMemory } from "../../server/device-center/bot-memory.js";
 import { makeBotMemoryTool } from "../../server/bot-memory-tool.js";
 

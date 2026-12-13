@@ -1,3 +1,4 @@
+import { createMemoryToolDefinitions, makeMemoryTool } from "./memory/tools.js";
 import type { ParsedToken, ApplyResult, MarkerOverlay, MarkerContext, MarkerTool } from "./markers/index.js";
 import { registerMarker, unregisterMarker, isBuiltinMarker } from "./markers/index.js";
 import {
@@ -11,9 +12,7 @@ import {
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ttsService, type TtsClient, type TtsEngine } from "./tts-service.js";
 import {
-	createMemoryToolDefinitions,
 	getSharedMemoryService,
-	makeMemoryTool,
 	type MemoryCaller,
 	type MemoryDocMeta,
 	type MemoryReadResult,

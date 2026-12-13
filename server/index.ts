@@ -1,3 +1,4 @@
+import { makeMemoryTool } from "./memory/tools.js";
 /**
  * keel server entry.
  *
@@ -55,7 +56,7 @@ import { basename, delimiter, isAbsolute, join, resolve, sep } from "node:path";
 import { homedir } from "node:os";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { registerTtsRoutes } from "./tts-routes.js";
-import { getSharedMemoryService, makeMemoryTool, registerMemoryRoutes, workspaceScopeForCwd } from "./memory/index.js";
+import { getSharedMemoryService, registerMemoryRoutes, workspaceScopeForCwd } from "./memory/index.js";
 import {
 	getSharedNotificationService,
 	registerNotificationRoutes,

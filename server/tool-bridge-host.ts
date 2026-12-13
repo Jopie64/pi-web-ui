@@ -1,3 +1,4 @@
+import { makeMemoryTool } from "./memory/tools.js";
 import type { ExtensionToolContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { BackgroundToolPort } from "./core/runtime/contracts/background.js";
 import type { ServerLang } from "./i18n.js";
@@ -25,7 +26,7 @@ import { makePhoneTool } from "./phone-tool.js";
 import { makeSubagentTool, type SubagentToolHost } from "./subagents.js";
 import type { PhoneCallFn } from "./core/runtime/contracts/phone.js";
 import { makeObsRecallTool } from "./obs-recall-tool.js";
-import { makeMemoryTool, workspaceScopeForCwd, type MemoryService } from "./memory/index.js";
+import { workspaceScopeForCwd, type MemoryService } from "./memory/index.js";
 
 export interface KeelHostToolsOptions {
 	cwd: string;
