@@ -4,6 +4,8 @@
  * 判定的产品语义在宿主（`server/delegate-bridge.ts` → `server/core/runtime/delegate-mode.ts`）；
  * 引擎只保证：开着就按理由拒、关着就纯直通、没有策略时既没有门禁也不点亮能力位。
  */
+import { writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
 	createDelegateModeGate,
@@ -15,12 +17,13 @@ import {
 } from "../../keel-engine/src/index.js";
 import { hostDelegatePolicy } from "../../server/delegate-bridge.js";
 import { deriveKeelCapabilities } from "../../server/keel-engine/keel-capabilities.js";
+import { makeTestTmpDir } from "../helpers/tmp.js";
 
 describe("keel delegate mode gate", () => {
-	async function hostWith(gate: ReturnType<typeof createDelegateModeGate>) {
+	async function hostWith(gate: ReturnType<typeof createDelegateModeGate>, cwd: string) {
 		const host = new PluginHost([
 			createToolRegistryPlugin(),
-			createLocalBackendPlugin(process.cwd(), { pathGuard: () => true }),
+			createLocalBackendPlugin(cwd, { pathGuard: () => true }),
 			createFsToolsPlugin(),
 			gate.plugin,
 		]);
@@ -33,7 +36,10 @@ describe("keel delegate mode gate", () => {
 
 	it("denies writes and exec while on, allows read-only work, and passes through when off", async () => {
 		const gate = createDelegateModeGate({ denial: ({ toolName, args }) => hostDelegatePolicy.denial(toolName, args) });
-		const { host, execute } = await hostWith(gate);
+		// 写在临时工作区：以前拿 `process.cwd()` 当工作区，探针文件会落在仓库根（`repo-hygiene` 直接红）。
+		const cwd = await makeTestTmpDir("keel-delegate-mode");
+		writeFileSync(join(cwd, "package.json"), "{}\n");
+		const { host, execute } = await hostWith(gate, cwd);
 		try {
 			// 关闭时纯直通：写盘照常执行（真正落盘用一个临时文件名即可，这里只看不是拒绝回包）。
 			const offWrite = await execute("write", { path: ".delegate-mode-probe", content: "x" });
@@ -54,6 +60,7 @@ describe("keel delegate mode gate", () => {
 			expect(String((reenabled.content[0] as { text?: string }).text ?? "")).not.toContain("审查者模式");
 		} finally {
 			await host.dispose();
+			rmSync(cwd, { recursive: true, force: true });
 		}
 	});
 

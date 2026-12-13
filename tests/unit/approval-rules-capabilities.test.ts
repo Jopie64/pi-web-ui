@@ -6,6 +6,7 @@
  * 2. deny 优先于 allow（整表语义）；
  * 3. 引擎拿到 allow/deny 就不再弹窗，`ask`/未命中照常人工审批。
  */
+import { rmSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { evaluateApprovalRules, type ApprovalRule } from "../../server/core/runtime/approval-rules.js";
 import { createApprovalRuleDecider } from "../../server/approval-rule-decider.js";
@@ -16,6 +17,7 @@ import {
 	createLocalBackendPlugin,
 	createToolRegistryPlugin,
 } from "../../keel-engine/src/index.js";
+import { makeTestTmpDir } from "../helpers/tmp.js";
 
 const rule = (overrides: Partial<ApprovalRule>): ApprovalRule => ({
 	id: "r1",
@@ -93,9 +95,11 @@ describe("approval rules by capability", () => {
 
 	it("short-circuits the engine approval middleware", async () => {
 		const asked: string[] = [];
+		// 允许的那一次会真的写盘：工作区用临时目录，否则探针文件会落在仓库根（`repo-hygiene` 直接红）。
+		const cwd = await makeTestTmpDir("approval-rules");
 		const host = new PluginHost([
 			createToolRegistryPlugin(),
-			createLocalBackendPlugin(process.cwd(), { pathGuard: () => true }),
+			createLocalBackendPlugin(cwd, { pathGuard: () => true }),
 			createFsToolsPlugin(),
 			createApprovalPlugin({
 				predecide: (call) => {
@@ -137,6 +141,7 @@ describe("approval rules by capability", () => {
 			expect(asked).toEqual([]);
 		} finally {
 			await host.dispose();
+			rmSync(cwd, { recursive: true, force: true });
 		}
 	});
 });
