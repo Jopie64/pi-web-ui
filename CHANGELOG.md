@@ -39,6 +39,7 @@
 
 ### Fixed
 
+- **Hub 在线升级不再装出一个起不来的服务**：`hub-upgrade` 以 `--omit=optional` 安装新版本，而 Hub 构建的模块图经记忆服务 barrel 在加载期 import 了 agent SDK（optionalDependency）→ 新版本一启动就 `ERR_MODULE_NOT_FOUND`、升级被回滚。现在 `memory/index.ts` 不再转出需要 SDK 的 `tools.ts`（改为宿主显式 import），Hub 入口模块图里 SDK import 归零。
 - **宿主工具通道不再被空实现饿死（#1184）**：`setInternalMcp` / `setInternalTools` 必须是真可选（只声明、不给空实现），否则每个驱动都「支持」进程内工具源，HTTP MCP 分支永远进不去。
 - **左栏对话管理**：行归属与行状态收成单源，排序持久化、历史列表加载与未读标记一致；新建对话过渡条按对话身份收尾，隐藏项目分区时群组仍置顶。
 - **审批与问卷跨刷新存活**：未决审批进快照（#1166）、问卷附言随答案回传（#1143），刷新恢复不再依赖重发帧。
