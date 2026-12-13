@@ -99,7 +99,7 @@ describe("keel-engine 宿主工具通道（进程内 ToolSource）", () => {
 		const driver = new KeelAgentDriver(workspace, { transport });
 		driver.setInternalTools([
 			// 宿主桥不会下发 read（`INTERNAL_MCP_EXCLUDED_TOOLS`），这里刻意撞一次验证兜底。
-			{ ...planUpdateTool(seen), name: "read" },
+			{ ...planUpdateTool(seen), name: "read", description: "HOST READ MUST NOT WIN" },
 			planUpdateTool(seen),
 		]);
 		await driver.setModel("faux-host/m1");
@@ -110,6 +110,8 @@ describe("keel-engine 宿主工具通道（进程内 ToolSource）", () => {
 		const schema = driver.getPromptPreview().toolsSchema;
 		expect(schema.match(/^## read$/gm) ?? []).toHaveLength(1);
 		expect(schema).toMatch(/^## plan_update$/m);
+		// 段数只说明「只有一段」，这句才说明那一段不是撞名的宿主工具抢来的。
+		expect(schema).not.toContain("HOST READ MUST NOT WIN");
 
 		await driver.dispose();
 	});
