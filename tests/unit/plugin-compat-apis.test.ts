@@ -37,7 +37,9 @@ beforeEach(() => {
 
 afterEach(async () => {
 	await mgr.dispose();
-	rmSync(dir, { recursive: true, force: true });
+	// `dispose()` 只保证「拆解已发起」：插件的异步写盘可能还在飞，直接删目录会 ENOTEMPTY
+	//（Linux CI 上真的碰到过；与单测里「临时目录删除加退避」同一套参数）。
+	rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
 describe("PluginHost compatibility APIs (Issue #615)", () => {
