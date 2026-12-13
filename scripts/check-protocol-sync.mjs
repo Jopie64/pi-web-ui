@@ -11,7 +11,7 @@ const protocolShimSrc = readFileSync(join(root, "server/protocol.ts"), "utf8");
 
 let failed = false;
 
-if (!/export\s+type\s+\*\s+from\s+"\.\.\/packages\/keel\/src\/protocol\.js"/.test(protocolShimSrc)) {
+if (!/export\s+type\s+\*\s+from\s+"\.\/core\/runtime\/protocol(?:\.js)?"/.test(protocolShimSrc)) {
 	console.error(
 		"✗ server/protocol.ts 不再是 server/core/runtime/protocol.ts 的 re-export shim —— 协议必须保留唯一事实源。",
 	);
@@ -73,16 +73,36 @@ if (!mServer) {
 			return false;
 		}
 	};
+	// `--follow` 让「协议文件搬家」（packages/keel → server/core/runtime）也算改动：按路径比 diff 的话，
+	// 搬家后旧路径恒被判为改动、新路径看起来从来没动过，这道门禁就失去意义。
+	const touchedSince = (range, file) => {
+		try {
+			const out = execFileSync("git", ["log", "--follow", "--format=%H", range, "--", file], {
+				cwd: root,
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "pipe"],
+			});
+			return out.trim().length > 0;
+		} catch {
+			usable = false;
+			return false;
+		}
+	};
 	let tag = null;
 	try {
-		tag = execFileSync("git", ["describe", "--tags", "--abbrev=0"], { cwd: root, encoding: "utf8" }).trim();
+		// 只认发布 tag（`v*`）：本地 backup / 特性 tag 与「上次发布到现在改没改 wire」无关，
+		// 被 `git describe` 摸到就会把结论变成「最近打过什么 tag」的随机函数。
+		tag = execFileSync("git", ["describe", "--tags", "--abbrev=0", "--match", "v*"], {
+			cwd: root,
+			encoding: "utf8",
+		}).trim();
 	} catch {
 		usable = false;
 	}
 	if (!usable || !tag) {
 		console.log("· 跳过协议版本 git 启发式（无可用 tag 或浅检出环境）");
 	} else {
-		const protocolChanged = diffQuiet(tag, "server/core/runtime/protocol.ts");
+		const protocolChanged = touchedSince(`${tag}..HEAD`, "server/core/runtime/protocol.ts");
 		const versionChanged =
 			diffQuiet(tag, "server/protocol-version.ts") || diffQuiet(tag, "web/src/protocol-version.ts");
 		if (!usable) {
@@ -94,7 +114,7 @@ if (!mServer) {
 			failed = true;
 		} else {
 			console.log(
-				`✓ 协议版本纪律（相对 ${tag}）：${protocolChanged ? "协议有改动且已 bump" : "协议相对上一 tag 无改动"}`,
+				`✓ 协议版本纪律（相对 ${tag}）：${protocolChanged ? "协议有改动且已 bump" : "协议相对上一发布无改动"}`,
 			);
 		}
 	}
