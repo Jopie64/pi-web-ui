@@ -22,6 +22,10 @@
 - **并行简报不再每轮打碎 Claude 提示词缓存（#1190）**：0.134.0 把「同项目并行 / 认领简报」从「落进转录的隐藏旁注」改成了「每次请求临时追加的尾部 system 消息」。缓存断点打在本请求最后一条消息上，下一请求那个位置已经变成上一轮的回复，前缀对不上——实测多对话并行时 `cache_read` 恒为提示词+工具那一段（15999），后面的上下文每轮重写。现在事实重新落回转录（pi 走 `sendCustomMessage(display:false, {deliverAs:"nextTurn"})`，ACP 等引擎照旧拼进用户正文），并按内容指纹去重：同一份事实只说一次。
 - **codemode 脚本里调用 `present_files` / `ask_user_question` / `agent_bot` 不再静默失效（#1189）**：这三个工具的可见效果只由顶层 `toolCall` 的 `details` 渲染，脚本里调用会执行成功、回执也写「已展示」，而界面上什么都没有（模型还会以为发成功了）。现在它们登记在 `shared/tool-surface.ts` 并因此拿到 `exposure: "model-only"`（脚本调不到，脚本里误调立刻报 `does not exist`）；keel 引擎补上同名字义并在自己的 codemode 里排除。新增卡片类工具只改这张表，前端 / pi / keel 三处自动跟上。
 - **新建对话刚贴的附件 / 刚打的字会凭空消失**：首屏快照比用户操作慢一拍时，输入框草稿的作用域会从「还没有会话身份」变成「有身份」，那一拍被当成「切会话」清空，刚贴的文件就被抹掉（E2E 上表现为定位不到移除键的 60s 超时）。现在这一步按「收编进这条会话的草稿」处理（判据 `shouldAdoptFirstIdentity`）：只有真的换会话 / 回大厅才清空。
+- **Canvas 节点指定模型不再在引擎校验前误报 `Engine cannot select model`（#1197）**：画布原先检查的是会话接口早已没有的 `switchModelOrThrow`，于是任何显式模型（如 `openai-codex/gpt-6.3-astra`）都在发提示词前失败。现在走当前会话接口 `setModel(规范化 modelId)`；切换失败（引擎抛错或 pi 发 error notice）时在 `prompt()` 前停下并报引擎原因，不再静默回退到上一个模型。
+- **画布后端接受 UI 已提供的全部引擎（#1195）**：图校验 / 自定义卡片校验 / 卡片落位三处各自维护的引擎白名单长期漏掉 `dsh`、`agy`、`opencode`，UI 能选、后端却拒绝。现在三处共用 `server/canvas/canvas-engines.ts` 的 `isCanvasEngineId`（`Record<CanvasEngineId, true>` 与协议类型编译期对齐），未知引擎仍拒绝。
+- **子代理模型调用失败不再按 `done` 收口（#1192）**：SDK 的 `prompt()` 在模型失败时正常 resolve，失败只落在最后一条 assistant 的 `stopReason: "error"` / `errorMessage` 上；`TurnRunner` 以前只把抛异常当失败，于是父对话收到「✅ 正常完成」、`get_result` / `wait_all` / 账本全是 `done`。现在收口按 `lastAssistantError`（与重问同一判据）把 `done` 翻成 `failed` 并透传错误原文（中止仍优先），通知 / 账本 / 注册表一起变成失败。
+- **启用「终端接管 bash」后每次 bash 调用泄漏一条 node-pty conout worker 线程（#1191）**：node-pty 1.1.0 的 ConPTY DLL 分支只在 `_outSocket` 收到 `data` 时才 `dispose()` worker，自然退出后不再有数据 → 线程与约 12 MB 内存随每次调用单调上涨（上游 microsoft/node-pty#1025）。`server/patch-node-pty.ts` 的启动补丁现在在 `_ptyNative.kill(...)` 后立即 `dispose()`（与 data 回调幂等）；守卫 `tests/unit/patch-node-pty.test.ts`。
 
 ## [0.134.0] - 2026-12-13
 

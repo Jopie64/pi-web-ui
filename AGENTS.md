@@ -71,7 +71,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 
 - **安全/协议**：`details` ≤64KB · 服务端 URL 必包 `appUrl()` · 口令表单必须原生 `POST /__pi/auth`
 - **提示词/工具**：三处职责分离、纯英文精简 · schema 只留字段名/类型 · 只走结构化槽位 · 卡片类工具必须 exposure="model-only"（`ui-surface-tools`）
-- **运行态**：出帧只走 `snapshot-channel.ts` · 喂一轮只走 `session-turns.ts` · 每轮事实只走 `turn-context.ts`（持久、位置唯一、禁请求期追加） · 服务端禁同步子进程
+- **运行态**：出帧只走 `snapshot-channel.ts` · 喂一轮只走 `session-turns.ts` · 每轮事实只走 `turn-context.ts`（持久、位置唯一、禁请求期追加） · 回合收口看最后一条 assistant（`lastAssistantError`） · 服务端禁同步子进程
 - **前端/插件**：实底文字走 `--accent-contrast` · 叠栈浮层走 `useOverlayZIndex()` · 失效门面拒而不抛
 - **终端/文档**：长驻走 `bash({background:true})`、死命令走 `safe-exec` · 文档中文单版本
 
