@@ -158,6 +158,150 @@ describe("UnifiedSessionIndex", () => {
 		expect(idx.listSessions("/work").sessions).toEqual([]);
 	});
 
+	it("routes switch_session by UnifiedSessionIndex even when the page is on another engine (定时任务对话看不了)", async () => {
+		// 页面停在 keel，要打开的是索引里归属 pi 的转录：路由必须按「这份转录属于谁」切引擎，
+		// 否则会把 pi 的转录路径交给 keel 的 switchSession，落得「未能找到目标会话」。
+		const idx = new UnifiedSessionIndex(dir);
+		idx.syncEngineSessions("pi", "/proj/sched", [
+			{
+				path: "/pi/sched/s.jsonl",
+				sessionId: "sched-1",
+				cwd: "/proj/sched",
+				displayName: "zd项目优化",
+				firstMessage: "zd项目优化",
+				modified: 200,
+				messageCount: 82,
+			},
+		]);
+
+		const makeSvc = () => {
+			const cs = {
+				cwd: "/proj/sched",
+				refreshSessions: vi.fn().mockResolvedValue(undefined),
+				pushSessionsForCwd: vi.fn().mockResolvedValue(undefined),
+				pushProjects: vi.fn().mockResolvedValue(undefined),
+				flushSnapshot: vi.fn(),
+				setEngineActive: vi.fn(),
+			} as unknown as DispatchSession;
+			const service = {
+				attach: vi.fn(async () => cs),
+				detach: vi.fn(),
+			} as unknown as EngineService;
+			return { cs, service };
+		};
+
+		const pi = makeSvc();
+		const keel = makeSvc();
+		const broker = new MultiEngineBroker({
+			clientId: "c1",
+			initialEngine: "pi",
+			allEngines: ["pi", "keel"],
+			ensureEngine: (e) => (e === "keel" ? keel.service : pi.service),
+			probeEngine: async () => ({ installed: true }),
+			send: () => {},
+			sendShared: () => {},
+			buildReady: (engine) => ({ type: "ready", clientId: "c1", serverVersion: "1.0.0", engine }) as ServerMessage,
+			onEngineChanged: () => {},
+			sessionIndex: idx,
+		});
+
+		await broker.attachInitial();
+		await broker.switchActiveEngine("keel", { skipSnapshot: true });
+		expect(broker.getActiveEngine()).toBe("keel");
+
+		const routed = await broker.routeMessage({ type: "switch_session", path: "/pi/sched/s.jsonl" });
+		expect(broker.getActiveEngine()).toBe("pi");
+		expect(routed.targetCs).toBe(pi.cs);
+	});
+
+	it("falls back to the engine's own claim when the transcript was never indexed (定时任务对话看不了)", async () => {
+		// 索引只记得「推过 sessions 帧的」文件：定时任务后台跑出来的新转录从不推帧。
+		// 页面停在 keel 时，只查索引会把这份转录交给 keel（→「未能找到目标会话」）。
+		const idx = new UnifiedSessionIndex(dir);
+		const makeSvc = (claims: (p: string) => boolean) => {
+			const cs = {
+				cwd: "/proj/sched",
+				refreshSessions: vi.fn().mockResolvedValue(undefined),
+				pushSessionsForCwd: vi.fn().mockResolvedValue(undefined),
+				pushProjects: vi.fn().mockResolvedValue(undefined),
+				flushSnapshot: vi.fn(),
+				setEngineActive: vi.fn(),
+			} as unknown as DispatchSession;
+			const service = {
+				attach: vi.fn(async () => cs),
+				detach: vi.fn(),
+				ownsSessionFile: claims,
+			} as unknown as EngineService;
+			return { cs, service };
+		};
+
+		const pi = makeSvc((p) => p.startsWith("/pi/sessions/"));
+		const keel = makeSvc(() => false);
+		const broker = new MultiEngineBroker({
+			clientId: "c1",
+			initialEngine: "pi",
+			allEngines: ["pi", "keel"],
+			ensureEngine: (e) => (e === "keel" ? keel.service : pi.service),
+			probeEngine: async () => ({ installed: true }),
+			send: () => {},
+			sendShared: () => {},
+			buildReady: (engine) => ({ type: "ready", clientId: "c1", serverVersion: "1.0.0", engine }) as ServerMessage,
+			onEngineChanged: () => {},
+			sessionIndex: idx,
+		});
+
+		await broker.attachInitial();
+		await broker.switchActiveEngine("keel", { skipSnapshot: true });
+
+		const routed = await broker.routeMessage({ type: "switch_session", path: "/pi/sessions/xyz/run.jsonl" });
+		expect(broker.getActiveEngine()).toBe("pi");
+		expect(routed.targetCs).toBe(pi.cs);
+	});
+
+	it("does not guess when no engine (or several) claim an unindexed transcript", async () => {
+		const idx = new UnifiedSessionIndex(dir);
+		const makeSvc = (claims: (p: string) => boolean) => {
+			const cs = {
+				cwd: "/proj/sched",
+				refreshSessions: vi.fn().mockResolvedValue(undefined),
+				pushSessionsForCwd: vi.fn().mockResolvedValue(undefined),
+				pushProjects: vi.fn().mockResolvedValue(undefined),
+				flushSnapshot: vi.fn(),
+				setEngineActive: vi.fn(),
+			} as unknown as DispatchSession;
+			const service = {
+				attach: vi.fn(async () => cs),
+				detach: vi.fn(),
+				ownsSessionFile: claims,
+			} as unknown as EngineService;
+			return { cs, service };
+		};
+
+		// 两台都认这棵树（都是「sessions 根」）：无法判定，保持原口径（留在当前引擎）。
+		const pi = makeSvc(() => true);
+		const keel = makeSvc(() => true);
+		const nothing = makeSvc(() => false);
+		const broker = new MultiEngineBroker({
+			clientId: "c1",
+			initialEngine: "pi",
+			allEngines: ["pi", "keel", "claude"],
+			ensureEngine: (e) => (e === "keel" ? keel.service : e === "claude" ? nothing.service : pi.service),
+			probeEngine: async () => ({ installed: true }),
+			send: () => {},
+			sendShared: () => {},
+			buildReady: (engine) => ({ type: "ready", clientId: "c1", serverVersion: "1.0.0", engine }) as ServerMessage,
+			onEngineChanged: () => {},
+			sessionIndex: idx,
+		});
+
+		await broker.attachInitial();
+		await broker.switchActiveEngine("keel", { skipSnapshot: true });
+
+		const ambiguous = await broker.routeMessage({ type: "switch_session", path: "/pi/sessions/xyz/run.jsonl" });
+		expect(broker.getActiveEngine()).toBe("keel");
+		expect(ambiguous.targetCs).toBe(keel.cs);
+	});
+
 	it("aggregates cross-engine search_sessions and warm-serves list_sessions from UnifiedSessionIndex", async () => {
 		const idx = new UnifiedSessionIndex(dir);
 		idx.syncEngineSessions("pi", "/proj/x", [
