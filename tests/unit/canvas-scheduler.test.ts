@@ -300,6 +300,30 @@ describe("Canvas scheduler run semantics", () => {
 		expect(prompt).not.toHaveBeenCalled();
 	});
 
+	it("selects the normalized model through the current session API before prompting", async () => {
+		const setModel = vi.fn(async (_id: string) => {});
+		const prompt = vi.fn(async () => {});
+		const real = new CanvasOrchestrator(dir, dir, () => ({
+			attach: async (_id: string, send: (msg: ServerMessage) => void) => ({
+				cwd: dir,
+				setModel: async (id: string) => {
+					await setModel(id);
+					send({ type: "notice", level: "info", text: `Switched to model: ${id}`, textEn: `Switched to model: ${id}` });
+				},
+				prompt,
+				abort: async () => {},
+				readConversationForPlugins: () => ({ isStreaming: false, messages: [] }),
+			}),
+			detach: () => {},
+		}));
+		const g = await admit(graph([{ ...node("task", "coder"), model: "test/test/model" }], []));
+		await real.runAll(g);
+		expect(setModel).toHaveBeenCalledExactlyOnceWith("test/model");
+		expect(prompt).toHaveBeenCalledOnce();
+		expect(g.nodes[0].status).toBe("done");
+		expect(g.nodes[0].actualModel).toBe("test/test/model");
+	});
+
 	it("stops before prompting when pi reports a model selection error by notice", async () => {
 		const prompt = vi.fn();
 		const real = new CanvasOrchestrator(dir, dir, () => ({
