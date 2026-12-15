@@ -1,6 +1,7 @@
 import { CanvasRuntimeError, isCanvasMessage } from "./canvas-runtime-messages.js";
 import type { CanvasGraph, CanvasRunInput } from "../protocol.js";
 import { isSafeGraphId } from "./canvas-store.js";
+import { isCanvasEngineId } from "./canvas-engines.js";
 
 const roles = new Set([
 	"architect",
@@ -34,7 +35,6 @@ const roles = new Set([
 	"pstack",
 	"skill",
 ]);
-const engines = new Set(["pi", "dsh", "codex", "claude", "agy", "opencode", "durable"]);
 const edges = new Set([
 	"handoff",
 	"review",
@@ -136,7 +136,7 @@ export function assertCanvasGraph(value: unknown): asserts value is CanvasGraph 
 		if (!n || !isSafeGraphId(n.id) || ids.has(n.id))
 			throw new CanvasRuntimeError("Invalid or duplicate canvas node id", "error.duplicateNodeId");
 		ids.add(n.id);
-		if (typeof n.title !== "string" || !roles.has(n.role) || !engines.has(n.engine) || !states.has(n.status))
+		if (typeof n.title !== "string" || !roles.has(n.role) || !isCanvasEngineId(n.engine) || !states.has(n.status))
 			throw new CanvasRuntimeError(`Invalid node ${n.id}`, "error.invalidNode", { id: n.id });
 		if (
 			typeof n.cwd !== "string" ||

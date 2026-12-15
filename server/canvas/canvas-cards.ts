@@ -1,10 +1,9 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeJsonAtomic } from "../atomic-file.js";
-import type { CanvasCustomCard, CanvasEngineId, CanvasNodeRole } from "../protocol.js";
+import type { CanvasCustomCard, CanvasNodeRole } from "../protocol.js";
 import { isSafeGraphId } from "./canvas-store.js";
-
-const VALID_ENGINES: ReadonlySet<string> = new Set(["pi", "dsh", "codex", "claude", "agy", "opencode", "durable"]);
+import { isCanvasEngineId } from "./canvas-engines.js";
 
 export function isSafeCardId(id: unknown): id is string {
 	return isSafeGraphId(id);
@@ -63,8 +62,8 @@ export function sanitizeCardInput(
 	if (model) out.model = model;
 	const engine = (typeof input.engine === "string" ? input.engine : "").trim();
 	if (engine) {
-		if (!VALID_ENGINES.has(engine)) throw new Error(`Invalid card engine: ${JSON.stringify(input.engine)}`);
-		out.engine = engine as CanvasEngineId;
+		if (!isCanvasEngineId(engine)) throw new Error(`Invalid card engine: ${JSON.stringify(input.engine)}`);
+		out.engine = engine;
 	}
 	if (input.config !== undefined) {
 		if (typeof input.config !== "object" || input.config === null || Array.isArray(input.config)) {

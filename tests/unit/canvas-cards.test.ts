@@ -10,6 +10,7 @@ import {
 } from "../../server/canvas/canvas-cards.js";
 
 const isValidRole = (r: string): boolean => ["coder", "loop", "custom", "condition"].includes(r);
+const engines = ["pi", "dsh", "codex", "claude", "agy", "opencode", "durable"] as const;
 
 describe("Custom Cards Store", () => {
 	let tempDir: string;
@@ -43,6 +44,22 @@ describe("Custom Cards Store", () => {
 			addCustomCard(tempDir, { title: "x", role: "coder", config: { nested: { a: 1 } } }, isValidRole),
 		).rejects.toThrow();
 		await expect(addCustomCard(tempDir, { title: "x", role: "coder", config: [] }, isValidRole)).rejects.toThrow();
+	});
+
+	it.each(engines)("accepts and preserves card engine %s", async (engine) => {
+		const card = await addCustomCard(tempDir, { title: "引擎卡片", role: "coder", engine }, isValidRole);
+		expect(card.engine).toBe(engine);
+		expect(listCustomCards(tempDir).find((c) => c.id === card.id)?.engine).toBe(engine);
+	});
+
+	it("rejects unknown card engines on add and update", async () => {
+		await expect(addCustomCard(tempDir, { title: "x", role: "coder", engine: "unknown" }, isValidRole)).rejects.toThrow(
+			"Invalid card engine",
+		);
+		const card = await addCustomCard(tempDir, { title: "ok", role: "coder" }, isValidRole);
+		await expect(updateCustomCard(tempDir, card.id, { engine: "unknown" }, isValidRole)).rejects.toThrow(
+			"Invalid card engine",
+		);
 	});
 
 	it("updates fields and clears emptied optionals", async () => {

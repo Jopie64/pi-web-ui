@@ -90,4 +90,14 @@ describe("Canvas persistence and acknowledged saves", () => {
 		(graph.nodes[0] as any).title = {};
 		expect(() => assertCanvasGraph(graph)).toThrow("Invalid node");
 	});
+	it("accepts every canvas engine and rejects unknown ones", () => {
+		const graph = createDefaultCanvasGraph("engines");
+		for (const engine of ["pi", "dsh", "codex", "claude", "agy", "opencode", "durable"] as const) {
+			graph.nodes[0].engine = engine;
+			expect(() => assertCanvasGraph(graph)).not.toThrow();
+			expect(graph.nodes[0].engine).toBe(engine);
+		}
+		(graph.nodes[0] as any).engine = "unknown";
+		expect(() => assertCanvasGraph(graph)).toThrow("Invalid node");
+	});
 });

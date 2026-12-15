@@ -28,6 +28,7 @@ import type {
 	ServerMessage,
 } from "../protocol.js";
 import { assertCanvasGraph } from "./canvas-validation.js";
+import { isCanvasEngineId } from "./canvas-engines.js";
 
 export interface CanvasToolHost {
 	dataDir: string;
@@ -492,11 +493,7 @@ export function makeCanvasTool(host: CanvasToolHost, lang?: () => ServerLang): T
 						x: 80 + (graph.nodes.length % 3) * 380,
 						y: 80 + Math.floor(graph.nodes.length / 3) * 260,
 						width: 300,
-						engine: (["pi", "dsh", "codex", "claude", "agy", "opencode", "durable"] as const).includes(
-							card.engine as never,
-						)
-							? (card.engine as CanvasNode["engine"])
-							: "pi",
+						engine: isCanvasEngineId(card.engine) ? card.engine : "pi",
 						model: card.model || graph.nodes[0]?.model || "pi/default",
 						cwd: defaultNodeCwd(host, p),
 						useWorktree: false,
