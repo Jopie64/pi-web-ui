@@ -6,6 +6,7 @@ import {
 	isConversationTurnEntry,
 	isPromptAsideEntry,
 	isUserMessageEntry,
+	lastAssistantError,
 	lastAssistantFailed,
 	messageDeletionTargets,
 	resolveEntry,
@@ -148,6 +149,32 @@ describe("lastAssistantFailed", () => {
 		expect(run([{ role: "assistant", errorMessage: "   " }])).toBe(false);
 		expect(run([{ role: "user" }])).toBe(false);
 		expect(run([])).toBe(false);
+	});
+});
+
+describe("lastAssistantError", () => {
+	const run = (messages: TurnAgentMessage[]): string | undefined => lastAssistantError(messages);
+
+	it("返回最后一条 assistant 的错误原文（去空白）", () => {
+		expect(run([{ role: "user" }, { role: "assistant", errorMessage: "  boom  " }])).toBe("boom");
+	});
+
+	it("stopReason === error 但 errorMessage 为空：给非空兜底原因", () => {
+		const error = run([{ role: "assistant", stopReason: "error" }]);
+		expect(typeof error).toBe("string");
+		expect(error?.trim()).not.toBe("");
+	});
+
+	it("正常结束 / 更早的失败 / 空白错误信息 / 没有 assistant：undefined", () => {
+		expect(
+			run([
+				{ role: "assistant", stopReason: "error" },
+				{ role: "assistant", stopReason: "stop" },
+			]),
+		).toBeUndefined();
+		expect(run([{ role: "assistant", errorMessage: "   " }])).toBeUndefined();
+		expect(run([{ role: "user" }])).toBeUndefined();
+		expect(run([])).toBeUndefined();
 	});
 });
 

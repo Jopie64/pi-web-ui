@@ -1,5 +1,6 @@
 import type { ConversationId } from "../../contracts/ids.js";
 import type { ClockPort } from "../../contracts/ports.js";
+import type { TurnAgentMessage } from "../../contracts/turns.js";
 import type {
 	TurnCapableSession,
 	TurnEvents,
@@ -12,6 +13,7 @@ import type { HostTurnContext } from "../../contracts/host-tools.js";
 import { shouldDeliverTurnContext, turnContextNoteOf } from "../../contracts/turn-context.js";
 import type { TurnContextNote } from "../../contracts/turn-context.js";
 import type { Conversation } from "../../kernel/conversation/index.js";
+import { lastAssistantError } from "./entries.js";
 import { feedSteer, feedTurn, isSessionRetiredError } from "./feed.js";
 import { attachTurnContext } from "./turn-context.js";
 import { isCompactionRejection, TurnGatedError, turnGateOf } from "./gate.js";
@@ -169,6 +171,7 @@ export class TurnRunner {
 		this.setStreaming(conv.id, true, at);
 		let outcome: TurnOutcome = "failed";
 		let failure: unknown;
+		let finalOutcome: TurnOutcome | undefined;
 		let disposition: TurnPromptDisposition | undefined;
 		let ownsTurn = true;
 		/**
@@ -196,8 +199,7 @@ export class TurnRunner {
 			});
 			consumeNote();
 			ownsTurn = disposition !== "queued";
-			outcome = this.outcomeOf(conv.id, "done");
-			return outcome;
+			outcome = "done";
 		} catch (error) {
 			failure = error;
 			throw error;
@@ -205,9 +207,10 @@ export class TurnRunner {
 			// SDK 在准备期间撞上另一轮时只会把输入入队，这一调用不拥有该轮，不能替别人 endTurn。
 			// 但也不能就这么走开：`beginTurn` 已经把相位推进到 running，不还回去就是永久的 running
 			// （`whenIdle` 再也没有出口，此后一切入站只能 steer）。所以只归还相位，不结算轮次。
-			if (ownsTurn) this.settle(conv, outcome, failure);
+			if (ownsTurn) finalOutcome = this.settle(conv, session, outcome, failure);
 			else this.release(conv);
 		}
+		return finalOutcome ?? outcome;
 	}
 
 	async steer(
@@ -361,21 +364,36 @@ export class TurnRunner {
 		this.setStreaming(conv.id, true, at);
 		let outcome: TurnOutcome = "failed";
 		let failure: unknown;
+		let finalOutcome: TurnOutcome | undefined;
 		try {
 			await deliver();
-			outcome = this.outcomeOf(conv.id, "done");
-			return outcome;
+			outcome = "done";
 		} catch (error) {
 			failure = error;
 			throw error;
 		} finally {
-			this.settle(conv, outcome, failure);
+			finalOutcome = this.settle(conv, undefined, outcome, failure);
 		}
+		return finalOutcome ?? outcome;
 	}
 
-	/** 中止的一轮不是「完成」：只把 `done` 翻成 `aborted`，失败照旧。判据只有 `abortedRuns`。 */
-	private outcomeOf(conversationId: string, outcome: TurnOutcome): TurnOutcome {
-		return outcome === "done" && this.abortedRuns.has(conversationId) ? "aborted" : outcome;
+	/**
+	 * 一轮的最终结论（唯一计算点）：抛异常已经是 failed 就原样保留；正常 resolve 时才看
+	 * `abortedRuns` 与最后一条 assistant —— SDK 中止/模型报错时 `prompt()` 都正常 resolve。
+	 * 中止优先于报错（中止也可能留下 stopReason=error 的消息）；没有 `messages` 的会话照旧。
+	 */
+	private finalOutcomeOf(
+		conversationId: string,
+		session: TurnCapableSession | undefined,
+		outcome: TurnOutcome,
+		error?: unknown,
+	): { outcome: TurnOutcome; error?: unknown } {
+		if (outcome !== "done") return error === undefined ? { outcome } : { outcome, error };
+		if (this.abortedRuns.has(conversationId)) return { outcome: "aborted" };
+		const messages = session?.messages;
+		if (!messages) return { outcome: "done" };
+		const failure = lastAssistantError(messages as readonly TurnAgentMessage[]);
+		return failure === undefined ? { outcome: "done" } : { outcome: "failed", error: failure };
 	}
 
 	/** 只把相位还回去：这一轮不归我们（SDK 把输入排进了别人的轮），所以不报 `onTurnSettled`。 */
@@ -387,16 +405,22 @@ export class TurnRunner {
 		this.setStreaming(conv.id, false, at);
 	}
 
-	private settle(conv: Conversation, outcome: TurnOutcome, error?: unknown): void {
+	private settle(
+		conv: Conversation,
+		session: TurnCapableSession | undefined,
+		outcome: TurnOutcome,
+		error?: unknown,
+	): TurnOutcome {
 		const at = this.deps.clock.now();
 		this.activeTools.delete(conv.id);
-		const final = this.outcomeOf(conv.id, outcome);
+		const { outcome: final, error: finalError } = this.finalOutcomeOf(conv.id, session, outcome, error);
 		// 中止标记跟这一轮走完：下一轮是干净的，不能继承上一轮的「被掐断」。
 		this.abortedRuns.delete(conv.id);
 		// 相位可能已被退役路径带走（running → retiring）：跳过 endTurn，别让它掩盖原始错误。
 		if (conv.phase === "running") conv.endTurn(at);
 		this.setStreaming(conv.id, false, at);
-		this.deps.events?.onTurnSettled?.(conv.id, final, at, error);
+		this.deps.events?.onTurnSettled?.(conv.id, final, at, finalError);
+		return final;
 	}
 
 	private setStreaming(conversationId: ConversationId, streaming: boolean, at: number): void {

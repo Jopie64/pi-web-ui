@@ -3,6 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSubagentSettlement } from "../../server/core/runtime/app/subagent-settlement.js";
+import type { TurnCapableSession } from "../../server/core/runtime/contracts/session.js";
+import { TurnRunner } from "../../server/core/runtime/domains/turns/index.js";
+import { Conversation } from "../../server/core/runtime/kernel/conversation/index.js";
 import { createSubagentNotices } from "../../server/core/runtime/subagent-notices.js";
 import { SubagentLedger } from "../../server/core/runtime/subagent-ledger.js";
 import { SubagentRegistry } from "../../server/core/runtime/domains/subagents/registry.js";
@@ -146,5 +149,64 @@ describe("子代理终态收口：一次跃迁，一份事实", () => {
 		expect(ledger.read("sa-2")?.state).toBe("failed");
 		expect(ledger.read("sa-2")?.error).toBe("model unavailable");
 		expect(delivered).toEqual([]);
+	});
+});
+
+describe("子代理终态收口：模型调用失败（#1192）", () => {
+	it("喂轮 resolve 但最后一条 assistant stopReason=error：注册表/账本/通知都是 failed 带原因", async () => {
+		const { ledger, registry, settlement, owner, delivered } = setup();
+		const conv = new Conversation({
+			id: "sa-1",
+			clientId: "client-1",
+			cwd: "/work",
+			kind: "subagent",
+			createdAt: 0,
+			parentId: "parent",
+			title: "任务 sa-1",
+		});
+		let messages: unknown[] = [];
+		const session = {
+			dispose: () => {},
+			get messages() {
+				return messages;
+			},
+			prompt: async () => {
+				messages = [
+					{ role: "user" },
+					{
+						role: "assistant",
+						stopReason: "error",
+						errorMessage: "Connection error: connect ECONNREFUSED 127.0.0.1:54333",
+					},
+				];
+			},
+		} as unknown as TurnCapableSession;
+		const runner = new TurnRunner({
+			clock: { now: () => Date.now(), after: () => () => {} },
+			events: {
+				onTurnSettled: (_id, outcome, _at, error) => {
+					// 与 client-assembly.onTurnSettled 同一映射：done→done / aborted→stopped / failed→failed。
+					settlement.settle(owner, "sa-1", {
+						state: outcome === "done" ? "done" : outcome === "aborted" ? "stopped" : "failed",
+						...(error === undefined ? {} : { error: error instanceof Error ? error.message : String(error) }),
+					});
+				},
+			},
+		});
+
+		await expect(runner.start(conv, session, "干活")).resolves.toBe("failed");
+
+		expect(registry.get("sa-1")).toMatchObject({
+			state: "failed",
+			error: "Connection error: connect ECONNREFUSED 127.0.0.1:54333",
+		});
+		const record = ledger.read("sa-1");
+		expect(record?.state).toBe("failed");
+		expect(record?.error).toBe("Connection error: connect ECONNREFUSED 127.0.0.1:54333");
+
+		await vi.advanceTimersByTimeAsync(400);
+		expect(delivered).toHaveLength(1);
+		expect(delivered[0]?.text).toContain("❌ 执行失败（Connection error: connect ECONNREFUSED 127.0.0.1:54333）");
+		expect(delivered[0]?.text).not.toContain("✅ 正常完成");
 	});
 });

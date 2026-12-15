@@ -20,6 +20,7 @@ export {
 	isConversationTurnEntry,
 	isPromptAsideEntry,
 	isUserMessageEntry,
+	lastAssistantError,
 	lastAssistantFailed,
 	messageDeletionTargets,
 	resolveEntry,

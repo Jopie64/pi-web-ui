@@ -142,13 +142,26 @@ export function discardedScheduleCalls(branchEntries: readonly TurnEntry[], base
 	return calls;
 }
 
-/** 最后一条 assistant 是报错结束的？老实现的循环只认最后一条（碰到就 break）。 */
-export function lastAssistantFailed(messages: readonly TurnAgentMessage[]): boolean {
+/** `stopReason === "error"` 且 SDK 没给 errorMessage 时的兜底原文（下游拿它当失败原因展示）。 */
+const ASSISTANT_ERROR_FALLBACK = "Model call failed";
+
+/**
+ * 最后一条 assistant 的失败原因；没失败返回 undefined。
+ * 判据单源：`errorMessage` 非空或 `stopReason === "error"`，循环只认最后一条（碰到就返回）。
+ */
+export function lastAssistantError(messages: readonly TurnAgentMessage[]): string | undefined {
 	for (let i = messages.length - 1; i >= 0; i--) {
 		const message = messages[i];
 		if (message.role !== "assistant") continue;
 		const errorMessage = typeof message.errorMessage === "string" ? message.errorMessage.trim() : "";
-		return errorMessage !== "" || message.stopReason === "error";
+		if (errorMessage !== "") return errorMessage;
+		if (message.stopReason === "error") return ASSISTANT_ERROR_FALLBACK;
+		return undefined;
 	}
-	return false;
+	return undefined;
+}
+
+/** 最后一条 assistant 是报错结束的？老实现的循环只认最后一条（碰到就 break）。 */
+export function lastAssistantFailed(messages: readonly TurnAgentMessage[]): boolean {
+	return lastAssistantError(messages) !== undefined;
 }

@@ -274,6 +274,78 @@ describe("turn-runner · 失败回收", () => {
 	});
 });
 
+describe("turn-runner · 模型调用失败（stopReason=error）", () => {
+	function sessionWith(messages: readonly unknown[] | undefined): TurnCapableSession {
+		return { dispose: vi.fn(), isStreaming: false, ...(messages ? { messages } : {}) };
+	}
+
+	it("喂轮正常 resolve 但最后一条 assistant 报错：收口 failed 并透出 errorMessage", async () => {
+		const { events, settled } = recordingEvents();
+		const runner = makeRunner(new FakeClock(), events);
+		const session = sessionWith([
+			{ role: "user" },
+			{
+				role: "assistant",
+				stopReason: "error",
+				errorMessage: "Connection error: connect ECONNREFUSED 127.0.0.1:54333",
+			},
+		]);
+
+		await expect(runner.start(makeConversation(), session, "干活")).resolves.toBe("failed");
+
+		expect(settled).toEqual([
+			{
+				conversationId: "c1",
+				outcome: "failed",
+				at: 1_000,
+				error: "Connection error: connect ECONNREFUSED 127.0.0.1:54333",
+			},
+		]);
+	});
+
+	it("stopReason=error 但 errorMessage 为空：仍收口 failed，给非空兜底原因", async () => {
+		const { events, settled } = recordingEvents();
+		const runner = makeRunner(new FakeClock(), events);
+		const session = sessionWith([{ role: "assistant", stopReason: "error" }]);
+
+		await expect(runner.start(makeConversation(), session, "干活")).resolves.toBe("failed");
+
+		expect(settled[0]?.outcome).toBe("failed");
+		expect(typeof settled[0]?.error).toBe("string");
+		expect((settled[0]?.error as string).trim().length).toBeGreaterThan(0);
+	});
+
+	it("中止优先于最后一条 assistant 报错：仍收口 aborted", async () => {
+		const { events, settled } = recordingEvents();
+		const runner = makeRunner(new FakeClock(), events);
+		feedTurnMock.mockImplementation(async () => {
+			runner.trackToolEvent("c1", { type: "agent_settled", aborted: true });
+		});
+		const session = sessionWith([
+			{ role: "assistant", stopReason: "error", errorMessage: "This operation was aborted" },
+		]);
+
+		await expect(runner.start(makeConversation(), session, "继续写")).resolves.toBe("aborted");
+
+		expect(settled).toEqual([{ conversationId: "c1", outcome: "aborted", at: 1_000, error: undefined }]);
+	});
+
+	it("正常结束 / 更早的失败 / 没有 messages 的会话保持 done", async () => {
+		const { events, settled } = recordingEvents();
+		const runner = makeRunner(new FakeClock(), events);
+
+		const normal = sessionWith([
+			{ role: "assistant", stopReason: "error", errorMessage: "older" },
+			{ role: "assistant", stopReason: "stop" },
+		]);
+		await expect(runner.start(makeConversation(), normal, "hi")).resolves.toBe("done");
+		await expect(runner.start(makeConversation(), sessionWith(undefined), "hi")).resolves.toBe("done");
+
+		expect(settled.map((event) => event.outcome)).toEqual(["done", "done"]);
+		expect(settled.every((event) => event.error === undefined)).toBe(true);
+	});
+});
+
 describe("turn-runner · fail-closed 拒绝", () => {
 	it("retiring 相位 start 立即拒，feed 零调用", async () => {
 		const { events, streaming, settled } = recordingEvents();
