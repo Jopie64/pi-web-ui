@@ -137,6 +137,8 @@
 
 `server/patch-node-pty.ts`（必须排在 node-pty 之前 import）：dev 脚本用 `node --watch`，watch 模式会向 node-pty 的 ConPTY worker / console-list agent 的 IPC 通道推 `watch:require`/`watch:import` 消息——node-pty 1.1.0 不识别，导致①每条都 `console.warn('Unexpected ConoutWorkerMessage')` 刷屏；②kill 路径把 watch 消息当 agent 回复，`message.consoleProcessList` 为 undefined 直接 `.forEach` 崩溃。补丁模块在启动时幂等地改写安装副本（仿 spawn-helper chmod 先例）；`terminals.ts` 里另有一层 console.warn 过滤兜底。生产（无 `--watch`）不受影响。
 
+同一模块还修补了 node-pty 1.1.0 的 ConPTY DLL 退出泄漏（#1191，上游 microsoft/node-pty#1025）：`lib/windowsPtyAgent.js` 的 `_useConptyDll` kill 分支只在 `_outSocket` 收到 `data` 时才 `dispose()` ConoutConnection worker，自然退出后不再有 data 到达，worker 线程（每 PTY 约 12 MB）永不终止。补丁在 `_ptyNative.kill(...)` 后立即调用 `_conoutSocketWorker.dispose()`（与 data 回调幂等：重置 1 s 排空定时器后 `worker.terminate()`），一次性 `terminalBash` 终端退出后线程数能回落到基线。`tests/unit/patch-node-pty.test.ts` 用临时夹具验证应用/幂等/文件缺失跳过，并守卫安装副本确实带上立即 dispose——上游改源码导致 `find` 打不中时测试会红。
+
 ## SCM 源代码管理
 
 `SCMPanel`（视图 `git`）的只读 git 查询走服务端 `server/scm.ts`，用 `execFile("git", …)` 直跑（不经过 shell——无提示符/回显/ANSI/zsh 差异），解析成结构化 JSON。

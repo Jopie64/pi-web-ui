@@ -24,20 +24,22 @@ function patchFile(pkgDir: string, rel: string, find: string, replace: string): 
 	} catch {}
 }
 
-function applyPatches(): void {
-	const pkgDir = ptyPackageDir();
-	if (!pkgDir) return;
-	patchFile(
-		pkgDir,
-		"lib/windowsConoutConnection.js",
-		"console.warn('Unexpected ConoutWorkerMessage', message);",
-		"break; // pi-web-ui: ignore Node --watch worker messages",
-	);
-	patchFile(
-		pkgDir,
-		"lib/windowsPtyAgent.js",
-		"agent.on('message', function (message) {\n                clearTimeout(timeout);\n                resolve(message.consoleProcessList);\n            });",
-		[
+export interface NodePtyPatch {
+	rel: string;
+	find: string;
+	replace: string;
+}
+
+export const NODE_PTY_PATCHES: readonly NodePtyPatch[] = [
+	{
+		rel: "lib/windowsConoutConnection.js",
+		find: "console.warn('Unexpected ConoutWorkerMessage', message);",
+		replace: "break; // pi-web-ui: ignore Node --watch worker messages",
+	},
+	{
+		rel: "lib/windowsPtyAgent.js",
+		find: "agent.on('message', function (message) {\n                clearTimeout(timeout);\n                resolve(message.consoleProcessList);\n            });",
+		replace: [
 			"            agent.on('message', function (message) {",
 			"                // pi-web-ui: ignore Node --watch messages on the fork channel",
 			"                if (message && Array.isArray(message.consoleProcessList)) {",
@@ -46,12 +48,11 @@ function applyPatches(): void {
 			"                }",
 			"            });",
 		].join("\n"),
-	);
-	patchFile(
-		pkgDir,
-		"lib/conpty_console_list_agent.js",
-		"var consoleProcessList = getConsoleProcessList(shellPid);\nprocess.send({ consoleProcessList: consoleProcessList });\nprocess.exit(0);",
-		[
+	},
+	{
+		rel: "lib/conpty_console_list_agent.js",
+		find: "var consoleProcessList = getConsoleProcessList(shellPid);\nprocess.send({ consoleProcessList: consoleProcessList });\nprocess.exit(0);",
+		replace: [
 			"try {",
 			"    var consoleProcessList = getConsoleProcessList(shellPid);",
 			"    process.send({ consoleProcessList: consoleProcessList });",
@@ -60,7 +61,31 @@ function applyPatches(): void {
 			"}",
 			"process.exit(0);",
 		].join("\n"),
-	);
+	},
+	{
+		rel: "lib/windowsPtyAgent.js",
+		// DLL 分支的 dispose 只挂在 _outSocket 'data' 上；自然退出后不再有 data，worker 线程永不终止（#1191）。
+		find: [
+			"                this._ptyNative.kill(this._pty, this._useConptyDll);",
+			"                this._outSocket.on('data', function () {",
+		].join("\n"),
+		replace: [
+			"                this._ptyNative.kill(this._pty, this._useConptyDll);",
+			"                // pi-web-ui: 无后续 data 也要终止 ConoutConnection worker（#1191）",
+			"                this._conoutSocketWorker.dispose();",
+			"                this._outSocket.on('data', function () {",
+		].join("\n"),
+	},
+];
+
+export function applyNodePtyPatches(pkgDir: string): void {
+	for (const patch of NODE_PTY_PATCHES) patchFile(pkgDir, patch.rel, patch.find, patch.replace);
+}
+
+function applyPatches(): void {
+	const pkgDir = ptyPackageDir();
+	if (!pkgDir) return;
+	applyNodePtyPatches(pkgDir);
 }
 
 applyPatches();

@@ -207,7 +207,7 @@ server/
 ├── workspace-snapshot.ts   # 工作区版本影子快照（Workspace Snapshot / Dual-State Rollback）
 ├── scm.ts                  # SCM 只读 git 查询（execFile git status/branches/history/filediff/commit）
 ├── scm-commitmsg.ts        # AI commit-message 生成（prompt 拼装 + 回复清洗；git 采集在 scm.ts）
-├── patch-node-pty.ts       # node-pty × Node --watch 兼容自愈补丁
+├── patch-node-pty.ts       # node-pty 启动期补丁（Node --watch 兼容自愈 + ConPTY DLL conout worker 退出泄漏 #1191）
 ├── patch-remote-catalog.ts # pi.dev 模型目录整表替换补丁（幂等改写 SDK remote-catalog-provider：刷新后内置服务商列表=官方目录整表，不保留内置旧模型/不报“新增 N 个”）
 ├── ensure-bash.ts          # Windows 轻量 bash 兜底（busybox-w32）
 ├── control-socket.ts       # 本地控制 socket（status / quiesce / unquiesce）
