@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { CanvasOrchestrator } from "../../server/canvas/canvas-orchestrator.js";
 import { createDefaultCanvasGraph, loadCanvasGraph, saveCanvasGraph } from "../../server/canvas/canvas-store.js";
 import { CanvasExecutionQueue, canvasReadiness, validateCanvasTopology } from "../../server/canvas/canvas-scheduler.js";
-import type { CanvasEdge, CanvasGraph, CanvasNode, CanvasNodeRole } from "../../server/protocol.js";
+import type { CanvasEdge, CanvasGraph, CanvasNode, CanvasNodeRole, ServerMessage } from "../../server/protocol.js";
 
 const node = (id: string, role: CanvasNodeRole = "end"): CanvasNode => ({
 	id,
@@ -285,19 +285,35 @@ describe("Canvas scheduler run semantics", () => {
 		await local.runAll(g);
 		expect(g.status).toBe("error");
 		expect(getter).toHaveBeenCalledExactlyOnceWith("claude");
-		const fallback = vi.fn();
+		const prompt = vi.fn();
 		const session = {
 			cwd: dir,
-			switchModelOrThrow: async () => {
+			setModel: async () => {
 				throw new Error("model unavailable");
 			},
-			switchModel: fallback,
+			prompt,
 			abort: async () => {},
 		};
 		const real = new CanvasOrchestrator(dir, dir, () => ({ attach: async () => session, detach: () => {} }));
 		await real.runAll(g);
 		expect(g.nodes[0].error).toContain("model unavailable");
-		expect(fallback).not.toHaveBeenCalled();
+		expect(prompt).not.toHaveBeenCalled();
+	});
+
+	it("stops before prompting when pi reports a model selection error by notice", async () => {
+		const prompt = vi.fn();
+		const real = new CanvasOrchestrator(dir, dir, () => ({
+			attach: async (_id: string, send: (msg: ServerMessage) => void) => ({
+				cwd: dir,
+				setModel: async (id: string) => send({ type: "notice", level: "error", text: "Unavailable: " + id }),
+				prompt,
+			}),
+			detach: () => {},
+		}));
+		const g = await admit(graph([{ ...node("task", "coder"), model: "test/test/model" }], []));
+		await real.runAll(g);
+		expect(g.nodes[0].error).toContain("Unavailable: test/model");
+		expect(prompt).not.toHaveBeenCalled();
 	});
 
 	it("rejects concurrent runs and cancellation prevents late execution from publishing or scheduling", async () => {
@@ -307,7 +323,7 @@ describe("Canvas scheduler run semantics", () => {
 		});
 		const session = {
 			cwd: dir,
-			switchModelOrThrow: async () => {},
+			setModel: async () => {},
 			prompt: async () => {},
 			abort: vi.fn(async () => {}),
 		};

@@ -86,7 +86,7 @@ describe("canvas deletion lifecycle", () => {
 			graph.executionMode = "real";
 			await saveCanvasGraph(dir, graph);
 			const runtime = new CanvasOrchestrator(dir, dir, () => ({
-				attach: async () => ({ cwd: dir, prompt, abort, switchModelOrThrow: async () => {} }),
+				attach: async () => ({ cwd: dir, prompt, abort, setModel: async () => {} }),
 				detach,
 			}));
 			const events: ServerMessage[] = [];
@@ -184,7 +184,7 @@ describe("canvas deletion lifecycle", () => {
 				return {
 					cwd: dir,
 					abort: async () => {},
-					switchModelOrThrow: async () => {},
+					setModel: async () => {},
 					prompt: async () => {
 						(index === 0 ? firstEntered : secondEntered).resolve();
 						await (index === 0 ? firstRelease : secondRelease).promise;

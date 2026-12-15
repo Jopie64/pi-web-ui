@@ -1455,11 +1455,15 @@ export class CanvasOrchestrator {
 
 		const seenToolIds = new Set<string>();
 		let sinkError: string | undefined;
+		let selectingModel = false;
+		let modelError: string | undefined;
 		const baselineMsgIds = new Set<string>();
 		let captureErrors = false;
 		const sink = (msg: ServerMessage) => {
 			if (signal.aborted) return;
-			if (msg.type === "message_delta") {
+			if (selectingModel && msg.type === "notice" && msg.level === "error") {
+				modelError = msg.textEn || msg.text;
+			} else if (msg.type === "message_delta") {
 				const delta = (msg as any).delta || "";
 				collectedText += delta;
 				if (collectedText.length % 50 === 0) {
@@ -1528,11 +1532,17 @@ export class CanvasOrchestrator {
 			checkCurrent();
 
 			if (node.model) {
-				if (typeof cs.switchModelOrThrow !== "function")
+				if (typeof cs.setModel !== "function")
 					throw new CanvasRuntimeError(`Engine cannot select model: ${node.model}`, "error.modelSelection", {
 						model: node.model,
 					});
-				await cs.switchModelOrThrow(normalizeCanvasModelId(node.model));
+				selectingModel = true;
+				try {
+					await cs.setModel(normalizeCanvasModelId(node.model));
+				} finally {
+					selectingModel = false;
+				}
+				if (modelError !== undefined) throw new Error(modelError);
 			}
 			node.actualEngine = node.engine;
 			node.actualModel = node.model;

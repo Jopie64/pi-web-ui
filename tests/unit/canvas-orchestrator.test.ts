@@ -178,7 +178,7 @@ describe("Canvas Orchestrator", () => {
 				cwd: tempDir,
 				setCwd: async () => {},
 				abort: async () => {},
-				switchModelOrThrow: async () => {},
+				setModel: async () => {},
 				prompt: async () => {
 					messages.push({
 						id: "a1",
@@ -230,7 +230,7 @@ describe("Canvas Orchestrator", () => {
 					cwd: tempDir,
 					setCwd: async () => {},
 					abort: async () => {},
-					switchModelOrThrow: async () => {},
+					setModel: async () => {},
 					prompt: async () => {
 						messages.push({ id: "a-new", role: "assistant", content: [], stopReason: "end_turn" });
 						sink({ type: "snapshot", clientId, state: { messages: [...messages] } });
@@ -265,7 +265,7 @@ describe("Canvas Orchestrator", () => {
 				cwd: tempDir,
 				setCwd: async () => {},
 				abort: async () => {},
-				switchModelOrThrow: async () => {},
+				setModel: async () => {},
 				prompt: async () => {
 					messages.push({
 						id: "a1",
@@ -528,7 +528,7 @@ describe("Canvas Orchestrator", () => {
 		const mockSession = {
 			cwd: tempDir,
 			abort: async () => {},
-			switchModelOrThrow: async () => {},
+			setModel: async () => {},
 			prompt: async (text: string) => {
 				promptedMessages.push(text);
 			},
