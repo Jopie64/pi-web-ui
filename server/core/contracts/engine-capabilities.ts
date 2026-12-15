@@ -25,10 +25,10 @@ export const DEFAULT_PI_CAPABILITIES: Readonly<AgentEngineCapabilities> = Object
 	delegateMode: true,
 	subagents: true,
 	toolPromptOverride: true,
-	lazyTools: true,
 	softCap: true,
 	treeFork: true,
 	messageEdit: true,
+	messageDelete: true,
 	steer: true,
 	ephemeralChat: true,
 });
@@ -44,10 +44,10 @@ export const DEFAULT_UNIVERSAL_CAPABILITIES: Readonly<AgentEngineCapabilities> =
 	delegateMode: false,
 	subagents: true,
 	toolPromptOverride: false,
-	lazyTools: false,
 	softCap: false,
 	treeFork: false,
 	messageEdit: false,
+	messageDelete: true,
 	steer: false,
 	ephemeralChat: true,
 });
@@ -63,10 +63,10 @@ export const DEFAULT_DURABLE_CAPABILITIES: Readonly<AgentEngineCapabilities> = O
 	delegateMode: false,
 	subagents: true,
 	toolPromptOverride: false,
-	lazyTools: false,
 	softCap: false,
 	treeFork: true,
 	messageEdit: true,
+	messageDelete: true,
 	steer: true,
 	ephemeralChat: true,
 });
@@ -127,10 +127,11 @@ const CAPABILITY_RULES: Readonly<Record<keyof AgentEngineCapabilities, Capabilit
 	// 原生子代理插件在就不存在「宿主代派」的歧义：只有引擎自己能开子会话才算有这个能力。
 	subagents: (s) => s.tools.includes("spawn_subagent"),
 	toolPromptOverride: (s) => s.services.includes("promptComposer"),
-	lazyTools: (s) => s.tools.includes("tool_search"),
 	softCap: (s) => s.services.includes("compactor"),
 	treeFork: (s) => s.transcriptFork,
 	messageEdit: (s) => s.transcriptFork,
+	// 删除要能把转录改写成「不含这条」：与历史编辑同一个前提（宿主自己持有可重放的转录）。
+	messageDelete: (s) => s.transcriptFork,
 	steer: (s) => s.deliveryModes.includes("steer"),
 	ephemeralChat: (s) => s.ephemeralSessions,
 };

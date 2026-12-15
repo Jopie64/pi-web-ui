@@ -72,8 +72,15 @@ const SESSION = join(ROOT, "server", "universal", "universal-session.ts");
  * 2026-12-13：`packages/*` 收进 `server/core/*` 的迁移把模式/委托/简报的胶水与 import 改道落到会话
  * 装配这一层（+166），5740 → 5906。判据同 2026-12-10：这些东西要同时够到对话表、投递门与快照，
  * 拆出去只能反向导出，所以按棘轮上调基线、不拆。
+ *
+ * 2026-12-15：回合错误气泡（+27）+ 同一棵树上并行的「回合事实去重」（+56），5906 → 5989。
+ * 气泡的形状与分类投影在 `turn-plan.ts`（`makeTurnErrorMessage`）；本文件只多一个 `attachTurnError`
+ * 调用点、`modelRetries` 记账与三处清零——都挂在 sink 装配 / finalizeTurn 的时序上。
+ *
+ * 2026-12-15：新增的删消息能力（+50）与回滚的编排搬到 `transcript-edits.ts`，四个「改写转录」的
+ * 尾巴（删 / 回滚 / 固化 / 分叉）收成一处 `settleTranscript`；能力本身刚好被搬迁抵掉，5989 → 5985。
  */
-const BUDGET = 5906;
+const BUDGET = 5985;
 
 function lines(path: string): number {
 	// 与 `wc -l` 同口径（只数换行），文档里的基线数字才对得上。

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FiCheckCircle, FiCopy } from "react-icons/fi";
-import { PRESENT_FILES_TOOL_NAME } from "../../../../../server/tool-manager.js";
+import { AGENT_BOT_TOOL_NAME, PRESENT_FILES_TOOL_NAME } from "../../../transcript-cards.js";
 import { renderHighlightedCommand } from "../../../bash-danger.js";
 import { appResourceCrossOrigin, appResourceUrl } from "../../../base-url";
 import { BotDraftInlineCard, resolveAgentBotDraftDetail } from "../../../components/BotDraftInlineCard";
@@ -210,7 +210,7 @@ export function Block({
 		const live = liveOutputs.get(toolCall.id);
 		const status = toolStatuses.get(toolCall.id);
 		const botDraftDetail =
-			toolCall.name === "agent_bot"
+			toolCall.name === AGENT_BOT_TOOL_NAME
 				? resolveAgentBotDraftDetail({
 						argumentsText: toolCall.argumentsText,
 						result,

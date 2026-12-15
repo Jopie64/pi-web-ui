@@ -319,6 +319,8 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		clock: systemClock,
 		transport,
 		sessions,
+		// 每轮事实端口：规则在会话注册表（开会话时算一次），这里只交出取数函数。
+		turnContextFor: (conversationId) => sessions.turnContextSource(conversationId),
 		// 提交面失败（压缩竞态 / 无模型 / 退役窗口）必须让用户看见：前端那条乐观气泡会消失，notice 不会。
 		onTurnError: (conversationId, error) => {
 			console.error(`[core] turn failed (${conversationId}):`, error);

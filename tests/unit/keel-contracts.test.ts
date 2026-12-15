@@ -98,10 +98,10 @@ describe("keel contracts package", () => {
 			"delegateMode",
 			"subagents",
 			"toolPromptOverride",
-			"lazyTools",
 			"softCap",
 			"treeFork",
 			"messageEdit",
+			"messageDelete",
 			"steer",
 			"ephemeralChat",
 		] as const;

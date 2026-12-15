@@ -21,10 +21,10 @@ export const DEFAULT_ENGINE_CAPABILITIES: AgentEngineCapabilities = {
 	delegateMode: true,
 	subagents: true,
 	toolPromptOverride: true,
-	lazyTools: true,
 	softCap: true,
 	treeFork: true,
 	messageEdit: true,
+	messageDelete: true,
 	steer: true,
 	ephemeralChat: true,
 };

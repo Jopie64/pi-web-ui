@@ -18,11 +18,12 @@ export interface AgentEngineCapabilities {
 	subagents: boolean;
 
 	toolPromptOverride: boolean;
-	lazyTools: boolean;
 	softCap: boolean;
 
 	treeFork: boolean;
 	messageEdit: boolean;
+	/** 能从转录里摘掉一条消息（用户 / 助手），并让后续请求不再包含它。 */
+	messageDelete: boolean;
 	steer?: boolean;
 	ephemeralChat?: boolean;
 }

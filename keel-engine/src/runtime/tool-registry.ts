@@ -1,7 +1,18 @@
 import type { CleanupFn, PluginDef } from "../kernel/types.js";
 import type { CoreContentBlock, ModelTransport, ToolSchema } from "../transport/types.js";
 
-export type ToolExposure = "direct" | "deferred" | "codemode" | "hidden";
+/**
+ * 模型怎么拿到这个工具（与 pi SDK 的 `ToolExposure` 同口径，缺 `deferred` 之外那一档的细节差异）：
+ *
+ * - `direct`：内联声明，且**可被 `codemode` 脚本调用**；
+ * - `model-only`：内联声明，但**只能由模型顶层调用**——脚本里调不到。用户可见效果只由顶层
+ *   `toolCall.details` 渲染的工具（卡片类）必须用这一档，否则脚本调用会"执行成功但用户看不到"（#1189）；
+ * - `codemode` / `deferred` / `hidden`：不内联声明（分别走 codemode / tool_search / 不可达）。
+ *
+ * 与 pi 的差别只有一处记录在案：pi 的 `deferred` 同 `codemode` 一样可被脚本调用，这里的
+ * `deferred` 由 `tool_search` 提升后才生效（提升后的曝光由注册表条目决定）。
+ */
+export type ToolExposure = "direct" | "model-only" | "deferred" | "codemode" | "hidden";
 
 /**
  * 工具的结构化能力声明（不变量：权限按「能力 × 资源」建模，不按工具名）。

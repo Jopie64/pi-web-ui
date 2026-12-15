@@ -8,8 +8,12 @@ import type {
 	TurnPromptDisposition,
 	TurnStartOptions,
 } from "../../contracts/session.js";
+import type { HostTurnContext } from "../../contracts/host-tools.js";
+import { shouldDeliverTurnContext, turnContextNoteOf } from "../../contracts/turn-context.js";
+import type { TurnContextNote } from "../../contracts/turn-context.js";
 import type { Conversation } from "../../kernel/conversation/index.js";
 import { feedSteer, feedTurn, isSessionRetiredError } from "./feed.js";
+import { attachTurnContext } from "./turn-context.js";
 import { isCompactionRejection, TurnGatedError, turnGateOf } from "./gate.js";
 
 export type TurnDeliveryState = "delivered" | "queued" | "started" | "missed";
@@ -45,6 +49,14 @@ export class TurnRejectedError extends Error {
 export interface TurnRunnerDeps {
 	clock: ClockPort;
 	events?: TurnEvents;
+	/**
+	 * 这条对话的「当前事实」来源（宿主现算，例如并行认领简报）：缺省 = 不注入。
+	 *
+	 * 由回合执行口在**喂轮之前**同步投放（`turn-context.ts`）。为什么门的判据放在这一层而不是
+	 * 上层提交面：只有这里同时知道「这次调用真会开一轮」与「会话能不能追加旁注」。放在提交面
+	 * 会让「投了事实却没开轮」（门关、被并进别人那一轮）也留下一条过期旁注。
+	 */
+	turnContextFor?(conversationId: string): HostTurnContext | undefined;
 }
 
 /**
@@ -66,6 +78,12 @@ export class TurnRunner {
 	private readonly abortedRuns = new Set<string>();
 	private readonly idleWaiters = new Map<string, Array<() => void>>();
 	private readonly activeTools = new Map<string, Set<string>>();
+	/**
+	 * 每条对话上一次投出去的「当前事实」指纹（`contracts/turn-context.ts`）：同 key 不重复投，
+	 * 事实变了才再说一遍。按会话内存记账：会话重开（跟着转录重读）时会重投一次，多花一次
+	 * 缓存写入，换来「换会话 / 换引擎后模型不丢事实」，是刻意的取舍。
+	 */
+	private readonly lastTurnContext = new Map<string, string>();
 
 	constructor(private readonly deps: TurnRunnerDeps) {}
 
@@ -130,11 +148,14 @@ export class TurnRunner {
 	): Promise<TurnOutcome> {
 		this.assertAcceptsTurns(conv);
 		this.assertGateOpen(conv);
+		// 事实只在「这次调用真会开一轮」时算：并入别人正在跑的一轮（steer / followUp）不算开轮，
+		// 投出去的旁注会排到下一次 `prompt()`，届时内容早已过期。
+		const pending = conv.phase === "running" ? undefined : this.resolveTurnContext(conv, session);
 		if (conv.phase === "running") {
 			if (!opts?.deliverAs) {
 				throw new TurnRejectedError(conv.id, `a turn is already running in phase ${conv.phase}`);
 			}
-			await feedTurn(session, input, {
+			await feedTurn(session, attachTurnContext(session, input, pending), {
 				deliverAs: opts.deliverAs,
 				...(opts.onDisposition ? { onDisposition: opts.onDisposition } : {}),
 			});
@@ -150,14 +171,30 @@ export class TurnRunner {
 		let failure: unknown;
 		let disposition: TurnPromptDisposition | undefined;
 		let ownsTurn = true;
+		/**
+		 * 事实在**喂轮之前**投放（旁注走 SDK 的 nextTurn 队列，必须抢在这一次 `prompt()` 之前），
+		 * 但**记账要在这一轮被受理之后**：投出去了、这一轮却没起来（退役 / 门关 / SDK 秒拒）时
+		 * 不能说「已经告诉过模型了」——那一份事实模型一个字都没看到，下一次还得再说。
+		 *
+		 * 受理判据只能取 SDK 的 `onDisposition`（`feedTurn` 的 promise 要等整轮跑完才落定）；
+		 * 老适配器不回调时退化成「喂轮返回即受理」。
+		 */
+		let pendingNote = pending;
+		const consumeNote = (): void => {
+			if (!pendingNote) return;
+			this.claimTurnContext(conv.id, pendingNote);
+			pendingNote = undefined;
+		};
 		try {
-			await feedTurn(session, input, {
+			await feedTurn(session, attachTurnContext(session, input, pendingNote), {
 				deliverAs: opts?.deliverAs ?? "steer",
 				onDisposition: (next) => {
+					consumeNote();
 					disposition = next;
 					opts?.onDisposition?.(next);
 				},
 			});
+			consumeNote();
 			ownsTurn = disposition !== "queued";
 			outcome = this.outcomeOf(conv.id, "done");
 			return outcome;
@@ -185,6 +222,46 @@ export class TurnRunner {
 			throw new TurnRejectedError(conv.id, `steer needs a running turn, phase is ${conv.phase}`);
 		}
 		await (opts ? feedSteer(session, input, opts) : feedSteer(session, input));
+	}
+
+	/**
+	 * 这一轮要投的「当前事实」：问宿主端口，取原话后按指纹去重。
+	 *
+	 * 只做三件事——取原话、包成 `{key,text}`、按指纹去重。文本本身的确定性与语义（哪些算「别人」、
+	 * 排序、截断）全在宿主，内核不认识「认领」，也不猜它内容。端口是**唯一**来源：多一个入口
+	 * （例如让调用方直接传一段话）就等于多一条没人守的真相。
+	 */
+	private resolveTurnContext(conv: Conversation, session: TurnCapableSession): TurnContextNote | undefined {
+		const port = this.deps.turnContextFor?.(conv.id);
+		if (!port) return undefined;
+		let text: string | undefined;
+		try {
+			text = port({ messages: session.messages ?? [] });
+		} catch {
+			// 事实是锦上添花：算不出来就这一轮不说，别把用户的话挡住。
+			return undefined;
+		}
+		const note = turnContextNoteOf(text);
+		if (!note) {
+			/**
+			 * 「这一轮没有事实」必须**忘掉**上次说过什么：并行结束再开始、认领释放再被认领，
+			 * 文案可能逐字相同（`claimBriefingText` 保证确定性），但那是**新的事实**。
+			 * 留着旧指纹会把第二次发生当「已经说过了」，模型就永远不知道它又在并行。
+			 */
+			this.lastTurnContext.delete(conv.id);
+			return undefined;
+		}
+		// 只判「该不该说」，记账留到这一轮真的被受理之后（见 `claimTurnContext`）。
+		return shouldDeliverTurnContext(this.lastTurnContext.get(conv.id), note) ? note : undefined;
+	}
+
+	/**
+	 * 记账点：事实随这一轮一起被受理了 —— 从此它在这条转录里存在，不必再说第二遍。
+	 * 与解析分开是刻意的：先投递、后记账，中间任何失败都不会让一份没说出口的事实被当成说过了。
+	 */
+	private claimTurnContext(conversationId: string, note: TurnContextNote): TurnContextNote {
+		this.lastTurnContext.set(conversationId, note.key);
+		return note;
 	}
 
 	/**

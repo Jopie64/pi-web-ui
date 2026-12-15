@@ -55,6 +55,14 @@ export function bridgeSessionToSink(source: SinkSource, sink: AgentEventSink): (
 				sink.onToolEnd(ev.callId, ev.result.isError ? { error: text } : { output: text });
 				break;
 			}
+			case "model_retry":
+				sink.onRetry?.({
+					attempt: ev.attempt,
+					maxRetries: ev.maxRetries,
+					delayMs: ev.delayMs,
+					errorMessage: ev.errorMessage,
+				});
+				break;
 			default:
 				break;
 		}

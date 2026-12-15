@@ -1,5 +1,6 @@
 import type { ClockPort } from "../contracts/ports.js";
 import type { TurnEvents } from "../contracts/session.js";
+import type { HostTurnContext } from "../contracts/host-tools.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import { normalizePathKey } from "../projects-schema.js";
 import { TurnRunner } from "../domains/turns/index.js";
@@ -10,6 +11,11 @@ export interface ClientTurnLifecycleOptions {
 	events?: TurnEvents;
 	isDisposed(): boolean;
 	refreshSessions(cwd: string): Promise<void>;
+	/**
+	 * 这条对话的「每轮当前事实」（宿主端口 `HostToolPorts.claimReminder` 那一支）：缺省 = 不注入。
+	 * 只在**真会开一轮**时被问一次；投递位置、持久化与去重都在 `domains/turns`。
+	 */
+	turnContextFor?(conversationId: string): HostTurnContext | undefined;
 }
 
 /** 回合生命周期与历史列表补推：运行列表交给历史行时，历史列表必须同步跟上。 */
@@ -21,6 +27,7 @@ export class ClientTurnLifecycle {
 	constructor(private readonly options: ClientTurnLifecycleOptions) {
 		this.runner = new TurnRunner({
 			clock: options.clock,
+			...(options.turnContextFor ? { turnContextFor: options.turnContextFor } : {}),
 			events: {
 				...options.events,
 				onStreamingChanged: (conversationId, streaming, at) => {

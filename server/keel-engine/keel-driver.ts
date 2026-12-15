@@ -77,6 +77,8 @@ export interface KeelRuntimeSettings {
 	readonly codemodeMode?: "on" | "only";
 	readonly softCapTokens?: number;
 	readonly autoCompactionInstructions?: string;
+	/** 模型请求瞬时失败（429 / 超时 / 5xx）的每步重试次数；0 = 不重试。 */
+	readonly retryMaxAttempts?: number;
 	readonly promptMode?: "replace" | "append";
 	readonly customSystemPrompt?: string;
 	readonly promptTemplate?: string;
@@ -319,6 +321,7 @@ export class KeelAgentDriver extends BaseAgentDriver {
 			...(this.options.approvalDecider ? { approvalDecider: this.options.approvalDecider } : {}),
 			approvals: this.approvals,
 			subagents: this.subagents,
+			retrySettings: () => ({ maxRetries: this.readSettings().retryMaxAttempts }),
 			leases: sharedLeases,
 			session: () => this.session,
 			host: () => this.host,
@@ -465,6 +468,8 @@ export class KeelAgentDriver extends BaseAgentDriver {
 				softCapTokens: this.readSettings().softCapTokens,
 				autoCompactionInstructions: this.readSettings().autoCompactionInstructions,
 			}),
+			// 读实时设置（不烘进 createSession 时的快照）：设置页改重试次数，下一轮即生效。
+			getRetrySettings: () => ({ maxRetries: this.readSettings().retryMaxAttempts }),
 		});
 	}
 

@@ -17,6 +17,7 @@ import type { UniversalConversation } from "./universal-types.js";
 import type { PluginTurnTimer } from "../core/runtime/plugin-run-timing.js";
 import { formatToolArgumentsText } from "../core/runtime/tool-args-text.js";
 import { danglingToolResultText, findDanglingToolCalls } from "../core/runtime/dangling-tools.js";
+import { classifyModelError, modelErrorReport } from "../core/runtime/model-error.js";
 import { messageTextWithQuotes } from "../text-quote.js";
 
 /** 重建上下文的前缀上限：超过就只留最后一段（宁可丢早期上下文，也不许把首包撑成超时）。 */
@@ -116,6 +117,11 @@ export interface ActiveUniversalTurn {
 	manualCompact?: boolean;
 	/** In-flight ACP compaction; cleared by its terminal frame or by turn end. */
 	compaction?: ActiveCompaction;
+	/**
+	 * 「本步已经重试过几次」：只服务收尾那个错误气泡上的「已重试 N 次后失败」。
+	 * 一旦本步真的吐了内容或开始跑工具就清掉——那说明那几次重试已经成功过了。
+	 */
+	modelRetries?: { attempt: number; maxAttempts: number };
 }
 
 /**
@@ -155,4 +161,31 @@ export function closeOrphanToolCalls(
 /** 引擎能不能吃「轮中注入」：能力缺失按能吃算（与 `steerActiveTurn` 的降级路径一致）。 */
 export function canSteerTurn(turn: ActiveUniversalTurn): boolean {
 	return turn.driver.getEngineCapabilities?.().steer !== false;
+}
+
+/**
+ * 回合以错误收尾时的 assistant 错误气泡（`stopReason: "error"` + `errorMessage` + `errorInfo`）。
+ *
+ * 形状与 pi 引擎 `serializeAssistantMessage` 同一份：文案分类单源在 `model-error.ts`，
+ * 前端 `Message.tsx` 按 `errorInfo` 渲染分类 / HTTP 状态 / 摘要 / 原文折叠；
+ * `retries` 是收尾时固定下来的重试次数（「已重试 N 次后失败」）。
+ */
+export function makeTurnErrorMessage(input: {
+	readonly id: string;
+	readonly errText: string;
+	readonly now: number;
+	readonly model?: string;
+	readonly retries?: { attempt: number; maxAttempts: number };
+}): UiMessage {
+	const report = modelErrorReport(classifyModelError(input.errText));
+	return {
+		id: input.id,
+		role: "assistant",
+		content: [],
+		timestamp: input.now,
+		...(input.model ? { model: input.model } : {}),
+		stopReason: "error",
+		errorMessage: input.errText,
+		errorInfo: input.retries ? { ...report, retries: input.retries } : report,
+	};
 }

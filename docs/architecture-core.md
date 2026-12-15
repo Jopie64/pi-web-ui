@@ -60,7 +60,7 @@
 
 ### 文件认领的运行生命周期
 
-`server/claim-store.ts` 的认领只覆盖一次实际运行：正常完成、最终报错、用户停止或强制重置时，`ClientSession` 按对话 ID 立即释放全部认领，无需关闭或移除对话。SDK 的 `agent_end` 可能早于重试、压缩或扩展续跑结束，尚未 idle 时保留认领，到 `agent_settled` 才释放；已经 idle 的引擎可在 `agent_end` 释放。提示词投递异常的 `finally` 和强制重置路径也负责清理。关闭对话时的清理和默认 30 分钟 TTL 作为兜底，新一轮运行需要重新认领。
+`server/claim-store.ts` 的认领只覆盖一次实际运行，但**释放点只有一个**：`server/claim-files-tool.ts` 的 `refreshClaimsForTurn()`，在**本对话下一轮开工前**释放上一轮留下的全部认领，并同步过滤掉「刚发起的释放还没落盘」的自家旧行。旧实现靠「回合结束时释放」——`agent_end` 可能早于重试 / 压缩 / 扩展续跑结束，且旧 `ClientSession` 已经不存在，那条承诺没有任何执行点。因此按 TTL（默认 30 分钟）兜底仍然保留，但它只负责「对话再也不开工」的情形，不负责正常换轮。`claim_files` 的显式 `release` 与 `claim_files` 工具内的发布 / 释放入口也都调同一个 store，没有第二张表。
 
 ### 协议版本协商
 
@@ -75,6 +75,8 @@
 - **翻页**：`load_earlier_messages {count|all}` → 服务端回 `earlier_messages`（新增的更早一段，客户端**前插**）。窗口起点**单调不增**：客户端翻过的页不会被后续全量快照（重连 / `get_state`）推回去。
 - **不碰 `rev`/`baseRev`**：各引擎增量语义不同，改写版本号会破坏它们的自愈链；翻页只是补齐更早内容，与 rev 无关。
 - **前端配合**（`web/src/components/MessageList.tsx`）：`hasEarlier` = 本地未展示 + `historyStart`；滚轮接近顶部/点「加载更早」时本地够用就本地撑开，否则向服务端要一页；打开页内搜索或「全部展开」时 `all: true` 一次拉全，保证搜得到全文。
+- **「向上分页加载」这个设置开关只控制本地不渲染那一路**（`computeEarlierCount` 的 `isPagingActive` 分支 → `messages.slice(-visibleCount)`）。**服务端窗口化与翻页始终开着**，跟开关无关：`historyStart > 0` 时前端照样会发 `load_earlier_messages`。所以关掉开关看到的仍然是分页，只是分页由服务端窗口而不是前端切片实现。
+- **前插必须补 `scrollTop`，且补**增量**（`web/src/features/messages/list/use-reverse-pagination.ts` 的 `restorePrependAnchor`）**：锚点记成「顶部那条单元在**内容坐标系**里的坐标」（`视口偏移 + scrollTop`），落地后按坐标涨了多少补多少。两条约束：①`settlePrepend` 的锚点必须由调用方**传参**（它曾经自己读 `pendingAnchorRef.current`，而调用点刚把 ref 清空 → 服务端分页的补偿整条路是死的，用户一向上滚就跳过一整页）；②补偿基准不能是「请求那一刻的 `scrollTop`」——请求在飞的那几百毫秒里用户正继续向上滚，拿旧基准会把这段位移算两遍。回归：`tests/browser/messagelist-prepend-anchor.browser.test.ts`（真浏览器：两种模式各一条 + 「不许算两遍」一条）。
 - **兼容**：两个字段都是可选的（缺省 = 全量）。旧前端连新服务端只是少了一段历史又无从翻页，故 `PROTOCOL_VERSION` bump 到 34 触发刷新横幅。
 - **回归**：`tests/unit/message-window.test.ts`（窗口起点/预算/翻页纯逻辑）+ `tests/message-window-test.mjs`（WS 报文级：首帧窗口、无缝翻页、`get_state` 不回退、`all` 到底回空页）。
 

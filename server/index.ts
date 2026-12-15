@@ -2524,7 +2524,8 @@ function ensureEngine(engine: EngineId): EngineService {
 						lang as () => ServerLang,
 					),
 				// 认领表的读侧出口：每轮开工前把「这个项目里别人认领了什么 + 当前并行运行者」交给内核，
-				// 追加成请求的最后一条 system 消息。无并行且无他人认领 = 返回 undefined（零上下文开销）。
+				// 由内核在**本轮用户消息之后**投放成持久旁注（位置与去重见 `contracts/turn-context.ts`）。
+				// 无并行且无他人认领 = 返回 undefined（零上下文开销）。
 				claimReminder:
 					({ clientId, cwd, conversationId, title }) =>
 					(input) => {

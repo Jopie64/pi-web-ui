@@ -152,6 +152,17 @@ export interface AgentCompactionSummaryChunk {
 	text: string;
 }
 
+/**
+ * One transient model-request failure the engine is backing off on. `attempt` is 1-based
+ * (the retry about to happen), so the host can say "retrying 2/6" without re-deriving it.
+ */
+export interface AgentRetryInfo {
+	attempt: number;
+	maxRetries: number;
+	delayMs: number;
+	errorMessage: string;
+}
+
 export interface AgentEventSink {
 	onSessionStarted?(sessionId: string): void;
 	onTextDelta(delta: string): void;
@@ -188,6 +199,13 @@ export interface AgentEventSink {
 	 * token 与成本仍在 `onTurnComplete` 结算，不走这条通道。
 	 */
 	onUsageUpdate?(usage: Pick<AgentTurnUsage, "contextTokens" | "contextWindow">): void;
+
+	/**
+	 * The engine hit a transient model failure (429 / timeout / 5xx) and is backing off
+	 * before retrying the same step. Visibility only: the turn is still running and the
+	 * host must not settle it; engines without retry simply never call this.
+	 */
+	onRetry?(info: AgentRetryInfo): void;
 
 	/**
 	 * ACP `compaction_update`: an engine-owned context compaction started, finished

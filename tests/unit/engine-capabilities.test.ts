@@ -26,7 +26,6 @@ describe("engine-capabilities", () => {
 		expect(DEFAULT_PI_CAPABILITIES.planMode).toBe(true);
 		expect(DEFAULT_PI_CAPABILITIES.sandboxes).toBe(true);
 		expect(DEFAULT_PI_CAPABILITIES.subagents).toBe(true);
-		expect(DEFAULT_PI_CAPABILITIES.lazyTools).toBe(true);
 		expect(DEFAULT_PI_CAPABILITIES.softCap).toBe(true);
 	});
 

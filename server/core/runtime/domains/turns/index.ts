@@ -1,5 +1,11 @@
 export { TurnRejectedError, TurnRunner, type TurnDeliveryReceipt, type TurnRunnerDeps } from "./turn-runner.js";
 export { isCompactionRejection, TurnGatedError, turnGateOf, type TurnGateState } from "./gate.js";
+export {
+	attachTurnContext,
+	deliverTurnContextNote,
+	TURN_CONTEXT_CUSTOM_TYPE,
+	withTurnContext,
+} from "./turn-context.js";
 export { prepareUserTurn, type PreparedUserTurn, type PrepareUserTurnInput } from "./attachments.js";
 export {
 	createTurnsEditHandlers,

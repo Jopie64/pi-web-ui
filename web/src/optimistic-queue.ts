@@ -301,7 +301,6 @@ export function recordOptimisticQueueAdd(
 		attachments?: readonly PromptAttachment[];
 		queue?: boolean;
 		clientId?: string;
-		engine?: string;
 		goalReviewing?: boolean;
 		now?: number;
 	},
@@ -320,7 +319,9 @@ export function recordOptimisticQueueAdd(
 		return { tracker, state };
 	}
 
-	const steerSupported = state?.engineCapabilities?.steer !== false && opts.engine !== "dsh";
+	// 能力位是唯一判据：驱动/适配器协商结果已经落在 `engineCapabilities.steer`（缺省按支持算）。
+	// 以前这里还按引擎名特判 `!== "dsh"`，那是能力位出现前的旧知识，留着就会盖掉协商结论。
+	const steerSupported = state?.engineCapabilities?.steer !== false;
 	const kind: "steer" | "followUp" = opts.queue || !steerSupported ? "followUp" : "steer";
 	const formattedText = formatOptimisticQueuedPrompt(opts.text, opts.attachments);
 	const rawText = splitQuotedPrompt(formattedText).text.trim();

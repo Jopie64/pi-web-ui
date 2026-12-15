@@ -145,6 +145,8 @@ stateDiagram-v2
 1. 通过 `PromptComposer` 按结构化槽位组装 `systemPrompt`（基础角色 + 扩展槽位 + 活跃工具指引，**绝不解析渲染后的文本**）；
 2. 通过 `ToolRegistry.resolveActive(policy)` 产出本轮活跃工具集（支持 `direct` / `deferred` / `codemode` / `hidden` 分级）；
 3. 调用 `ModelTransport.stream(...)` 消费 `StreamChunk`，实时发射标准 `TurnEvent`；
+   - **瞬时失败退避重试**：`stopReason === "error"` 且可重试（429 / 408 / 409 / 5xx / 超时 / 传输断连，判据单源 `runtime/model-retry.ts`）时，按 `maxRetries`（宿主设置 `retryMaxAttempts`）指数退避重试（0.5s 起、8s 封顶、抖动 ≤25%），并发 `model_retry` 事件给宿主提示；
+   - 重试**发生在落账之前**：空的失败回复不进上下文 / 转录；已经吐过增量（`text_delta` / `thinking_delta` / `tool_call_delta`）、已溢出、已中止的尝试一律不重试（否则界面会拼出两段）；
 4. 若 `stopReason === "tool_use"`：
    - 对每个 `tool_call` 执行参数校验；
    - 按洋葱模型穿过 `ToolMiddleware[]`（权限审批 → 真实 `execute`）；

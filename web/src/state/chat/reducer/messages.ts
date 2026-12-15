@@ -21,7 +21,6 @@ export function reduceMessages(state: ChatState, action: Action): ChatState | un
 				attachments: action.attachments,
 				queue: action.queue,
 				clientId: action.clientId,
-				engine: state.engine,
 				goalReviewing,
 			});
 			if (res.tracker === state.optimisticQueue && res.state === state.state) return state;

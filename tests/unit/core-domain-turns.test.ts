@@ -432,3 +432,117 @@ describe("turn-runner · 错误与身份", () => {
 		expect(runner.isStreaming("c1")).toBe(false);
 	});
 });
+
+describe("turn-runner · 每轮当前事实（#1190 的投递位置）", () => {
+	/** 只实现「追加旁注」的会话：事实该走它，而不是被拼进用户正文。 */
+	function noteSession(): { session: TurnCapableSession; sent: Array<Record<string, unknown>> } {
+		const sent: Array<Record<string, unknown>> = [];
+		const session = {
+			dispose: vi.fn(),
+			isStreaming: false,
+			sendCustomMessage: async (message: Record<string, unknown>) => {
+				sent.push(message);
+			},
+		} as unknown as TurnCapableSession;
+		return { session, sent };
+	}
+
+	it("开轮前投旁注，喂轮的正文一个字都不改", async () => {
+		const { session, sent } = noteSession();
+		const runner = new TurnRunner({ clock: new FakeClock(), turnContextFor: () => () => "[Parallel runs] 1 active" });
+
+		await runner.start(makeConversation(), session, "改登录");
+
+		expect(sent).toHaveLength(1);
+		expect(sent[0].display).toBe(false);
+		// 位置在「本轮用户消息之后」：靠 SDK 的 nextTurn 队列，不是拼正文。
+		expect(feedTurnMock.mock.calls[0][1]).toBe("改登录");
+	});
+
+	it("同一份事实不重复投；事实变了才再说一遍", async () => {
+		const { session, sent } = noteSession();
+		let text = "[Parallel runs] 1 active";
+		const runner = new TurnRunner({ clock: new FakeClock(), turnContextFor: () => () => text });
+
+		await runner.start(makeConversation(), session, "一");
+		await runner.start(makeConversation(), session, "二");
+		expect(sent).toHaveLength(1);
+
+		text = "[Parallel claims] 1 path here is claimed by other conversations";
+		await runner.start(makeConversation(), session, "三");
+		expect(sent).toHaveLength(2);
+	});
+
+	it("并入别人正在跑的一轮（steer）不算开轮：这一轮不再投事实", async () => {
+		const { session, sent } = noteSession();
+		const runner = new TurnRunner({ clock: new FakeClock(), turnContextFor: () => () => "T" });
+		const conv = makeConversation();
+
+		// 先让这一轮挂着，模拟「已有一轮在跑」。
+		let release: () => void = () => {};
+		feedTurnMock.mockImplementationOnce(
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				}),
+		);
+		const pending = runner.start(conv, session, "一");
+		sent.length = 0; // 第一轮投过的那条不算
+
+		await runner.start(conv, session, "插话", { deliverAs: "steer" });
+		expect(sent).toHaveLength(0);
+
+		release();
+		await pending;
+	});
+});
+
+describe("turn-runner · 事实消失后重现算新的事实", () => {
+	it("同一文案在「无事实」的一轮之后必须再说一遍", async () => {
+		const sent: number[] = [];
+		const session = {
+			dispose: vi.fn(),
+			isStreaming: false,
+			sendCustomMessage: async () => {
+				sent.push(1);
+			},
+		} as unknown as TurnCapableSession;
+		let text: string | undefined = "[Parallel runs] 1 active";
+		const runner = new TurnRunner({ clock: new FakeClock(), turnContextFor: () => () => text });
+		const conv = makeConversation();
+
+		await runner.start(conv, session, "一");
+		await runner.start(conv, session, "二");
+		expect(sent).toHaveLength(1); // 同一份事实连投两轮只说一次
+
+		text = undefined; // 并行结束了：这一轮没有事实
+		await runner.start(conv, session, "三");
+
+		text = "[Parallel runs] 1 active"; // 又开始并行，文案逐字相同 = 新的事实
+		await runner.start(conv, session, "四");
+		expect(sent).toHaveLength(2);
+	});
+});
+
+describe("turn-runner · 事实没投成就不能算说过", () => {
+	/** 会话有旁注能力，但这一轮被拒（退役 / 门关 / SDK 秒拒）：旁注已经进了 nextTurn 队列也没用。 */
+	it("喂轮失败时不计账，下一轮同一份事实还会再说", async () => {
+		const sent: number[] = [];
+		const session = {
+			dispose: vi.fn(),
+			isStreaming: false,
+			sendCustomMessage: async () => {
+				sent.push(1);
+			},
+		} as unknown as TurnCapableSession;
+		const runner = new TurnRunner({ clock: new FakeClock(), turnContextFor: () => () => "T" });
+		const conv = makeConversation();
+
+		feedTurnMock.mockRejectedValueOnce(new Error("session retired"));
+		await expect(runner.start(conv, session, "一")).rejects.toThrow("session retired");
+		expect(sent).toHaveLength(1); // 旁注确实投出去了……
+
+		await runner.start(conv, session, "二");
+		expect(sent).toHaveLength(2); // ……但那一轮没起来，所以这一轮还得再说一遍
+	});
+});

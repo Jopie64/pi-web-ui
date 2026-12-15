@@ -60,6 +60,8 @@ export interface KeelPlanContext {
 	readonly approvalDecider?: (call: ToolCallContext) => ApprovalPreDecision;
 	readonly approvals: ApprovalBridge;
 	readonly subagents: SubagentSinkBridge;
+	/** 子代理会话的模型重试设置（与父会话同一份宿主设置）。 */
+	readonly retrySettings?: () => { readonly maxRetries?: number } | undefined;
 	readonly leases: TranscriptLeaseRegistry;
 	/** 下列取数函数都是**惰性**的：计划创建时这些对象可能还不存在。 */
 	readonly session: () => AgentSession | null;
@@ -121,6 +123,7 @@ export function buildKeelPlan(ctx: KeelPlanContext): KeelPlan {
 					createTranscript({ dataDir: ctx.dataDir, sessionId, cwd: ctx.cwd, leases: ctx.leases }),
 				parentTranscript: () => ctx.session()?.transcriptStore,
 				callbacks: ctx.subagents.callbacks(() => ctx.session()?.id ?? ""),
+				...(ctx.retrySettings ? { getRetrySettings: ctx.retrySettings } : {}),
 			},
 			decideApproval: (call) => ctx.approvals.decide(call),
 			...(ctx.approvalDecider ? { predecideApproval: ctx.approvalDecider } : {}),

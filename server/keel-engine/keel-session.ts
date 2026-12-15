@@ -71,6 +71,8 @@ export interface KeelSessionInput {
 		readonly softCapTokens?: number;
 		readonly autoCompactionInstructions?: string;
 	};
+	/** 模型瞬时失败的重试次数（宿主设置 `retryMaxAttempts`）。 */
+	readonly getRetrySettings?: () => { readonly maxRetries?: number } | undefined;
 }
 
 /** 建会话并把策略一次落齐（策略晚到会让首轮工具面与设置不一致）。 */
@@ -83,6 +85,7 @@ export function createKeelSession(input: KeelSessionInput): AgentSession {
 		thinkingLevel: input.thinkingLevel,
 		transcript: input.transcript,
 		getContextSettings: input.getContextSettings,
+		...(input.getRetrySettings ? { getRetrySettings: input.getRetrySettings } : {}),
 	});
 	session.setPolicy(input.policy);
 	return session;

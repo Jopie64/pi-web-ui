@@ -235,10 +235,10 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 		});
 
 	/**
-	 * 每轮尾部提醒（现在只有一个：并行认领简报）：与 `claim_files` 同一支端口、同一份认领表，
-	 * 挂载条件也跟工具对齐（Bot 执行不参与）。缺端口 = 不挂 `context` 钩子。
+	 * 每轮当前事实（现在只有并行认领简报）：与 `claim_files` 同一支端口、同一份认领表，挂载条件
+	 * 也跟工具对齐（Bot 执行不参与）。**投递位置与去重不在这里**（`domains/turns/turn-context.ts`）。
 	 */
-	const requestReminderFor = (conv: Conversation) => {
+	const turnContextFor = (conv: Conversation) => {
 		const make = deps.hostTools?.claimReminder;
 		if (!make || botFaceOf(conv)) return undefined;
 		return make({
@@ -306,7 +306,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			dataDir: deps.stateStore.dataDir,
 			clientId: deps.clientId,
 			claims: deps.claims,
-			requestReminderFor,
+			turnContextFor,
 			// 扩展的 UI 上下文：子代理用 headless（dialog 立刻 null、不等浏览器），真对话用浏览器那份。
 			uiContextOf: (conv) =>
 				deps.getFaces().uiBridge?.uiContextFor(conv.meta.kind === "subagent" ? undefined : conv.id),

@@ -270,16 +270,16 @@ describe("app · SessionRegistry 工具装载透传", () => {
 		expect(arg.customTools).toBeUndefined();
 	});
 
-	it("每轮提醒（requestReminder）按对话注入，未给端口就不出现在选项里", async () => {
+	it("每轮事实（turnContextFor）按对话挂载：只有算得出来的对话才有来源", async () => {
 		openTurnSession.mockResolvedValue(fakeOpened().value);
-		const reminder = () => "[Parallel claims]";
+		const source = () => "[Parallel claims]";
 		const registry = new SessionRegistry({
 			agentDir: "/agent",
-			requestReminderFor: (conv) => (conv.id === "c1" ? reminder : undefined),
+			turnContextFor: (conv) => (conv.id === "c1" ? source : undefined),
 		});
 		await registry.ensure(makeConv({ id: "c1" }));
 		await registry.ensure(makeConv({ id: "c2" }));
-		expect(openTurnSession.mock.calls[0][0]).toEqual(expect.objectContaining({ requestReminder: reminder }));
-		expect(openTurnSession.mock.calls[1][0]).not.toHaveProperty("requestReminder");
+		expect(registry.turnContextSource("c1")).toBe(source);
+		expect(registry.turnContextSource("c2")).toBeUndefined();
 	});
 });

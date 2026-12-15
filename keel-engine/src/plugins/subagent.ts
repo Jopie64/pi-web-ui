@@ -3,6 +3,7 @@ import { BUILTIN_TOOL_DESCRIPTIONS } from "../../../server/core/contracts/tool-d
 import type { PluginHost } from "../kernel/host.js";
 import type { PluginDef } from "../kernel/types.js";
 import { AgentSession } from "../runtime/session.js";
+import type { SessionRetrySettings } from "../runtime/session.js";
 import { textResult } from "../runtime/tool-registry.js";
 import { Transcript } from "../runtime/transcript.js";
 import type { TranscriptStore } from "../runtime/transcript.js";
@@ -39,6 +40,8 @@ export interface SubagentPluginOptions {
 	readonly getModel: () => ModelRef;
 	readonly getCwd?: () => string | undefined;
 	readonly maxSteps?: number;
+	/** 子会话的模型重试次数（与父会话同一份宿主设置）；不给即不重试。 */
+	readonly getRetrySettings?: () => SessionRetrySettings | undefined;
 	readonly callbacks?: SubagentLifecycleCallbacks;
 	/**
 	 * 子代理的转录端口：给文件实现即「一等 session」（重启后还能回读），不给就只有内存。
@@ -123,6 +126,7 @@ export function createSubagentPlugin(options: SubagentPluginOptions): PluginDef 
 									...(readOnly ? { readOnlyOnly: true } : {}),
 								},
 								...(options.maxSteps !== undefined ? { maxSteps: options.maxSteps } : {}),
+								...(options.getRetrySettings ? { getRetrySettings: options.getRetrySettings } : {}),
 							});
 							running.set(subId, { child, title });
 

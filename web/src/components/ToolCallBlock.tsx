@@ -51,7 +51,7 @@ import {
 	resolveToolHeadline,
 	toolArgHints,
 } from "../tool-args";
-import { PRESENT_FILES_TOOL_NAME } from "../../../server/tool-manager.js";
+import { AGENT_BOT_TOOL_NAME, ASK_USER_QUESTION_TOOL_NAME, PRESENT_FILES_TOOL_NAME } from "../transcript-cards.js";
 import { useCopyFeedback } from "../use-copy-feedback";
 import { parseFileMutationArgs } from "../file-diff";
 import { toolFileTarget } from "../tool-file-preview";
@@ -156,7 +156,7 @@ const ToolCallCard = memo(function ToolCallCard({
 	const [open, setOpen] = useState<boolean | null>(null);
 	const isPresent = block.name === PRESENT_FILES_TOOL_NAME;
 	const botDraftDetail = useMemo(
-		() => (block.name === "agent_bot" ? parseAgentBotDraftDetail(view.result?.details) : null),
+		() => (block.name === AGENT_BOT_TOOL_NAME ? parseAgentBotDraftDetail(view.result?.details) : null),
 		[block.name, view.result?.details],
 	);
 	const expanded = open ?? (isPresent || Boolean(botDraftDetail) ? true : wrap);
@@ -220,7 +220,7 @@ const ToolCallCard = memo(function ToolCallCard({
 		[isCodemode, shown, block.argumentsText],
 	);
 
-	const isQuestionnaire = block.name === "ask_user_question";
+	const isQuestionnaire = block.name === ASK_USER_QUESTION_TOOL_NAME;
 	const questionnaireArgs = useMemo(
 		() => (isQuestionnaire && shown ? parseQuestionnaireArgs(block.argumentsText) : null),
 		[isQuestionnaire, shown, block.argumentsText],

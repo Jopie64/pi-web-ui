@@ -117,6 +117,11 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	scmCommitMessage?: () => ScmCommitMessagePort | undefined;
 	/** 斜杠命令面（宿主 `SlashCommandsService`）；缺省 = 该能力未接。 */
 	slashCommands?: () => SlashCommandsPort | undefined;
+	/**
+	 * 每轮当前事实的来源（装配层给 `sessions.turnContextSource`）：缺省 = 不注入。
+	 * 只由回合执行口在真会开一轮时问一次；投放位置、持久化与去重归 `domains/turns/turn-context.ts`。
+	 */
+	turnContextFor?(conversationId: string): import("../contracts/host-tools.js").HostTurnContext | undefined;
 	/** 附件面（宿主 `server/attachments.ts`）；缺省 = 附件不发（asides 会说一句 warning，不静默丢）。 */
 	attachments?: () => import("../contracts/attachments.js").AttachmentsPort | undefined;
 	/** 文件 / 目录面（宿主 `FilesService`）；缺省 = 该能力未接。 */

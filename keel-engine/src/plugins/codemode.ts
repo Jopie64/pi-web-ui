@@ -74,9 +74,17 @@ export function createCodemodePlugin(options: CodemodePluginOptions = {}): Plugi
 							return textResult("codemode requires non-empty JavaScript code.", true);
 						}
 
+						// 脚本能调用的工具 = 非 hidden 且非 model-only。后者是"只能顶层调用"的那些
+						// （`present_files` / `ask_user_question` / `agent_bot`）：效果只由顶层 toolCall
+						// 的 details 渲染，脚本里调用等于静默吞掉（#1189）。
 						const codemodeTools: CodemodeTool[] = registry
 							.listAll()
-							.filter((t) => t.name !== "codemode" && (t.defaultExposure ?? "direct") !== "hidden")
+							.filter(
+								(t) =>
+									t.name !== "codemode" &&
+									(t.defaultExposure ?? "direct") !== "hidden" &&
+									(t.defaultExposure ?? "direct") !== "model-only",
+							)
 							.map((def) => ({
 								name: def.name,
 								description: def.description,

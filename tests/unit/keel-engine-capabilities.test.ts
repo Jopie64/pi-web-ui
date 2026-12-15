@@ -69,10 +69,10 @@ describe("能力位只由注册推导（不变量 3）", () => {
 			"delegateMode",
 			"subagents",
 			"toolPromptOverride",
-			"lazyTools",
 			"softCap",
 			"treeFork",
 			"messageEdit",
+			"messageDelete",
 			"steer",
 			"ephemeralChat",
 		].sort();
@@ -89,13 +89,12 @@ describe("能力位只由注册推导（不变量 3）", () => {
 		}
 	});
 
-	it("工具决定工具类能力位：present_files / tool_search / spawn_subagent", () => {
+	it("工具决定工具类能力位：present_files / spawn_subagent", () => {
 		const caps = deriveEngineCapabilities({
 			...EMPTY_SURFACE,
-			tools: ["present_files", "tool_search", "spawn_subagent"],
+			tools: ["present_files", "spawn_subagent"],
 		});
 		expect(caps.presentFiles).toBe(true);
-		expect(caps.lazyTools).toBe(true);
 		expect(caps.subagents).toBe(true);
 	});
 
@@ -131,6 +130,7 @@ describe("能力位只由注册推导（不变量 3）", () => {
 		expect(caps).toMatchObject({
 			treeFork: true,
 			messageEdit: true,
+			messageDelete: true,
 			workspaceRoots: true,
 			steer: true,
 			ephemeralChat: true,
@@ -149,7 +149,6 @@ describe("能力位只由注册推导（不变量 3）", () => {
 		const caps = keelFallbackCapabilities();
 		expect(caps.presentFiles).toBe(false);
 		expect(caps.softCap).toBe(false);
-		expect(caps.lazyTools).toBe(false);
 		expect(caps.steer).toBe(true);
 	});
 });
@@ -168,7 +167,7 @@ describe("keel 不再有手写能力表", () => {
 
 	it("keel 宿主适配层不写字面能力位（只能走推导）", () => {
 		const literal =
-			/\b(remoteSsh|sandboxes|workspaceRoots|conversationRef|pageRef|presentFiles|planMode|delegateMode|subagents|toolPromptOverride|lazyTools|softCap|treeFork|messageEdit|steer|ephemeralChat)\s*:\s*(true|false)\b/;
+			/\b(remoteSsh|sandboxes|workspaceRoots|conversationRef|pageRef|presentFiles|planMode|delegateMode|subagents|toolPromptOverride|softCap|treeFork|messageEdit|messageDelete|steer|ephemeralChat)\s*:\s*(true|false)\b/;
 		const offenders = sourceFiles(join(root, "server/keel-engine")).filter((file) => {
 			// 驱动里 `inProcessTools: true` / `supportsSubagents:` 之类是 AgentCapabilities，不是能力位表；
 			// 这里只抓「能力位 = 字面布尔」，而能力位名与 AgentCapabilities 名并不重合（除 supports* 前缀）。
@@ -219,7 +218,6 @@ describe("驱动侧投影：能力位随注册表变化", () => {
 
 		const before = driver.getEngineCapabilities();
 		expect(before.softCap).toBe(true); // compactor 在默认 Profile 里
-		expect(before.lazyTools).toBe(false); // 工具还没注册
 		expect(before.presentFiles).toBe(false);
 		expect(before.planMode).toBe(false);
 		expect(before.steer).toBe(true);
@@ -231,7 +229,6 @@ describe("驱动侧投影：能力位随注册表变化", () => {
 		const after = driver.getEngineCapabilities();
 		expect(after.presentFiles).toBe(true);
 		expect(after.subagents).toBe(true); // spawn_subagent（原生）
-		expect(after.lazyTools).toBe(true); // tool_search 已注册
 		// 工具 + 写门禁（gates: ["plan"]）都齐了：计划模式这时才允许点亮。
 		expect(after.planMode).toBe(true);
 		expect(driver.capabilities.supportsSubagents).toBe(true);

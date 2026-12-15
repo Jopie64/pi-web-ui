@@ -77,23 +77,25 @@ describe("并行认领的读侧接线（防「只写不读」复发）", () => {
 		expect(universal).toContain("refreshClaimsForTurn(this.claimStore?.()");
 	});
 
-	it("内核把端口转成每轮提醒（engine-sessions → registry → 适配器扩展）", () => {
+	it("内核把端口转成「每轮当前事实」（engine-sessions → registry → domains/turns）", () => {
 		const sessions = stripComments(read("server/core/runtime/app/engine-sessions.ts"));
 		expect(sessions).toContain("hostTools?.claimReminder");
-		expect(sessions).toContain("requestReminderFor");
+		expect(sessions).toContain("turnContextFor");
 
 		const registry = stripComments(read("server/core/runtime/app/session-registry.ts"));
-		expect(registry).toContain("requestReminderFor?(conversation");
-		expect(registry).toContain("{ requestReminder }");
+		expect(registry).toContain("turnContextFor?(conversation");
+		// 端口按对话挂一次，之后只按 id 取（与工具门控同一条规则）。
+		expect(registry).toContain("turnContextSource(");
 
-		const opener = stripComments(read("server/core/runtime/adapters/sdk/session-opener.ts"));
-		expect(opener).toContain("createRequestReminderExtension");
-		expect(opener).toContain("opts.requestReminder");
+		// 投放点只有一个：回合执行口在**喂轮之前**投（#1190 的前缀缓存约束）。
+		const runner = stripComments(read("server/core/runtime/domains/turns/turn-runner.ts"));
+		expect(runner).toContain("attachTurnContext");
+		expect(runner).toContain("turnContextFor?.(conv.id)");
 	});
 
-	it("端口契约只有一处声明（HostToolPorts.claimReminder 返回每轮提醒）", () => {
+	it("端口契约只有一处声明（HostToolPorts.claimReminder 返回每轮事实）", () => {
 		const contract = stripComments(read("server/core/runtime/contracts/host-tools.ts"));
-		expect(contract).toContain("claimReminder?(ctx: HostToolMountContext & { title: string }): HostRequestReminder");
+		expect(contract).toContain("claimReminder?(ctx: HostToolMountContext & { title: string }): HostTurnContext");
 	});
 
 	it("触发点：claim_files 声明 promptGuidelines，写盘工具带「先认领」那一条", () => {

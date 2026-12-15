@@ -13,6 +13,7 @@ import {
 	toolArgHints,
 } from "../../tool-args";
 import { parsePresentArgs } from "../../present-items";
+import { ASK_USER_QUESTION_TOOL_NAME, PRESENT_FILES_TOOL_NAME } from "../../transcript-cards";
 import { appResourceCrossOrigin, appResourceUrl } from "../../base-url";
 import { PresentedFiles } from "../../components/PresentedFiles";
 import { QuestionnaireCard } from "../../components/QuestionnaireCard";
@@ -43,7 +44,7 @@ export function GenericInspectorDialog({
 	const { formattedDetails, detailsKeysCount } = useFormattedDetails(details);
 	const statusMeta = resolveInspectorStatus(state, t);
 
-	const isPresent = name === "present_files";
+	const isPresent = name === PRESENT_FILES_TOOL_NAME;
 	const presentArgs = useMemo(() => (isPresent && args ? parsePresentArgs(args) : null), [isPresent, args]);
 
 	const isDelegate = name === "delegate_task";
@@ -52,7 +53,7 @@ export function GenericInspectorDialog({
 	const isCodemode = name === "codemode";
 	const codemodeArgs = useMemo(() => (isCodemode && args ? parseCodemodeArgs(args) : null), [isCodemode, args]);
 
-	const isQuestionnaire = name === "ask_user_question";
+	const isQuestionnaire = name === ASK_USER_QUESTION_TOOL_NAME;
 	const questionnaireArgs = useMemo(
 		() => (isQuestionnaire && args ? parseQuestionnaireArgs(args) : null),
 		[isQuestionnaire, args],

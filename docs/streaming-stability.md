@@ -28,7 +28,7 @@
 
 1. **高度真值只有一张表**（`use-lazy-window` 的 `heightMetaRef`）。占位高度只经 `getPlaceholderHeight` 取。首测的补偿基准就是它（`applied`），之后才是上一次实测值——两侧同口径，显隐才对布局零影响。
 2. **显隐只由 `visibilityDecision` 判**（`web/src/lazy-window.ts`）。IntersectionObserver 只提供「几何变了」事件，不自带规则；双阈值（挂载 1200px / 卸载 2400px）提供迟滞。
-3. **高度变化只在测点补偿一次**（`applyHeight` → `scrollTop += Δ`），且只补偿视口上方的单元。分页 prepend 的 settle 环期间让位（`suspendRef`）。浏览器锚定（`overflow-anchor: auto`）必须关着——否则同一段高度变化会被补两次。
+3. **高度变化只在测点补偿一次**（`applyHeight` → `scrollTop += Δ`），且只补偿视口上方的单元。分页 prepend 的 settle 环期间让位（`suspendRef`）——`suspendRef` 必须在**记锚点那一刻**就置真：子组件的 layout effect 比父组件的 `useLayoutEffect` 先跑；等 settle 环再锁已晚，同一段高度会被补两次。浏览器锚定（`overflow-anchor: auto`）必须关着——否则同一段高度变化会被补两次。
 4. **同一个「该不该渲染」只允许一个权威**。项级懒挂载与 `content-visibility` 互斥：后者会让**已挂载**的项按内在尺寸参与布局、内容变空，实测高度被污染成 `contain-intrinsic-size`（120px），于是「按测出来的高度撑占位」把误差固化成抖动。被测量的子树里禁用 `content-visibility` / `contain-intrinsic-size`。
 
 体积预算也是这套几何的一部分：常驻集合按视口高度派生（不再用 1600px 魔数），单条巨型消息不会一条吃穿常驻预算。

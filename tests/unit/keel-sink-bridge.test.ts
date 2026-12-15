@@ -56,6 +56,7 @@ function fakeSink() {
 		onToolStart: vi.fn(),
 		onToolEnd: vi.fn(),
 		onUsageUpdate: vi.fn(),
+		onRetry: vi.fn(),
 		onError: vi.fn(),
 		onTurnComplete: vi.fn(),
 	} satisfies AgentEventSink;
@@ -117,6 +118,31 @@ describe("keel sink bridge", () => {
 		// 空文本块被丢掉，多块用换行连（与旧实现逐字节一致）。
 		expect(sink.onToolEnd).toHaveBeenNthCalledWith(1, "c1", { output: "ok" });
 		expect(sink.onToolEnd).toHaveBeenNthCalledWith(2, "c2", { error: "boom" });
+	});
+
+	it("forwards a transient model retry as visibility-only info", () => {
+		const sink = fakeSink();
+		const source = fakeSource(snap({ contextTokens: null, contextWindow: 1 }));
+		bridgeSessionToSink(source, sink);
+
+		source.emit({
+			type: "model_retry",
+			sessionId: "s1",
+			attempt: 2,
+			maxRetries: 6,
+			delayMs: 1000,
+			errorMessage: "429: overloaded",
+		} as unknown as TurnEvent);
+
+		expect(sink.onRetry).toHaveBeenCalledWith({
+			attempt: 2,
+			maxRetries: 6,
+			delayMs: 1000,
+			errorMessage: "429: overloaded",
+		});
+		// 可见性事件不得顺带结算回合。
+		expect(sink.onError).not.toHaveBeenCalled();
+		expect(sink.onTurnComplete).not.toHaveBeenCalled();
 	});
 
 	it("detaches both subscriptions so a finished turn cannot reach the old sink", () => {

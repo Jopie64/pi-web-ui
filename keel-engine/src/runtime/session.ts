@@ -6,6 +6,7 @@ import type { ToolPolicy } from "./tool-registry.js";
 import type { TranscriptMessageEntry, TranscriptStore } from "./transcript.js";
 import { SessionMeter } from "./meter.js";
 import { deliveryMode, type DeliveryKind, type SessionPhase } from "./delivery-gate.js";
+import { normalizeMaxRetries } from "./model-retry.js";
 import { runTurnLoop, type TurnEvent, type TurnLoopResult } from "./turn-loop.js";
 
 export type { SessionPhase };
@@ -29,6 +30,13 @@ export interface SessionContextSettings {
 	readonly autoCompactionInstructions?: string;
 }
 
+export interface SessionRetrySettings {
+	/** 模型请求瞬时失败（429 / 超时 / 5xx…）的每步重试次数；0 = 不重试。 */
+	readonly maxRetries?: number;
+	/** 退避时长注入（仅测试用，缺省走 `modelRetryDelayMs`）。 */
+	readonly delayMs?: (retryIndex: number) => number;
+}
+
 export interface SessionOptions {
 	/** 时间 / id 注入（重放可复现）；不传就是系统时钟与随机 id。 */
 	readonly clock?: Clock;
@@ -48,6 +56,8 @@ export interface SessionOptions {
 	readonly autoCompactOnOverflow?: boolean;
 	/** 动态读取软上限与自定义压缩指令（如宿主设置页实时修改）。 */
 	readonly getContextSettings?: () => SessionContextSettings;
+	/** 动态读取重试设置（同上；未给即不重试）。 */
+	readonly getRetrySettings?: () => SessionRetrySettings | undefined;
 }
 
 interface PendingIntent {
@@ -61,6 +71,7 @@ interface PendingIntent {
  * - 唯一入站出口 `submit()`：按相位决定立即执行、steer、followUp、压缩期排队或 fail-closed 拒收；
  * - 可选挂载 `Transcript`：自动持久化消息与压缩节点，关闭时自动释放写入租约；
  * - 溢出自动压缩：检测到 `overflow` 且存在 `compactor` 服务时进入 `compacting` 压缩并有界重试一次；
+ * - 模型瞬时失败：按 `getRetrySettings()` 的重试次数交给 TurnLoop 退避重试（不进上下文）；
  * - 动态热切 `setModel()` / `setPolicy()`：下一轮即刻生效，不重建会话；
  * - 退役门禁 `dispose()`：幂等、先置位再中断，杜绝晚到喂轮。
  */
@@ -79,6 +90,7 @@ export class AgentSession {
 	private readonly maxSteps?: number;
 	private readonly autoCompactOnOverflow: boolean;
 	private readonly getContextSettings?: () => SessionContextSettings;
+	private readonly getRetrySettings?: () => SessionRetrySettings | undefined;
 
 	private model: ModelRef;
 	private thinkingLevel?: ThinkingLevel;
@@ -105,6 +117,7 @@ export class AgentSession {
 		this.maxSteps = options.maxSteps;
 		this.autoCompactOnOverflow = options.autoCompactOnOverflow ?? true;
 		this.getContextSettings = options.getContextSettings;
+		this.getRetrySettings = options.getRetrySettings;
 		this.ctx = (options.parentCtx ?? this.host).fork(`session:${this.id}`, "agent-session");
 		const unsubMeter = this.meter.subscribe((snap) => {
 			this.ctx.emit("session:usage_updated", {
@@ -344,6 +357,7 @@ export class AgentSession {
 
 			this.meter.beginTurn();
 
+			const retry = this.getRetrySettings?.();
 			const runOnce = () =>
 				runTurnLoop({
 					sessionId: this.id,
@@ -369,6 +383,8 @@ export class AgentSession {
 					},
 					signal: abort.signal,
 					maxSteps: this.maxSteps,
+					maxRetries: normalizeMaxRetries(retry?.maxRetries),
+					...(retry?.delayMs ? { retryDelayMs: retry.delayMs } : {}),
 				});
 
 			let result = await runOnce();

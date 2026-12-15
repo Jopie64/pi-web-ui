@@ -3,7 +3,7 @@ import { asBash, asText, asThinking, asToolCall, parseCollabMessage } from "./co
 import { resolveAgentBotDraftDetail } from "./components/BotDraftInlineCard";
 import { isInlineToolContinueMessage } from "./components/InlineToolCard";
 import { resolvePresentArgs } from "./present-items";
-import { PRESENT_FILES_TOOL_NAME } from "../../server/tool-manager.js";
+import { AGENT_BOT_TOOL_NAME, PRESENT_FILES_TOOL_NAME } from "./transcript-cards.js";
 import type { MessageClusterItem } from "./components/MessageList";
 
 // 安静模式（issue #956）的判定单源：纯函数，不碰 React / DOM / 协议 / 存储。
@@ -99,7 +99,7 @@ function hasInlineToolCard(m: UiMessage, toolResults?: ReadonlyMap<string, UiMes
 				return true;
 			}
 		}
-		if (tc.name === "agent_bot") {
+		if (tc.name === AGENT_BOT_TOOL_NAME) {
 			if (
 				resolveAgentBotDraftDetail({
 					argumentsText: tc.argumentsText,

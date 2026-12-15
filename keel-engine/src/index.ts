@@ -91,6 +91,13 @@ export {
 	type PortDescriptor,
 } from "./ports.js";
 export { runTurnLoop, type TurnEvent, type TurnLoopOptions, type TurnLoopResult } from "./runtime/turn-loop.js";
+export {
+	isRetryableModelError,
+	modelRetryDelayMs,
+	normalizeMaxRetries,
+	shouldRetryModelStep,
+	type ModelStepRetryInput,
+} from "./runtime/model-retry.js";
 export { SessionMeter, type SessionUsageSnapshot, type TurnUsageSummary } from "./runtime/meter.js";
 export { COMPACTION_SUMMARY_PREFIX, projectMessages } from "./runtime/replay.js";
 export { systemClock, systemIds, sequentialIds, tickingClock, type Clock, type IdFactory } from "./runtime/clock.js";
@@ -100,6 +107,7 @@ export {
 	type SessionContextSettings,
 	type SessionOptions,
 	type SessionPhase,
+	type SessionRetrySettings,
 	type SubmitMode,
 } from "./runtime/session.js";
 export {

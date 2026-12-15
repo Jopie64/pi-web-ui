@@ -11,9 +11,12 @@ import { textResult } from "../../keel-engine/src/index.js";
 import type { HostToolEntry, ToolExposure } from "../../keel-engine/src/index.js";
 import type { InternalMcpToolDef } from "../universal/internal-mcp.js";
 import type { KeelExternalTool } from "./keel-external-tool.js";
+import { isTranscriptCardTool } from "../../shared/tool-surface.js";
 
 function mapExternalExposure(exp?: KeelExternalTool["exposure"]): ToolExposure {
-	if (exp === "direct" || exp === "model-only") return "direct";
+	// `model-only` 必须原样传下去：折成 `direct` 等于把"只能顶层调用"这条约束丢掉，引擎侧的 codemode
+	// 就会再把卡片类工具交给脚本（#1189）。五个取值一一对应，不存在"合并"。
+	if (exp === "direct" || exp === "model-only") return exp;
 	if (exp === "deferred" || exp === "codemode" || exp === "hidden") return exp;
 	return "codemode";
 }
@@ -64,6 +67,10 @@ export function internalToolEntry(tool: InternalMcpToolDef): HostToolEntry {
 		parameters: tool.inputSchema,
 		// 与内部 MCP 通道同形：宿主内置工具在模型眼里就是 `host` 命名空间下的原生工具。
 		namespace: "host",
+		// 卡片类工具（`present_files` / `ask_user_question` / `agent_bot`）的用户可见效果只由顶层
+		// toolCall 的 details 渲染：脚本里调用等于静默（#1189）。判据单源在 `core/contracts/tool-surface.ts`，
+		// 这里是引擎侧唯一的兑现点之一（另一处是 pi 的工具定义）。
+		...(isTranscriptCardTool(tool.name) ? { exposure: "model-only" as const } : {}),
 		async run(args, execCtx) {
 			const res = await tool.execute(args, execCtx.signal);
 			return textResult(res.error ?? res.output ?? "", Boolean(res.error));

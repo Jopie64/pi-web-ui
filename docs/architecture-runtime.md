@@ -33,6 +33,20 @@
   - [Durable 引擎的数据来源：只认 AgentEvent，不读 `pi.live` 槽位（`server/durable/durable-event-projector.ts`）](#durable-引擎的数据来源只认-agentevent不读-pilive-槽位serverdurabledurable-event-projectorts)
   - [Correlated host conversation creation](#correlated-host-conversation-creation)
 
+## 宿主 → 模型的三个注入面：人格 / 事实 / 工具
+
+宿主对引擎的意图只有三件事：**这一版是谁**（提示词）、**此刻项目里发生了什么**（事实）、**模型能做什么、怎么调**（工具面）。三者各有唯一落点与唯一不变量，跨越边界时必须是**契约字段**而不是各自的默认值：
+
+| 面     | 单源                                                                                            | 不变量                                                                              | 兑现点                                                                                |
+| ------ | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| 人格   | `server/core/runtime/adapters/sdk/prompt-render.ts`                                             | 整份提示词只在「按需加载生效」时替换；目录不随已加载状态变化                        | SDK `before_agent_start`                                                              |
+| 事实   | `server/core/runtime/domains/turns/turn-context.ts`（形状与判据在 `contracts/turn-context.ts`） | **持久**（进转录）、**位置唯一**（本轮用户消息之后）、**不重复**（同 key 只说一次） | pi：`sendCustomMessage({display:false},{deliverAs:"nextTurn"})`；ACP 等：拼进用户正文 |
+| 工具面 | `shared/tool-surface.ts`（`surface`）+ 各工具定义的 `exposure`                                  | 卡片类工具必须 `model-only`（只能顶层调用）                                         | pi：工具定义 `exposure`；keel：`defaultExposure` + codemode 过滤器                    |
+
+**事实为什么不能是「每次请求临时追加的尾部 system 消息」（#1190）**：Anthropic 通道把 `cache_control` 打在**本请求最后一条消息**上，那条就是最深缓存断点。临时追加的东西在下一请求里位置已经变了，前缀无法复现，于是每轮只剩「系统提示词 + 工具定义」两段命中（0.134 网关实测 `cache_read` 恒为 15999）。更早的 0.133 走 `sendCustomMessage(…, {deliverAs:"nextTurn"})`：旁注**落进转录**，位置固定，前缀天然成立。判据因此不是「文案稳不稳定」，而是「下一请求的整段序列能不能以本请求为整段前缀」。`context` 钩子只允许裁剪 / 改写，**不许加长**（`tests/unit/turn-context.test.ts` 的静态守卫扫生产代码）。
+
+**卡片类工具为什么必须 `model-only`（#1189）**：`present_files` / `ask_user_question` / `agent_bot` 的用户可见效果**只**由顶层 `toolCall.details` 渲染（`web/src/features/messages/blocks/ContentBlock.tsx` 等）。放进 `codemode` 脚本调用会真的执行成功、回执也写「已展示」，而界面上什么都没有。所以「这算不算卡片」必须是可检查的登记（`shared/tool-surface.ts` 的 `TOOL_SURFACES`），两个引擎各自兑现：pi 写 `exposure`、keel 走 `defaultExposure`，并且 keel 的 codemode 插件按同一判据把 `model-only` 排除在脚本可调用集之外。反例是 `plan_update`：它的效果走 `plan_updated` 帧，嵌套调用照样更新界面，所以**不在**表里。前端各组件只认 `web/src/transcript-cards.ts` 导出的常量，禁再写 `name === "present_files"`。守卫：`tests/unit/ui-surface-tools.test.ts`。
+
 ## 流式期的轮中注入：一种新的投递形态（#1138）
 
 回合正在跑时再塞一段文字，原先只有三种出路（排插队队列 / 排跟随队列 / 中断重发），现在多了一种：**真投进当前这一轮**。这四种出路的知识收在 `server/universal/live-delivery.ts` 的纯函数 `planLiveDelivery()`——没有 IO、不碰 `Conversation`，加引擎只改输入不改分支（与内核的门同一条思路：判定是纯函数，副作用留给调用方）。
@@ -297,6 +311,14 @@ Claude Code、Codex、Agy 与 Durable 共用 Universal 会话里的 `AskUserWait
 - **左栏归属与去重**（所有引擎）：左栏按 `ConversationSummary.sessionFile/sessionId` 与 `SessionSummary.path/sessionId` 认定「打开中的对话」与「历史会话」是同一条；按 `SessionSummary.cwd` 认定所属项目。通用底座的会话 `path` 是对话 ID（无项目 slug），因此对话摘要必须带 `sessionId`、历史行与 `sessions` 消息必须带 `cwd`，否则会重复显示且出现在每个项目下。`isSessionMatchingProject` 必须传会话对象（优先比 `cwd`），按路径判断时先看 `--slug--` 目录再看路径前缀——会话目录通常在家目录下，把 `~` 当项目时前缀规则会吞掉所有项目的会话。回归：`tests/unit/left-panel-engine-sessions.test.ts`、`universal-session-list.test.ts`、`list-sessions-dispatch.test.ts`。
 
 ## 其他桥接
+
+### 回合失败落成对话里的错误气泡（外部引擎与 pi 同形）
+
+模型请求最终失败（重试耗尽 / 不可重试）时，`UniversalSession` 的 `onError` 不只是发一条瞬态 notice：先 `flushAssistantStretch`，再往 `conv.messages` 追加一条 assistant 错误气泡（形状与分类在 `turn-plan.ts` 的 `makeTurnErrorMessage`，分类单源 `server/core/runtime/model-error.ts`，前端 `Message.tsx` 按 `errorInfo` 渲染分类 / HTTP 状态 / 摘要 / 原文折叠），并随对话落盘——以前只发 notice，对话停在最后一条 toolResult，刷新后就是「静默停止」。**不往已吐过内容的 `streamingMessage` 上贴 `stopReason: "error"`**：`dangling-tools` 会整条忽略该消息里的 toolCall，它们就变成永远补不上的孤儿。气泡上的「已重试 N 次后失败」来自本回合的 `model_retry` 事件（`turn.modelRetries`，吐过内容或开始跑工具即清零）。回归：`tests/unit/universal-turn-error-bubble.test.ts`。
+
+### 删消息 / 回滚：通用引擎改写本地转录（`transcript-edits.ts`）
+
+通用引擎（claude / codex / agy / opencode / dsh / pi-acp / keel）没有 pi 的条目树，所以「删一条消息」与「回滚到某条之前」只能从**本地转录**重算：清掉 `driverSessionId` 并置 `pendingContextRebuild`，下一轮按剩下的消息重建上下文（与 `editMessage` / `retryLast` 同一条路）。两件事的规则与文案单源在 `server/universal/transcript-edits.ts`（`messageDeletionTargetsIn` 与 pi 的 `messageDeletionTargets` 同语义：删用户消息带上紧邻的附件卡、删助手消息带上它工具调用留下的 `toolResult`；生成中拒绝、找不到拒绝），编排走端口 `TranscriptEditHost`，会话侧只留一个 `settleTranscript`（落盘 → 通知前端 → 刷新历史）。**前端能不能删只看能力位 `messageDelete`**（`web/src/features/messages/use-message-edit.ts`），不再按引擎名放行——以前 `pi | keel` 的白名单把 keel 放进去了，而它跑在通用会话上、根本没有 `deleteMessage`。回归：`tests/unit/universal-history-ops.test.ts`。
 
 ### 工具结束实时状态（`tool_status`）
 

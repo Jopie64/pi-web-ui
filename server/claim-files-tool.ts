@@ -17,8 +17,9 @@ export const CLAIM_FILES_ACTIONS = ["claim", "release", "list"] as const;
  *
  * 现实一点：**主对话的提示词是宿主渲染的**（`server/prompt-composer.ts`，`{{guidelines}}` 那段
  * 已经下线），所以 guidelines 真正落地的地方是子代理（走 SDK 默认提示词）与工具提示词编辑器；
- * 主对话的行为触发点靠两件事：snippet（进工具列表）+ 每轮尾部提醒
- * （`claimBriefingText` → `HostToolPorts.claimReminder`）。两处都改了，才叫「改提示词」。
+ * 主对话的行为触发点靠两件事：snippet（进工具列表）+ 每轮开头的事实注入
+ * （`claimBriefingText` → `HostToolPorts.claimReminder` → `domains/turns/turn-context.ts` 的持久旁注）。
+ * 两处都改了，才叫「改提示词」。
  */
 export const CLAIM_FILES_PROMPT_GUIDELINES = [
 	"Claim before your first edit once you know the paths: this table is how a parallel run sees you coming",

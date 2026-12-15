@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { readTextQuote } from "../../../../server/text-quote.js";
-import { appSend, useAppField } from "../../app-globals";
+import { appSend, useAppField, useEngineCapabilities } from "../../app-globals";
 import { appResourceUrl } from "../../base-url";
 import { useT } from "../../i18n";
 import { fileToProcessedImage, isRasterImage } from "../../image-paste";
@@ -40,7 +40,7 @@ export function useMessageEdit({
 	const [editAttachments, setEditAttachments] = useState<PromptAttachment[]>([]);
 	const [editDragOver, setEditDragOver] = useState(false);
 	const chatUploadMaxMb = useAppField("chatUploadMaxMb");
-	const engine = useAppField("engine");
+	const capabilities = useEngineCapabilities();
 	const editReadId = useRef(0);
 	const [editReads, setEditReads] = useState<{ id: number; name: string; percent: number | null }[]>([]);
 	const finishEditRead = (id: number) => setEditReads((prev) => prev.filter((read) => read.id !== id));
@@ -61,9 +61,11 @@ export function useMessageEdit({
 	};
 
 	const canEdit = !readOnly && message.role === "user" && !streaming && !isEmptyStreaming && !!onEdit;
+	// 判据只有能力位：以前这里按引擎名放行（`pi | keel`），keel 走的是通用会话、没有 deleteMessage，
+	// 点下去只得到一条「当前引擎不支持删除消息」的报错。
 	const canDelete =
 		!readOnly &&
-		(engine === "pi" || engine === "keel") &&
+		capabilities.messageDelete !== false &&
 		!streaming &&
 		!editing &&
 		(message.role === "user" || message.role === "assistant");

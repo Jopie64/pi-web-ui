@@ -85,9 +85,11 @@ import {
 	canSteerTurn,
 	closeOrphanToolCalls,
 	makeToolCallBlock,
+	makeTurnErrorMessage,
 	type ActiveCompaction,
 	type ActiveUniversalTurn,
 } from "./turn-plan.js";
+import { deleteUniversalMessage, rollbackUniversalSession, type TranscriptEditHost } from "./transcript-edits.js";
 import {
 	acpSubagentCardId,
 	createAcpReplayState,
@@ -163,6 +165,7 @@ import { lastUserMessageAt } from "../core/runtime/domains/history/edited-at.js"
 import type { SchedulerStore } from "../scheduler-tasks.js";
 import type { ClaimStore } from "../claim-store.js";
 import { claimBriefingText, refreshClaimsForTurn, type ParallelPeerView } from "../claim-files-tool.js";
+import { turnContextNoteOf, type TurnContextNote } from "../core/runtime/contracts/turn-context.js";
 import { extractTouches } from "../conversation-touches.js";
 import {
 	scanAtMentions,
@@ -307,6 +310,12 @@ export class UniversalSession implements DispatchSession {
 	private markerOrigins = new Map<string, { conv: UniversalConversation; cwd: string }>();
 	private readonly deltaSeqByConversation = new Map<string, number>();
 	private snapshotTimer: NodeJS.Timeout | null = null;
+	/**
+	 * 每条对话上一次拼进正文的事实指纹（与内核 `TurnRunner.lastTurnContext` 同口径）：同一份事实
+	 * 不重复拼。ACP 只有「正文」这一种物理落点，所以去重是省 token 与不让历史堆积过期简报的手段；
+	 * 前缀缓存靠的仍是「落进转录」这个事实本身。
+	 */
+	private readonly turnContextKeys = new Map<string, string>();
 	/** Engine permission requests awaiting a human answer: approval id -> request info. */
 	private readonly pendingApprovals = new Map<
 		string,
@@ -1756,6 +1765,7 @@ export class UniversalSession implements DispatchSession {
 				},
 				onThinkingDelta: (delta: string) => {
 					if (!delta) return;
+					turn.modelRetries = undefined;
 					turn.turnTimer.first();
 					turn.streamingThinking += delta;
 					if (!turn.streamingMessage) return;
@@ -1769,7 +1779,10 @@ export class UniversalSession implements DispatchSession {
 					this.scheduleTurnCheckpoint(turn);
 				},
 				onTextDelta: (delta: string) => {
-					if (delta) turn.turnTimer.first();
+					if (delta) {
+						turn.modelRetries = undefined;
+						turn.turnTimer.first();
+					}
 					turn.streamingText += delta;
 					if (!turn.streamingMessage) return;
 					const lastBlock = turn.streamingMessage.content[turn.streamingMessage.content.length - 1];
@@ -1799,6 +1812,7 @@ export class UniversalSession implements DispatchSession {
 					this.scheduleTurnCheckpoint(turn);
 				},
 				onToolStart: (callId: string, toolName: string, args: Record<string, unknown>) => {
+					turn.modelRetries = undefined;
 					turn.pendingToolCalls += 1;
 					turn.turnTimer.first();
 					if (!turn.streamingMessage) return;
@@ -1852,9 +1866,23 @@ export class UniversalSession implements DispatchSession {
 				onPlanMarkdownUpdate: (markdown) => {
 					this.updatePlanMarkdown(markdown, conv.id);
 				},
+				onRetry: (info) => {
+					// 只是“还在动”的可见性：回合没结束，不能在这里 finalize。
+					turn.modelRetries = { attempt: info.attempt, maxAttempts: info.maxRetries };
+					const detail = info.errorMessage.length > 120 ? `${info.errorMessage.slice(0, 117)}…` : info.errorMessage;
+					const seconds = Math.max(1, Math.round(info.delayMs / 1000));
+					this.emitNotice(
+						"info",
+						`模型请求失败，${seconds} 秒后重试 (${info.attempt}/${info.maxRetries})：${detail}`,
+						`Model request failed, retrying in ${seconds}s (${info.attempt}/${info.maxRetries}): ${detail}`,
+					);
+				},
 				onError: (err) => {
 					const errText = typeof err === "string" ? err : err.message;
 					this.emitNotice("error", `执行出错: ${errText}`, `Execution error: ${errText}`);
+					// 错误必须落进对话（与 pi 引擎同一形：assistant 错误气泡 + 分类投影），
+					// 否则刷新后就只剩「停在最后一条工具结果」——那才是用户眼里的「静默停止」。
+					this.attachTurnError(turn, errText);
 					this.finalizeTurn(turn);
 				},
 				onSubagentReset: () => {
@@ -1976,19 +2004,27 @@ export class UniversalSession implements DispatchSession {
 						`Parallel-work notice: ${shown}${more ? " and more" : ""} running in the same project. You may continue (fine for different files); confirm before touching the same files, or wait for it to finish when unsure.`,
 					);
 				}
-				const claimBriefing = claimBriefingText({
-					cwd: turn.cwd,
-					self: { convId: conv.id, title: conv.title },
-					claims: refreshClaimsForTurn(this.claimStore?.(), turn.cwd, conv.id),
-					peers,
-					touches: () => extractTouches(conv.messages as never),
-				});
+				// 事实的**位置与去重**口径与内核同源（`contracts/turn-context.ts`）：这里只产原话，
+				// 由 `turnContextNoteFor` 记账——同一份事实拼过一次之后不再每轮重复（历史里会堆过期简报，
+				// 也白烧 token）。ACP 没有「追加隐藏旁注」的物理形态，正文就是它唯一的落点。
+				const claimBriefing = this.turnContextNoteFor(
+					conv.id,
+					claimBriefingText({
+						cwd: turn.cwd,
+						self: { convId: conv.id, title: conv.title },
+						claims: refreshClaimsForTurn(this.claimStore?.(), turn.cwd, conv.id),
+						peers,
+						touches: () => extractTouches(conv.messages as never),
+					}),
+				);
 				const basePrompt = effectiveRebuiltContext ? `${effectiveRebuiltContext}\n\n${finalPrompt}` : finalPrompt;
 				await driver.sendPrompt(
-					claimBriefing ? `${basePrompt}\n\n${claimBriefing}` : basePrompt,
+					claimBriefing ? `${basePrompt}\n\n${claimBriefing.text}` : basePrompt,
 					effectiveAttachments,
 					guardedSink,
 				);
+				// 送到了才算说过（`sendPrompt` 抛错时这一份事实模型根本没看到，下一轮还要再说）。
+				this.commitTurnContext(conv.id, claimBriefing);
 			} catch (err: unknown) {
 				if (!isCurrent()) return;
 				const msg = err instanceof Error ? err.message : String(err);
@@ -2243,6 +2279,28 @@ export class UniversalSession implements DispatchSession {
 		turn.streamingThinking = "";
 		turn.streamingText = "";
 		turn.streamingBlockRaw = "";
+	}
+
+	/**
+	 * 把本回合的失败写成一条 assistant 错误气泡（形状与分类在 `makeTurnErrorMessage`）。
+	 *
+	 * 不往已吐过内容的 `streamingMessage` 上贴：`stopReason: "error"` 会让 `dangling-tools`
+	 * 整条忽略那条消息里的 toolCall，它们就变成永远补不上的孤儿。推之前先 flush 本段，
+	 * 保证错误气泡排在本回合已吐内容与工具结果之后。
+	 */
+	private attachTurnError(turn: ActiveUniversalTurn, errText: string): void {
+		if (this.activeTurns.get(turn.conv.id) !== turn) return;
+		this.flushAssistantStretch(turn);
+		const now = Date.now();
+		turn.conv.messages.push(
+			makeTurnErrorMessage({
+				id: `a-${now}-${randomUUID().slice(0, 6)}`,
+				errText,
+				now,
+				model: this.currentModel,
+				...(turn.modelRetries ? { retries: turn.modelRetries } : {}),
+			}),
+		);
 	}
 
 	private emitDelta(turn: ActiveUniversalTurn, assistantMessageEvent: { type: string; delta?: string }): void {
@@ -2597,6 +2655,36 @@ export class UniversalSession implements DispatchSession {
 
 	async abortBash(conversationId?: string): Promise<void> {
 		await this.abortConversation(conversationId ?? this.activeConvId);
+	}
+
+	/** 规则与文案在 `transcript-edits.ts`；本类只给端口（改写后的收尾走 `settleTranscript`）。 */
+	async deleteMessage(messageId: string, conversationId?: string): Promise<void> {
+		await deleteUniversalMessage(this.transcriptEditHost(), messageId, conversationId);
+	}
+
+	/** 改写转录后的统一收尾：落盘 → 通知前端 → 刷新历史。 */
+	private async settleTranscript(conv: UniversalConversation, resetDriver: boolean): Promise<void> {
+		if (resetDriver) {
+			conv.driverSessionId = undefined;
+			conv.pendingContextRebuild = conv.messages.length > 0;
+		}
+		conv.updatedAt = Date.now();
+		if (!conv.isEphemeral) await this.store.saveConversation(conv.cwd ?? this.cwd, conv);
+		this.emitConversations();
+		this.flushSnapshot();
+		void this.refreshSessions();
+	}
+
+	private transcriptEditHost(): TranscriptEditHost {
+		return {
+			activeConversation: () => this.activeConv,
+			findConversation: (id) => this.resolveConversationAcrossProjects(id).conv,
+			hasActiveTurn: (id) => this.activeTurns.has(id),
+			abortConversation: (id) => this.abortConversation(id),
+			notice: (level, text, textEn) => this.emitNotice(level, text, textEn),
+			flushSnapshot: () => this.flushSnapshot(),
+			settleTranscript: (conv, resetDriver) => this.settleTranscript(conv, resetDriver),
+		};
 	}
 
 	async retryLast(): Promise<void> {
@@ -3118,33 +3206,7 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	async rollbackSession(messageId: string, conversationId?: string, _restoreWorkspace?: boolean): Promise<void> {
-		let targetConv = conversationId ? this.resolveConversationAcrossProjects(conversationId).conv : undefined;
-		if (!targetConv) {
-			targetConv = this.activeConv;
-		}
-
-		if (this.activeTurns.has(targetConv.id)) {
-			await this.abortConversation(targetConv.id);
-		}
-
-		const idx = targetConv.messages.findIndex((m) => m.id === messageId);
-		if (idx < 0) {
-			this.emitNotice("error", "找不到指定的回滚目标消息", "Rollback target message not found");
-			this.flushSnapshot();
-			return;
-		}
-
-		targetConv.messages = targetConv.messages.slice(0, idx);
-		targetConv.driverSessionId = undefined;
-		targetConv.pendingContextRebuild = targetConv.messages.length > 0;
-		targetConv.updatedAt = Date.now();
-		if (!targetConv.isEphemeral) {
-			await this.store.saveConversation(targetConv.cwd ?? this.cwd, targetConv);
-		}
-		this.emitConversations();
-		this.flushSnapshot();
-		void this.refreshSessions();
-		this.emitNotice("info", "已回滚到指定历史位置", "Rolled back to message");
+		await rollbackUniversalSession(this.transcriptEditHost(), messageId, conversationId);
 	}
 
 	async persistConversation(id: string): Promise<void> {
@@ -3162,11 +3224,7 @@ export class UniversalSession implements DispatchSession {
 			return;
 		}
 		conv.isEphemeral = false;
-		conv.updatedAt = Date.now();
-		await this.store.saveConversation(conv.cwd ?? this.cwd, conv);
-		this.emitConversations();
-		this.flushSnapshot();
-		void this.refreshSessions();
+		await this.settleTranscript(conv, false);
 		this.emitNotice(
 			"info",
 			`临时对话「${conv.title}」已转为正式对话`,
@@ -3211,13 +3269,8 @@ export class UniversalSession implements DispatchSession {
 		}
 
 		this.conversations.set(forkedConv.id, forkedConv);
-		if (!forkedConv.isEphemeral) {
-			await this.store.saveConversation(forkedConv.cwd ?? this.cwd, forkedConv);
-		}
 		this.activeConvId = forkedConv.id;
-		this.emitConversations();
-		this.flushSnapshot();
-		void this.refreshSessions();
+		await this.settleTranscript(forkedConv, false);
 		this.emitNotice("info", "已从指定消息分叉新会话", "Forked new session from message");
 	}
 
@@ -3911,6 +3964,32 @@ export class UniversalSession implements DispatchSession {
 		this.pendingPhoneCalls.delete(id);
 		clearTimeout(entry.timer);
 		entry.resolve(ok ? { ok: true, result } : { ok: false, error: error?.trim() || "phone_request failed" });
+	}
+
+	/**
+	 * 「这一轮要拼进正文的事实」：包成 `{key,text}` 并按指纹去重（与内核 `TurnRunner` 同口径）。
+	 * 返回 `undefined` = 这一轮没有新事实（同一份内容已经说过）。
+	 */
+	private turnContextNoteFor(conversationId: string, text: string | undefined): TurnContextNote | undefined {
+		const note = turnContextNoteOf(text);
+		if (!note) {
+			// 「这一轮没有事实」= 忘掉上次说过什么：并行结束再开始、认领释放再被认领时文案可能
+			// 逐字相同，但那是**新的事实**（与内核 `TurnRunner` 同口径）。
+			this.turnContextKeys.delete(conversationId);
+			return undefined;
+		}
+		// 只判「该不该说」；记账留到 `sendPrompt()` 成功之后（`commitTurnContext`）。
+		return this.turnContextKeys.get(conversationId) === note.key ? undefined : note;
+	}
+
+	/**
+	 * 记账点：事实随这一轮的 prompt 真的送到了引擎。
+	 *
+	 * 与解析分开是刻意的：先投递、后记账。`sendPrompt()` 抛错时那一份事实模型一个字都没看到，
+	 * 不能被当成说过了 —— 与内核 `TurnRunner.claimTurnContext` 同一口径。
+	 */
+	private commitTurnContext(conversationId: string, note: TurnContextNote | undefined): void {
+		if (note) this.turnContextKeys.set(conversationId, note.key);
 	}
 
 	/** 工具桥接里的 `skill` 目录：磁盘发现的技能减去设置里禁用的那些。 */

@@ -1,6 +1,7 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { AGENT_BOT_TOOL_NAME } from "../tool-manager.js";
+import { isTranscriptCardTool } from "../../shared/tool-surface.js";
 import type { BotDraft } from "./bot-drafts.js";
 
 /**
@@ -71,6 +72,9 @@ export function makeAgentBotTool(options?: AgentBotToolOptions) {
 	return defineTool({
 		name: AGENT_BOT_TOOL_NAME,
 		label: "Agent Bot",
+		// 草案卡片只由顶层 toolCall 的 details 渲染：脚本里调用只会生成一条用户看不见的草案（#1189）。
+		// 判据单源在 `core/contracts/tool-surface.ts`。
+		...(isTranscriptCardTool(AGENT_BOT_TOOL_NAME) ? { exposure: "model-only" as const } : {}),
 		description: AGENT_BOT_DESCRIPTION,
 		promptSnippet: AGENT_BOT_PROMPT_SNIPPET,
 		promptGuidelines: AGENT_BOT_PROMPT_GUIDELINES,

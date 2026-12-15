@@ -18,7 +18,6 @@ import type { TurnCapableSession } from "../../contracts/session.js";
 import type { TranscriptPlacement } from "../../contracts/transcript.js";
 import type { PromptRenderBinding } from "../../contracts/prompt-render.js";
 import { createPromptRenderExtension } from "./prompt-render.js";
-import { createRequestReminderExtension, type RequestReminder } from "./request-reminder.js";
 import { PI_HOST_OWNED_BUILTIN_EXTENSIONS, piSessionBuiltinExtensions } from "./pi-builtin-extensions.js";
 
 export interface OpenSessionOptions {
@@ -55,11 +54,6 @@ export interface OpenSessionOptions {
 	 * 按需加载生效时把整份系统提示词换成宿主渲染的那一份；**缺省 = 行为与今天逐字节一致**。
 	 */
 	promptRender?: PromptRenderBinding;
-	/**
-	 * 每轮请求前的尾部提醒（宿主现算的一段话）：给了才挂 `context` 钩子，把它作为最后一条 system 消息
-	 * 追加进本次请求；**缺省 = 行为与今天逐字节一致**。空返回 = 这一轮不追加。
-	 */
-	requestReminder?: RequestReminder;
 }
 
 export interface OpenedSession {
@@ -201,13 +195,13 @@ export async function openTurnSession(opts: OpenSessionOptions): Promise<OpenedS
 		 *   CLI 会把它们塞进 `extensionFactories`。缺了它们，`exposure: "codemode"`（默认）与
 		 *   `deferred` 的 MCP 工具就没有任何调用路径（issue #1133）；清单单一来源见
 		 *   `pi-builtin-extensions.ts`，宿主接管的 `mcp` 在那里剔除。
-		 * - **宿主端口**（两个都是「给了才挂」）：提示词覆写（`before_agent_start`）与每轮尾部提醒
-		 *   （`context`）。没给 = 不挂，提示词与请求维持 SDK 默认。
+		 * - **宿主端口**（给了才挂）：提示词覆写（`before_agent_start`）。没给 = 不挂，提示词维持
+		 *   SDK 默认。**每轮事实不走这里**：它必须落进转录（`domains/turns/turn-context.ts`），
+		 *   请求期的 `context` 钩子只允许裁剪 / 改写（#1190）。
 		 */
 		const extensionFactories = [
 			...(await piSessionBuiltinExtensions()),
 			...(opts.promptRender ? [createPromptRenderExtension(opts.promptRender)] : []),
-			...(opts.requestReminder ? [createRequestReminderExtension(() => opts.requestReminder)] : []),
 		];
 		const services = await createAgentSessionServices({
 			cwd,

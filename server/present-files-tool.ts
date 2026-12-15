@@ -12,6 +12,7 @@ import {
 } from "./remote-ssh-service.js";
 import { decodeText, isAudioFile, looksLikeText, previewKind } from "./text-sniff.js";
 import { PRESENT_FILES_TOOL_NAME } from "./tool-manager.js";
+import { isTranscriptCardTool } from "../shared/tool-surface.js";
 
 export { PRESENT_FILES_TOOL_NAME };
 
@@ -295,6 +296,10 @@ export function makePresentFilesTool(fallbackCwd: string, options: PresentFilesT
 	return defineTool({
 		name: PRESENT_FILES_TOOL_NAME,
 		label: "Show files to the user",
+		// 卡片只由顶层 toolCall 的 details 渲染（`web/src/features/messages/blocks/ContentBlock.tsx`）：
+		// 放进 codemode 脚本调用会执行成功、回执也说「已展示」，但界面上什么都没有（#1189）。
+		// 判据单源在 `core/contracts/tool-surface.ts`，别在这里写死字符串。
+		...(isTranscriptCardTool(PRESENT_FILES_TOOL_NAME) ? { exposure: "model-only" as const } : {}),
 		description: "Show workspace files (1-12) as preview cards in chat.",
 		promptSnippet: "show a produced artifact (image/chart/report) to the user",
 		promptGuidelines: [
