@@ -75,16 +75,19 @@ describe("canvas tool Russian interpolation", () => {
 		expect(loadCanvasGraph(dataDir, graph.id).name).toBe("Мой граф");
 	});
 
-	it("saves, updates and places reusable cards with their actual titles and ids", async () => {
+	const engines = ["pi", "dsh", "codex", "claude", "agy", "opencode", "durable"];
+	it.each(engines)("preserves %s card engines", async (engine) => {
 		const graph = await createGraph();
-		const added = await invoke("card_add", { title: "Автор", role: "writer" });
+		const added = await invoke("card_add", { title: "Автор", role: "writer", patch: { engine } });
 		const cardId = added.details.card.id;
 		expectMessage(added.message, `Карточка «Автор» сохранена (${cardId}); панель обновлена.`);
 		const updated = await invoke("card_update", { cardId, title: "Редактор", role: "writer" });
 		expectMessage(updated.message, "Карточка «Редактор» обновлена.");
 		const placed = await invoke("card_place", { graphId: graph.id, cardId });
 		expectMessage(placed.message, `Карточка «Редактор» размещена как узел ${placed.details.node.id}.`);
-		expect(loadCanvasGraph(dataDir, graph.id).nodes.some((node) => node.id === placed.details.node.id)).toBe(true);
+		expect(loadCanvasGraph(dataDir, graph.id).nodes.find((node) => node.id === placed.details.node.id)?.engine).toBe(
+			engine,
+		);
 		const deleted = await invoke("card_delete", { cardId });
 		expect(deleted.details.ok).toBe(true);
 		expect(listCustomCards(dataDir)).toEqual([]);

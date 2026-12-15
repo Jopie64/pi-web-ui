@@ -34,7 +34,7 @@ const roles = new Set([
 	"pstack",
 	"skill",
 ]);
-const engines = new Set(["pi", "codex", "claude", "durable"]);
+const engines = new Set(["pi", "dsh", "codex", "claude", "agy", "opencode", "durable"]);
 const edges = new Set([
 	"handoff",
 	"review",

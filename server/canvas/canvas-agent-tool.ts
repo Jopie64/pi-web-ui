@@ -492,7 +492,9 @@ export function makeCanvasTool(host: CanvasToolHost, lang?: () => ServerLang): T
 						x: 80 + (graph.nodes.length % 3) * 380,
 						y: 80 + Math.floor(graph.nodes.length / 3) * 260,
 						width: 300,
-						engine: (["pi", "codex", "claude", "durable"] as const).includes(card.engine as never)
+						engine: (["pi", "dsh", "codex", "claude", "agy", "opencode", "durable"] as const).includes(
+							card.engine as never,
+						)
 							? (card.engine as CanvasNode["engine"])
 							: "pi",
 						model: card.model || graph.nodes[0]?.model || "pi/default",
