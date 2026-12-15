@@ -312,7 +312,7 @@ describe("turn-runner · 模型调用失败（stopReason=error）", () => {
 
 		expect(settled[0]?.outcome).toBe("failed");
 		expect(typeof settled[0]?.error).toBe("string");
-		expect((settled[0]?.error as string).trim().length).toBeGreaterThan(0);
+		expect(String(settled[0]?.error ?? "").trim().length).toBeGreaterThan(0);
 	});
 
 	it("中止优先于最后一条 assistant 报错：仍收口 aborted", async () => {
