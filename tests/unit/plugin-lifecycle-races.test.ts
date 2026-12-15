@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PluginEffectStack, PluginManager } from "../../server/plugins.js";
+import { disposeSharedMemoryService } from "../../server/memory/service.js";
 
 function deferred() {
 	let resolve!: () => void;
@@ -106,6 +107,8 @@ export default async function(host) {
 		state.resume.resolve();
 		await manager.dispose();
 		delete (globalThis as any)[key];
+		// 共享记忆库按 dataDir 单例持有 SQLite 句柄，不关闭会在 Windows 上挡住临时目录删除。
+		disposeSharedMemoryService(root);
 		rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 	});
 
@@ -225,8 +228,8 @@ export default (host) => {
 		await manager.ensureLoaded();
 		await vi.advanceTimersByTimeAsync(50);
 		await started.promise;
-		manager.dispose();
 		resume.resolve();
+		await manager.dispose();
 		await vi.advanceTimersByTimeAsync(0);
 		expect(onDead).not.toHaveBeenCalled();
 		expect(vi.getTimerCount()).toBe(0);
