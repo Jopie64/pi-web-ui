@@ -21,6 +21,7 @@ type DisplaySettingsSlice = Pick<
 	| "reversePagination"
 	| "showForkedParentSessions"
 	| "retainFinishedConversations"
+	| "bgTaskWakeMode"
 	| "openRecentSessionOnProjectSwitch"
 	| "minimalNewChat"
 	| "preserveDraftAcrossConversations"
@@ -137,6 +138,23 @@ export function DisplayTab({
 					enabled={presentAutoOpen}
 					onToggle={() => savePresentAutoOpen(!presentAutoOpen)}
 				/>
+				<FieldRow label={t("bgTaskWakeMode")} tip={t("bgTaskWakeModeDesc")} htmlFor="bg-task-wake-mode">
+					<select
+						id="bg-task-wake-mode"
+						className="set-select"
+						value={settings.bgTaskWakeMode ?? "failures"}
+						onChange={(e) =>
+							onPatch({
+								bgTaskWakeMode:
+									e.target.value === "never" ? "never" : e.target.value === "batch" ? "batch" : "failures",
+							})
+						}
+					>
+						<option value="failures">{t("bgTaskWakeFailures")}</option>
+						<option value="batch">{t("bgTaskWakeBatch")}</option>
+						<option value="never">{t("bgTaskWakeNever")}</option>
+					</select>
+				</FieldRow>
 			</div>
 
 			<div className="set-section">

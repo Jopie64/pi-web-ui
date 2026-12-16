@@ -23,7 +23,7 @@ import type { EnginePermissionModePort } from "../contracts/engine-extras.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import type { ServerLang } from "../i18n.js";
 import type { ProjectSource } from "../adapters/state/index.js";
-import { jobExitNotice, jobProgressNotice, type BgJobNotice } from "../bg-job-notice.js";
+import { jobExitNoticeForWakeMode, jobProgressNotice, type BgJobNotice } from "../bg-job-notice.js";
 import { chatModeTranscriptOf, type ChatModeTranscript } from "../adapters/sdk/chat-mode.js";
 import type { ModelPusher } from "../domains/models/index.js";
 import { createHostModelPusher } from "./host-model-pusher.js";
@@ -503,8 +503,8 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 		...(deps.stopBgTask ? { stopBgTask: (taskId: string) => deps.stopBgTask?.(taskId) ?? false } : {}),
 		onJobExit: (job) => {
 			if (!job.origin || deps.isDisposed()) return;
-			const notice = jobExitNotice(job, job.tail);
-			noteJobEvent(job.origin, notice);
+			const mode = stateStore.getSettingsSnapshot(clientId).bgTaskWakeMode;
+			noteJobEvent(job.origin, jobExitNoticeForWakeMode(job, job.tail, mode));
 		},
 		onJobNotify: (job) => {
 			if (!job.origin || deps.isDisposed()) return;

@@ -10,9 +10,19 @@
 
 ## [Unreleased]
 
+暂无未发布内容。
+
+## [0.135.0] - 2026-12-16
+
 ### Added
 
 - **删消息不再看引擎名字，只看能力位 `messageDelete`**：以前“能不能删一条消息”是前端的引擎名白名单（`pi | keel`）—— keel 走的是通用会话、根本没有 `deleteMessage`，点下去只得到一条报错，claude / codex / agy 等通用引擎则被直接挡住。现在这是能力位：通用引擎在宿主侧改写本地转录、下一轮按剩下的消息重建上下文（与回滚同一条路，删除 / 回滚编排单源在 `server/universal/transcript-edits.ts`），keel 由注册面推导、pi / durable 走各自的默认表；同时删掉已无实现的死能力位 `lazyTools`。
+- **后台任务 AI 续跑可配置（`bgTaskWakeMode`）**：设置 → 显示新增「后台任务 AI 续跑」：仅失败/超时唤醒（默认）、整批任务完成后唤醒一次、仅记录不唤醒。页面通知无论哪种模式都照常写入转录；整批模式下同客户端还有任务在跑时只记录，最后一条结束才唤醒；该偏好属于本机客户端，不随提示词预设导出 / 分享。
+- **宿主扩展思考档位（如 `persistent`，#1194）**：思考菜单按宿主 / 模型声明的可用档位展示（保留顺序并去重，未声明时退回内置全量档位），`/thinking` 也接受宿主声明的档位；扩展档位只在当前对话的当前模型生效，不写入全局或按模型默认设置，子代理只继承标准档位。
+
+### Changed
+
+- **协议版本 v69 → v70**：设置相关 wire 字段新增 `bgTaskWakeMode`（后台任务 AI 续跑策略），旧客户端缺省按 `failures` 处理。
 
 ### Fixed
 
@@ -26,6 +36,19 @@
 - **画布后端接受 UI 已提供的全部引擎（#1195）**：图校验 / 自定义卡片校验 / 卡片落位三处各自维护的引擎白名单长期漏掉 `dsh`、`agy`、`opencode`，UI 能选、后端却拒绝。现在三处共用 `server/canvas/canvas-engines.ts` 的 `isCanvasEngineId`（`Record<CanvasEngineId, true>` 与协议类型编译期对齐），未知引擎仍拒绝。
 - **子代理模型调用失败不再按 `done` 收口（#1192）**：SDK 的 `prompt()` 在模型失败时正常 resolve，失败只落在最后一条 assistant 的 `stopReason: "error"` / `errorMessage` 上；`TurnRunner` 以前只把抛异常当失败，于是父对话收到「✅ 正常完成」、`get_result` / `wait_all` / 账本全是 `done`。现在收口按 `lastAssistantError`（与重问同一判据）把 `done` 翻成 `failed` 并透传错误原文（中止仍优先），通知 / 账本 / 注册表一起变成失败。
 - **启用「终端接管 bash」后每次 bash 调用泄漏一条 node-pty conout worker 线程（#1191）**：node-pty 1.1.0 的 ConPTY DLL 分支只在 `_outSocket` 收到 `data` 时才 `dispose()` worker，自然退出后不再有数据 → 线程与约 12 MB 内存随每次调用单调上涨（上游 microsoft/node-pty#1025）。`server/patch-node-pty.ts` 的启动补丁现在在 `_ptyNative.kill(...)` 后立即 `dispose()`（与 data 回调幂等）；守卫 `tests/unit/patch-node-pty.test.ts`。
+- **安静模式补全折叠范围（#1176）**：插件 / 系统类 custom 消息（保留附件与目标审阅卡片）和成功 / 运行中的后台任务通知折叠为活动计数，失败 / 超时 / 被停通知仍直接可见；定时任务唤醒消息压成「任务名 · 时间」一行，按需展开原文；同轮末尾的完整答复与后续短回执都保留，不再只留最后一条。
+- **手机 / 触屏界面优化（#1176）**：粗指针设备关闭消息视口虚拟化，避免原生惯性滚动时跳动与重影；快捷短语改实底单行横滑；窄屏输入框工具栏与顶栏安静模式按钮收窄并保留在固定位；触控目标统一 `touch-action: manipulation` 并去掉点击高亮。
+- **插队 / 排队消息在交付瞬间不再闪没（#1176）**：服务端已确认入队后保留桥接项，直到对应 user 消息进入快照才无缝交接（带 TTL 兜底，异常回滚也会清掉），不再出现「队列已清空、消息还没落账」时气泡闪一下消失。
+- **审批弹窗点击即收起**：点击批准 / 拒绝后立即关闭本地弹窗；服务端已无 pending（工作流停止或已结算）时补发 `tool_approval_resolved`，让残留弹窗自愈。
+- **定时任务投递不再打断用户正在跑的回合**：目标对话运行中时等待其空闲后再投递用户消息（期间新起的回合也继续等），接受等待上限从 2 分钟放宽到 15 分钟。
+- **运行中的回合不再被工具门控 / 插件同步改表**：设置变更、`load_tools` 与 JIT 自动激活在回合运行期间只记账，等下一次 `agent_start` 统一重放，避免同回合工具列表变化打穿提示词缓存。
+- **同名但各有独立转录文件的会话不再互相吞掉**：跨引擎「运行中」列表只对没有 sessionFile 的占位会话按 cwd+标题去重，有独立转录的同名对话分别显示。
+- **markdown 数学公式统一使用同一份新 KaTeX（#1204）**：通过 `overrides` 把 `rehype-katex` / `micromark-extension-math` 的传递依赖钉到根 `katex`（≥0.18.2），清掉嵌套旧副本，避免双版本并行与旧漏洞。
+
+### i18n
+
+- 前端新增 key（6）：`thinking.persistent`、`bgTaskWakeMode`、`bgTaskWakeModeDesc`、`bgTaskWakeFailures`、`bgTaskWakeBatch`、`bgTaskWakeNever`
+- 服务端新增 key（6）：`subagents.spawn.cwd.unavailable`、`subagents.spawn.cwd.empty`、`subagents.spawn.cwd.unusable`、`modelError.kind.stall`、`subagents.get.running.activity`、`subagents.get.running.currentTool`
 
 ## [0.134.0] - 2026-12-13
 
@@ -63,8 +86,6 @@
 - **ACP 首轮不再把启动横幅当回答**，会话标题也不再取到注入内容；`session/load` 失败降级整链收口。
 - **QQ 桥接**：事件归属按会话身份匹配，工作台面板宽度按视口计算、行内容可收缩。
 - **主题与预览**：文件预览与工具调用卡片跟随当前主题（#1165）；交接菜单改用真实设计变量（`--panel-bg` / `--button-hover-bg`）。
-
-## [Unreleased]
 
 <!-- auto-i18n:start -->
 
@@ -3014,7 +3035,8 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.90.1]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.1
 [0.90.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.0
 [0.89.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.89.0
-[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.134.0...main
+[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.135.0...main
+[0.135.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.135.0
 [0.134.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.134.0
 [0.133.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.133.0
 [0.132.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.132.0

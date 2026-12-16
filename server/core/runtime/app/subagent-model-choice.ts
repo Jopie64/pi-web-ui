@@ -5,6 +5,7 @@
  * 这样思考强度才能按新模型能力收敛。
  */
 import type { SubagentSpawnSpec, SubagentTemplateInfo } from "../domains/subagents/host.js";
+import { isThinkingLevel } from "../thinking-levels.js";
 import { parseModelId } from "../domains/models/project-memory.js";
 import { applySubagentModelPolicy, normalizeSubagentModelId } from "../subagent-model-policy.js";
 import type { TurnCapableSession } from "../contracts/session.js";
@@ -128,7 +129,9 @@ export function createSubagentModelChoice(deps: SubagentModelChoiceDeps): Subage
 	 */
 	const applyThinkingLevel = (session: TurnCapableSession, parentId: string, spec: SubagentSpawnSpec): void => {
 		const parentLevel = runtime.options.sessions?.get(parentId)?.session.thinkingLevel;
-		const wanted = spec.thinking?.trim() || templateOf(spec)?.thinkingLevel?.trim() || parentLevel;
+		// 宿主扩展档位（如 persistent）只属于当前对话，跟随父对话时只继承标准档位（#1194）。
+		const inheritableParent = parentLevel && isThinkingLevel(parentLevel) ? parentLevel : undefined;
+		const wanted = spec.thinking?.trim() || templateOf(spec)?.thinkingLevel?.trim() || inheritableParent;
 		if (!wanted) return;
 		try {
 			session.setThinkingLevel?.(wanted);

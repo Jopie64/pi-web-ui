@@ -2,6 +2,7 @@ import type { ClientId } from "../../contracts/ids.js";
 import type { ModelAdminPort, ModelMemoryPort } from "../../contracts/model-admin.js";
 import type { TransportPort } from "../../contracts/ports.js";
 import type { TurnCapableSession } from "../../contracts/session.js";
+import { isThinkingLevel } from "../../thinking-levels.js";
 import { createProjectMemory, MODEL_MEMORY_ENGINE, modelKeyOf, parseModelId } from "./project-memory.js";
 
 export interface ModelSwitcherOptions {
@@ -126,9 +127,12 @@ export function createModelSwitchers(options: ModelSwitcherOptions): ModelSwitch
 			try {
 				const session = options.sessionOf();
 				if (!session?.setThinkingLevel) throw new Error("当前会话不支持切换思考强度");
-				session.setThinkingLevel(level, { persist: true });
+				// 宿主声明的扩展档位只对当前对话的当前模型生效，不能写进全局/按模型默认值，
+				// 否则子代理、压缩和分支摘要会意外继承它。标准档位维持原有的持久化口径。
+				const persist = isThinkingLevel(level);
+				session.setThinkingLevel(level, { persist });
 				const cur = modelKeyOf(session.model);
-				if (cur) settingsOf()?.setModelThinkingLevel?.(cur.provider, cur.id, level);
+				if (persist && cur) settingsOf()?.setModelThinkingLevel?.(cur.provider, cur.id, level);
 			} catch (err) {
 				notice(
 					"error",

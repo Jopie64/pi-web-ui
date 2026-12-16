@@ -202,6 +202,7 @@ describe("app · 子代理派发的运行态", () => {
 			callOrder,
 			spawnedChildren,
 			parentModel,
+			parentSession,
 			templateModel,
 			explicitModel,
 			defaultSubagentModel,
@@ -276,6 +277,15 @@ describe("app · 子代理派发的运行态", () => {
 		expect(childSession.setModel).toHaveBeenCalledWith(parentModel);
 		expect(childSession.setThinkingLevel).toHaveBeenCalledWith("low");
 		expect(subagents.registry.list()).toHaveLength(1);
+	});
+
+	it("派发者使用宿主扩展档位时，子代理不继承该档位（#1194）", async () => {
+		const { tool, childSession, parentSession } = makeSpawn();
+		parentSession.thinkingLevel = "persistent";
+		await tool.execute("t1", { action: "spawn", prompt: "干活", type: "inheritor" }, undefined, undefined, {
+			cwd: "/work",
+		});
+		expect(childSession.setThinkingLevel).not.toHaveBeenCalled();
 	});
 
 	it("全局 subagentDefaultModel 优先于派发者模型，模板模型优先于全局默认", async () => {

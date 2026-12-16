@@ -1,6 +1,7 @@
 import { mergeBotDraftSettings, type BotDraftSettings } from "./bot-draft-settings.js";
 import {
 	normalizeBgCleanupMinutes,
+	normalizeBgTaskWakeMode,
 	normalizeDisabledPluginTools,
 	normalizeKeepRecentMessages,
 	normalizeRetryMaxAttempts,
@@ -183,6 +184,9 @@ export function commitSettingsPatch(
 	}
 	if (partial.bgAutoCleanupMin !== undefined) {
 		next.bgAutoCleanupMin = normalizeBgCleanupMinutes(partial.bgAutoCleanupMin);
+	}
+	if (partial.bgTaskWakeMode !== undefined) {
+		next.bgTaskWakeMode = normalizeBgTaskWakeMode(partial.bgTaskWakeMode);
 	}
 	if (partial.toolLazyLoading !== undefined) {
 		next.toolLazyLoading = partial.toolLazyLoading === true;

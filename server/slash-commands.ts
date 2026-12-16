@@ -11,7 +11,7 @@ export interface SlashHost {
 	prompt?: (text: string) => Promise<void>;
 	setModel: (modelId: string) => Promise<void>;
 	setCwd: (path: string) => Promise<void>;
-	setThinking: (level: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max") => void;
+	setThinking: (level: string) => void;
 	renameSession?: (name: string) => Promise<void> | void;
 	refreshSessions: () => Promise<void>;
 	onQuit?: () => boolean;
@@ -31,7 +31,7 @@ export interface SlashHost {
 	execExtensionCommand?: (name: string, args: string) => Promise<boolean> | boolean;
 	compact?: (instructions?: string) => Promise<void>;
 	supportsCompact?: () => boolean;
-	getSupportedThinkingLevels?: () => string[];
+	getSupportedThinkingLevels?: () => string[] | undefined;
 	reload?: () => Promise<void>;
 	getSessionName?: () => string | undefined;
 }
@@ -408,8 +408,10 @@ export class SlashCommandsService {
 					极高: "xhigh",
 					最大: "max",
 				};
-				const level = ALIAS[args.trim().toLowerCase()];
+				const token = args.trim().toLowerCase();
 				const validList = supported && supported.length > 0 ? supported : [...THINKING_LEVELS];
+				// 宿主声明的档位一律放行（例如模型扩展提供的 persistent）；本地化别名仍映射到标准档位。
+				const level = ALIAS[token] ?? validList.find((v) => v.toLowerCase() === token);
 				if (!level || !validList.includes(level)) {
 					const avail = validList.join(" / ");
 					this.host.emit({
@@ -420,7 +422,7 @@ export class SlashCommandsService {
 					});
 					return true;
 				}
-				this.host.setThinking(level as Parameters<SlashHost["setThinking"]>[0]);
+				this.host.setThinking(level);
 				return true;
 			}
 			case "resume":

@@ -18,11 +18,12 @@ import { Message } from "./Message";
 import { collectQuestionAttachments } from "../question-attachments";
 import { questionNavLayout } from "../question-nav";
 import { useHideQuestionNav } from "../chat-width-settings";
+import { useCoarsePointer } from "../use-coarse-pointer";
 
 import { CollapsedMessage } from "./CollapsedMessage";
 import { reviewFoldKind } from "../goal-review-fold";
 import { useFlowStreamMode } from "../flow-mode";
-import { foldQuietItems, summarizeQuietActions, summarizeQuietFold } from "../quiet-fold";
+import { foldQuietItems, parseQuietScheduledPrompt, summarizeQuietActions, summarizeQuietFold } from "../quiet-fold";
 import { useQuietMode } from "../quiet-mode";
 import { LazyMount } from "./LazyMount";
 import { estimateMessageHeight, getPlaceholderHeight } from "../lazy-window";
@@ -261,6 +262,7 @@ export const MessageList = memo(function MessageList({
 	}, [state.messages, expanded]);
 
 	const flowStream = useFlowStreamMode();
+	const coarsePointer = useCoarsePointer();
 	const quietMode = useQuietMode();
 	// 安静模式：纯展示层开关（issue #956）。搜索 / 导出图片时必须看到全量活动，
 	// 与 needsFullHistory 同一条约定；历史与执行链路一条不动。
@@ -343,6 +345,8 @@ export const MessageList = memo(function MessageList({
 		quietActive,
 		expanded,
 		active,
+		// 触屏/窄屏不做视口虚拟卸载：原生惯性滚动期间挂载/卸载与高度补偿会互相拉扯，表现为跳动与重影。
+		virtualDisabled: coarsePointer,
 		// 分页 prepend 的 settle 环自己负责锚点：那期间测量补偿让位，避免两个补偿者叠加。
 		suspendRef: anchorLockRef,
 	});
@@ -716,6 +720,41 @@ export const MessageList = memo(function MessageList({
 					}
 
 					const m = item.message;
+					// 安静模式下定时唤醒只露任务名/时间，正文默认收起（按需展开仍可查看完整指令）。
+					if (quietActive && !item.range) {
+						const scheduled = parseQuietScheduledPrompt(m);
+						if (scheduled) {
+							const schedId = `quiet-sched-${m.id}`;
+							const open = quietExpanded.has(schedId);
+							const when = m.timestamp
+								? new Date(m.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+								: "";
+							const label = `${t("scheduledTaskBadge")} · ${scheduled.name}${when ? ` · ${when}` : ""}`;
+							const toggleScheduled = () => toggleQuietFold(schedId);
+							const onScheduledKeyDown = (e: React.KeyboardEvent) => {
+								if (e.key !== "Enter" && e.key !== " ") return;
+								e.preventDefault();
+								toggleScheduled();
+							};
+							return (
+								<Fragment key={`${m.id}-scheduled`}>
+									<button
+										type="button"
+										className={`quiet-fold-toggle quiet-scheduled-toggle${open ? " is-open" : ""}`}
+										aria-expanded={open}
+										title={label}
+										aria-label={label}
+										onClick={toggleScheduled}
+										onKeyDown={onScheduledKeyDown}
+									>
+										<span>{label}</span>
+										<FiChevronRight className="quiet-fold-chevron" aria-hidden="true" />
+									</button>
+									{open && <div className="turn-tools-trail">{renderMessageCard(m, false, true)}</div>}
+								</Fragment>
+							);
+						}
+					}
 					const fold = reviewFoldKind(m);
 					if (fold && !expanded.has(m.id)) {
 						return (

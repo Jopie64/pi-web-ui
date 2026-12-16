@@ -50,6 +50,8 @@ export interface UseLazyWindowParams {
 	quietActive: boolean;
 	expanded: ReadonlySet<string>;
 	active?: boolean;
+	/** 触屏/窄屏关闭视口虚拟化：原生惯性滚动期间不卸载/回填占位，避免跳动与重影（#1176）。 */
+	virtualDisabled?: boolean;
 	/** 滚动锚点被别处接管时置真（分页 prepend 的 settle 环）：那期间补偿归它。 */
 	suspendRef?: RefObject<boolean>;
 }
@@ -78,6 +80,7 @@ export function useLazyWindow({
 	quietActive,
 	expanded,
 	active = true,
+	virtualDisabled = false,
 	suspendRef,
 }: UseLazyWindowParams) {
 	const activeRef = useRef(active);
@@ -87,7 +90,7 @@ export function useLazyWindow({
 	const alwaysBudget = Math.max(2 * (scrollRef.current?.clientHeight || 800), keepRecentCount * 120);
 
 	const [hidden, setHidden] = useState<Set<string>>(() => {
-		if (reversePagination || stateMessages.length <= VIRTUAL_MIN) return new Set();
+		if (virtualDisabled || reversePagination || stateMessages.length <= VIRTUAL_MIN) return new Set();
 		return hiddenOf(clusterMessages(stateMessages, clusterOptions), pickAlways(stateMessages, new Map(), alwaysBudget));
 	});
 
@@ -97,7 +100,8 @@ export function useLazyWindow({
 	const heightMetaRef = useRef(new Map<string, HeightEntry>());
 	const elsRef = useRef(new Map<string, HTMLDivElement>());
 
-	const virtualOn = !reversePagination && stateMessages.length > VIRTUAL_MIN && !searchOpen && !quietActive;
+	const virtualOn =
+		!virtualDisabled && !reversePagination && stateMessages.length > VIRTUAL_MIN && !searchOpen && !quietActive;
 	const virtualOnRef = useRef(virtualOn);
 	virtualOnRef.current = virtualOn;
 
@@ -151,7 +155,7 @@ export function useLazyWindow({
 		for (const id of elsRef.current.keys()) {
 			if (!keep.has(id)) elsRef.current.delete(id);
 		}
-		if (!reversePagination && stateMessages.length > VIRTUAL_MIN) {
+		if (!virtualDisabled && !reversePagination && stateMessages.length > VIRTUAL_MIN) {
 			const newAlways = pickAlways(stateMessages, heightsRef.current, alwaysBudget);
 			const mountedNow = previewHandoff ? new Set(elsRef.current.keys()) : null;
 			const nextHidden = hiddenOf(items, newAlways, mountedNow);

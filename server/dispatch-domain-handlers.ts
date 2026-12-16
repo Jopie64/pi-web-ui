@@ -1168,14 +1168,24 @@ export function handleInteractiveResponseMessage(
 			)
 				return true;
 			if (cs.resolveToolApproval?.(msg.id, msg.decision, msg.editedParams, msg.reason, msg.scope)) return true;
-			service.resolveGlobalToolApproval?.(
-				msg.id,
-				msg.decision,
-				msg.editedParams,
-				msg.reason,
-				msg.scope,
-				...(msg.owner !== undefined ? [msg.owner] : []),
-			);
+			if (
+				service.resolveGlobalToolApproval?.(
+					msg.id,
+					msg.decision,
+					msg.editedParams,
+					msg.reason,
+					msg.scope,
+					...(msg.owner !== undefined ? [msg.owner] : []),
+				)
+			)
+				return true;
+			// 服务端已经没有 pending（工作流在点击前后被停止 / 已结算）：回一帧 resolved 让残留弹窗自愈。
+			send({
+				type: "tool_approval_resolved",
+				id: msg.id,
+				...(msg.global ? { global: true } : {}),
+				...(msg.owner ? { owner: msg.owner } : {}),
+			});
 			return true;
 		case "set_approval_policy":
 			cs.setApprovalPolicy?.({

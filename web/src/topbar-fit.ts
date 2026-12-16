@@ -3,7 +3,7 @@ interface TopbarFitItem {
 	width: number;
 }
 
-export const MOBILE_ASIDE_TOPBAR_IDS: ReadonlySet<string> = new Set(["host:files"]);
+export const MOBILE_ASIDE_TOPBAR_IDS: ReadonlySet<string> = new Set(["host:files", "host:quiet-mode"]);
 
 export function sortOverflowMenuItems<T extends { id: string; align?: string }>(
 	items: readonly T[],

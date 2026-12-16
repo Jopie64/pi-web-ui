@@ -4,6 +4,8 @@ import { resolveAgentBotDraftDetail } from "./components/BotDraftInlineCard";
 import { isInlineToolContinueMessage } from "./components/InlineToolCard";
 import { resolvePresentArgs } from "./present-items";
 import { AGENT_BOT_TOOL_NAME, PRESENT_FILES_TOOL_NAME } from "./transcript-cards.js";
+import { BG_TASK_NOTIFICATION_TYPE } from "./bg-task-notification";
+import { bgTaskEntriesFromMessage } from "./bg-task-registry";
 import type { MessageClusterItem } from "./components/MessageList";
 
 // 安静模式（issue #956）的判定单源：纯函数，不碰 React / DOM / 协议 / 存储。
@@ -68,6 +70,56 @@ export function isQuietCollabBody(m: UiMessage): boolean {
 	return !!c && !c.isNotice;
 }
 
+/** 安静模式下必须保留的交互/附件类 custom 卡片（其余插件/系统消息属于内部活动，可折叠）。 */
+const QUIET_KEEP_CUSTOM_TYPES = new Set(["file", "goal-review", "goal-wizard"]);
+
+export interface QuietScheduledPrompt {
+	name: string;
+	prompt: string;
+}
+
+/** 定时任务唤醒投递的用户消息格式由服务端固定为 `[定时任务 名称] 正文`。 */
+export function parseQuietScheduledPrompt(m: UiMessage): QuietScheduledPrompt | null {
+	if (m.role !== "user" || m.customType) return null;
+	const text = textOf(m);
+	if (!text) return null;
+	const match = /^\[定时任务\s+([\s\S]*?)\]\s*([\s\S]*)$/.exec(text);
+	if (!match) return null;
+	const name = match[1]!.trim();
+	if (!name) return null;
+	return { name, prompt: match[2] ?? "" };
+}
+
+/** 插件/系统 custom 消息：除附件与目标审阅卡片外都是编排活动，可折叠。 */
+export function isQuietPluginMessage(m: UiMessage): boolean {
+	if (m.role !== "custom") return false;
+	if (m.customType === BG_TASK_NOTIFICATION_TYPE) return false;
+	if (m.customType === "background-job-done") {
+		const details = m.details as { ok?: unknown } | undefined;
+		return details?.ok !== false;
+	}
+	return !QUIET_KEEP_CUSTOM_TYPES.has(m.customType ?? "");
+}
+
+/** 后台任务通知：已完成/运行中的可以合并折叠；失败、超时、被停或未知形态保留可见。 */
+export function isQuietBgTaskNotice(m: UiMessage): boolean {
+	if (m.role !== "custom" || m.customType !== BG_TASK_NOTIFICATION_TYPE) return false;
+	const entries = bgTaskEntriesFromMessage(m);
+	if (entries.length === 0) return false;
+	return entries.every((entry) => entry.status === "completed" || entry.status === "running");
+}
+
+function isFoldableNonAssistant(m: UiMessage): boolean {
+	return isQuietCollabNotice(m) || isQuietPluginMessage(m) || isQuietBgTaskNotice(m);
+}
+
+/** 本轮末尾的纯文本助手答复（无工具调用 / 终端块）：报告 + 后续短回执都要保留。 */
+function isFinalTextAssistant(m: UiMessage): boolean {
+	if (!isAssistantLike(m) || !hasQuietText(m)) return false;
+	if (!Array.isArray(m.content)) return false;
+	return !m.content.some((b) => asToolCall(b) || asBash(b));
+}
+
 function isAssistantLike(m: UiMessage): boolean {
 	return m.role === "assistant" || !m.role;
 }
@@ -123,11 +175,23 @@ function turnKeepSet(messages: readonly UiMessage[], opts: QuietFoldOptions): Se
 			break;
 		}
 	}
+	// 同轮末尾连续的无工具文本答复（完整报告 + 后续短回执）都保留；中间的“我先查一下”仍折叠。
+	for (let i = finalIdx; i >= 0; i--) {
+		const m = messages[i]!;
+		if (isAssistantLike(m)) {
+			if (isFinalTextAssistant(m)) {
+				keep.add(m);
+				continue;
+			}
+			break;
+		}
+		if (!isFoldableNonAssistant(m)) break;
+	}
 	for (let i = 0; i < messages.length; i++) {
 		const m = messages[i];
-		if (isQuietCollabNotice(m)) continue; // 子代理完成通知：属于编排消息，可折叠
+		if (isFoldableNonAssistant(m)) continue; // 子代理通知 / 插件消息 / 成功后台通知：内部活动，可折叠
 		if (!isAssistantLike(m)) {
-			// 用户消息、自定义卡片（附件 / 插件 / goal 审阅）、协作正文：保留
+			// 用户消息、自定义交互卡片（附件 / goal 审阅）：保留
 			keep.add(m);
 			continue;
 		}

@@ -1532,6 +1532,7 @@ export type ClientMessage =
 			reversePagination?: boolean;
 			showForkedParentSessions?: boolean;
 			retainFinishedConversations?: boolean;
+			bgTaskWakeMode?: "failures" | "batch" | "never";
 			openRecentSessionOnProjectSwitch?: boolean;
 			skillsFullText?: string[];
 			skillsCatalogMaxDesc?: number;
@@ -3066,6 +3067,7 @@ export interface UiSettingsState {
 	reversePagination?: boolean;
 	showForkedParentSessions: boolean;
 	retainFinishedConversations: boolean;
+	bgTaskWakeMode: "failures" | "batch" | "never";
 	openRecentSessionOnProjectSwitch: boolean;
 	skillsFullText: string[];
 	skillsCatalogMaxDesc: number;

@@ -4426,11 +4426,17 @@ div.chead[role="button"]:focus-visible,
 
 @media (pointer: coarse) {
 	button,
+	a,
+	select,
+	[role="button"],
 	.chip,
 	.tb-tab,
 	.msg-action,
-	.quick-chip {
+	.quick-chip,
+	.dd-item,
+	.tb-row {
 		touch-action: manipulation;
+		-webkit-tap-highlight-color: transparent;
 	}
 }
 

@@ -1642,6 +1642,29 @@
 		opacity: 0.5;
 		cursor: default;
 	}
+	/* 触屏：芯片压在滚动正文上，毛玻璃在 WebView 上既掉帧又会透字产生重影；
+	   改实底并把整行收成单行横滑，给正文留回高度（issue #1176）。 */
+	@media (hover: none), (pointer: coarse) {
+		.quick-row {
+			flex-wrap: nowrap;
+			overflow-x: auto;
+			-webkit-overflow-scrolling: touch;
+			scrollbar-width: none;
+		}
+		.quick-row::-webkit-scrollbar {
+			display: none;
+		}
+		.quick-chip {
+			flex: 0 0 auto;
+			max-width: 72vw;
+			background: var(--bg-elev2);
+			backdrop-filter: none;
+			-webkit-backdrop-filter: none;
+		}
+		.quick-chip:hover:not(:disabled) {
+			transform: none;
+		}
+	}
 
 	.action-suggestions {
 		margin: 8px 0 12px;
@@ -6633,4 +6656,29 @@
 }
 .bgc-raw {
 	margin-top: 6px;
+}
+
+/* 手机输入框工具栏再收一档：图标键更小、间距更紧，给正文多留一点可视高度（issue #1176）。 */
+@media (max-width: 560px) {
+	.inputbar .inputbox {
+		padding: 6px 6px 6px 8px;
+		gap: 4px;
+	}
+	.inputbar .composer-tools-left,
+	.inputbar .composer-tools-center {
+		gap: 2px;
+	}
+	.inputbar .composer-tools-left > .ui-entry-anchor > *:not(select):not(.group-plan-toggle),
+	.inputbar .composer-tools-center > .ui-entry-anchor > *:not(select) {
+		max-width: 38px;
+		min-height: 28px;
+	}
+	.topbar > [data-bar-item="host:quiet-mode"] {
+		width: var(--topbar-ctl-h, 30px);
+		padding: 0;
+		justify-content: center;
+	}
+	.topbar > [data-bar-item="host:quiet-mode"] .bar-item-text {
+		display: none;
+	}
 }

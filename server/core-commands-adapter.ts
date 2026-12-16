@@ -42,6 +42,7 @@ export function createCoreSlashCommands(sinks: SlashCommandSinks): SlashCommands
 			setModel: async () => {},
 			setCwd: async () => {},
 			setThinking: () => {},
+			getSupportedThinkingLevels: () => session()?.getAvailableThinkingLevels?.(),
 			refreshSessions: async () => {},
 		});
 
@@ -57,6 +58,7 @@ export function createCoreSlashCommands(sinks: SlashCommandSinks): SlashCommands
 			setModel: (modelId) => actions.setModel(modelId),
 			setCwd: (path) => actions.setCwd(path),
 			setThinking: (level) => actions.setThinking(level),
+			getSupportedThinkingLevels: () => session()?.getAvailableThinkingLevels?.(),
 			refreshSessions: () => actions.refreshSessions(),
 			...(actions.renameSession ? { renameSession: (name: string) => actions.renameSession?.(name) } : {}),
 			...(actions.compact

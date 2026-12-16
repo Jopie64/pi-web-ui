@@ -101,7 +101,10 @@ export function reduceMessages(state: ChatState, action: Action): ChatState | un
 			const nextNotices = enqueueNotice(state.notices, action.notice);
 			const isErrorOrWarning = action.notice.level === "error" || action.notice.level === "warning";
 			const shouldRollback =
-				isErrorOrWarning && (state.optimisticQueue.adds.length > 0 || state.optimisticQueue.echoes.length > 0);
+				isErrorOrWarning &&
+				(state.optimisticQueue.adds.length > 0 ||
+					(state.optimisticQueue.bridges?.length ?? 0) > 0 ||
+					state.optimisticQueue.echoes.length > 0);
 			const rolled = shouldRollback
 				? rollbackUnconfirmedOptimisticAdds(state.optimisticQueue, state.state)
 				: { tracker: state.optimisticQueue, state: state.state };

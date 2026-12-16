@@ -206,7 +206,7 @@ import type { SettleWakeReason } from "../subagent-settle.js";
 import { createSubagentNotices, shouldAutoNotify, type SubagentNotices } from "../subagent-notices.js";
 import { contextUsagePercent, type ContextWindowSource } from "../core/runtime/context-usage-percent.js";
 import { deriveSubagentActivity } from "../core/runtime/subagent-activity.js";
-import { THINKING_LEVELS, clampThinkingLevelToSupported } from "../core/runtime/thinking-levels.js";
+import { THINKING_LEVELS, clampThinkingLevelToSupported, isThinkingLevel } from "../core/runtime/thinking-levels.js";
 import { delegateNoticeText } from "../core/runtime/delegate-mode.js";
 import { delegateCompletionNotice, dispatchToDelegate } from "./delegate-dispatch.js";
 import { buildHandoffBrief, messageText, renderHandoffPrompt } from "./handoff.js";
@@ -3829,7 +3829,8 @@ export class UniversalSession implements DispatchSession {
 		for (const driver of new Set([this.driver, ...this.conversationDrivers.values()])) {
 			if (typeof driver.setThinkingLevel === "function") driver.setThinkingLevel(level);
 		}
-		if (this.currentModel) {
+		// 扩展档位（宿主声明的非标准值）只留当前对话的当前模型，不写全局/按模型默认设置。
+		if (this.currentModel && isThinkingLevel(level)) {
 			saveModelThinkingLevelToSettings(this.currentModel, level, this.agentDir);
 		}
 		this.flushSnapshot();
@@ -4603,6 +4604,7 @@ export class UniversalSession implements DispatchSession {
 			keepRecentMessages: s?.keepRecentMessages ?? 0,
 			showForkedParentSessions: isKeelNative ? (s?.showForkedParentSessions ?? true) : true,
 			retainFinishedConversations: isKeelNative ? Boolean(s?.retainFinishedConversations) : false,
+			bgTaskWakeMode: isKeelNative ? (s?.bgTaskWakeMode ?? "failures") : "failures",
 			openRecentSessionOnProjectSwitch: isKeelNative ? (s?.openRecentSessionOnProjectSwitch ?? true) : true,
 			skillsFullText: isKeelNative ? [...(s?.skillsFullText ?? [])] : [],
 			skillsCatalogMaxDesc: isKeelNative ? (s?.skillsCatalogMaxDesc ?? 250) : 250,

@@ -578,6 +578,7 @@ export class SettingsService {
 				reversePagination: this.settings.reversePagination ?? false,
 				showForkedParentSessions: this.settings.showForkedParentSessions ?? true,
 				retainFinishedConversations: this.settings.retainFinishedConversations ?? false,
+				bgTaskWakeMode: this.settings.bgTaskWakeMode ?? "failures",
 				openRecentSessionOnProjectSwitch: this.settings.openRecentSessionOnProjectSwitch ?? true,
 				chatUploadMaxMb: this.settings.chatUploadMaxMb ?? 20,
 				workspaceUploadMaxMb: this.settings.workspaceUploadMaxMb ?? 100,

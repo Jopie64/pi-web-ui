@@ -31,6 +31,8 @@ export interface PendingQueueAdd {
 	baselineQueueMatches: number;
 	baselineUserMsgMatches: number;
 	createdAt: number;
+	/** 已入服务端队列后的最后一次确认时间：交接期用于防止队列先清空、用户消息尚未落账时气泡闪没。 */
+	lastConfirmedAt?: number;
 	item: QueuedPromptItem;
 }
 
@@ -58,10 +60,16 @@ export interface OptimisticQueueTracker {
 	adds: PendingQueueAdd[];
 	removes: PendingQueueRemove[];
 	echoes: PendingPromptEcho[];
+	/** 服务端已确认入队、但对应 user 消息尚未在快照落账的桥接项（防止交接瞬间气泡消失）。 */
+	bridges?: PendingQueueAdd[];
 }
 
 export function createOptimisticQueueTracker(): OptimisticQueueTracker {
-	return { adds: [], removes: [], echoes: [] };
+	return { adds: [], removes: [], echoes: [], bridges: [] };
+}
+
+function bridgesOf(tracker: OptimisticQueueTracker): PendingQueueAdd[] {
+	return tracker.bridges ?? [];
 }
 
 type QueueEntries = NonNullable<UiState["queue"]["entries"]>;
@@ -374,6 +382,7 @@ export function recordOptimisticQueueAdd(
 			adds: [...tracker.adds, addEntry],
 			removes: tracker.removes,
 			echoes: echoesOf(tracker),
+			bridges: bridgesOf(tracker),
 		},
 		state: {
 			...state,
@@ -411,6 +420,13 @@ export function recordOptimisticQueueRemove(
 	if (pendingAddIdx >= 0) {
 		nextAdds = [...nextAdds.slice(0, pendingAddIdx), ...nextAdds.slice(pendingAddIdx + 1)];
 	}
+	let nextBridges = bridgesOf(tracker);
+	const bridgeIdx = nextBridges.findIndex(
+		(a) => a.conversationId === state.conversationId && a.kind === kind && isSameQueuedPrompt(a.formattedText, text),
+	);
+	if (bridgeIdx >= 0) {
+		nextBridges = [...nextBridges.slice(0, bridgeIdx), ...nextBridges.slice(bridgeIdx + 1)];
+	}
 
 	const expectedRemainingMatches = countMatchingInQueue(nextList, text);
 	const removeEntry: PendingQueueRemove = {
@@ -433,6 +449,7 @@ export function recordOptimisticQueueRemove(
 			adds: nextAdds,
 			removes: [...tracker.removes, removeEntry],
 			echoes: echoesOf(tracker),
+			bridges: nextBridges,
 		},
 		state: {
 			...state,
@@ -446,7 +463,7 @@ export function reconcileOptimisticQueue(
 	incomingState: UiState,
 	now = Date.now(),
 ): { tracker: OptimisticQueueTracker; state: UiState } {
-	if (tracker.adds.length === 0 && tracker.removes.length === 0) {
+	if (tracker.adds.length === 0 && tracker.removes.length === 0 && bridgesOf(tracker).length === 0) {
 		return { tracker, state: incomingState };
 	}
 
@@ -458,11 +475,18 @@ export function reconcileOptimisticQueue(
 		const keptRemoves = tracker.removes.filter(
 			(r) => r.conversationId !== convId && now - r.createdAt < OPTIMISTIC_REMOVE_TTL_MS,
 		);
-		if (keptAdds.length === tracker.adds.length && keptRemoves.length === tracker.removes.length) {
+		const keptBridges = bridgesOf(tracker).filter(
+			(a) => a.conversationId !== convId && now - (a.lastConfirmedAt ?? a.createdAt) < OPTIMISTIC_ADD_TTL_MS,
+		);
+		if (
+			keptAdds.length === tracker.adds.length &&
+			keptRemoves.length === tracker.removes.length &&
+			keptBridges.length === bridgesOf(tracker).length
+		) {
 			return { tracker, state: incomingState };
 		}
 		return {
-			tracker: { ...tracker, adds: keptAdds, removes: keptRemoves },
+			tracker: { ...tracker, adds: keptAdds, removes: keptRemoves, bridges: keptBridges },
 			state: incomingState,
 		};
 	}
@@ -504,34 +528,48 @@ export function reconcileOptimisticQueue(
 	}
 
 	const nextAdds: PendingQueueAdd[] = [];
+	const nextBridges: PendingQueueAdd[] = [];
 	const claimedServerExtras = new Map<string, number>();
+	const claimedUserMessages = new Map<string, number>();
 
-	for (const add of tracker.adds) {
-		if (now - add.createdAt >= OPTIMISTIC_ADD_TTL_MS) continue;
+	const reconcileEntry = (add: PendingQueueAdd, isBridge: boolean): void => {
 		if (add.conversationId !== convId) {
-			nextAdds.push(add);
-			continue;
+			if (!(now - (add.lastConfirmedAt ?? add.createdAt) >= OPTIMISTIC_ADD_TTL_MS)) {
+				(isBridge ? nextBridges : nextAdds).push(add);
+			}
+			return;
 		}
+		const key = `${add.kind}:${normalizeQueuedPromptKey(add.formattedText)}`;
 		const targetList = add.kind === "steer" ? steering : followUp;
 		const targetEntries = add.kind === "steer" ? steeringEntries : followUpEntries;
-		const key = `${add.kind}:${normalizeQueuedPromptKey(add.formattedText)}`;
 		const claimed = claimedServerExtras.get(key) ?? 0;
 
 		const confirmedByClientId = Boolean(add.clientId && targetEntries.some((entry) => entry.clientId === add.clientId));
 		const serverQueueMatches = countMatchingInQueue(targetList, add.formattedText);
-		const serverUserMsgMatches = countMatchingUserMessages(incomingState.messages, add.rawText);
-
 		const confirmedInQueue = confirmedByClientId || serverQueueMatches > add.baselineQueueMatches + claimed;
-		const confirmedInMessages = serverUserMsgMatches > add.baselineUserMsgMatches;
-
 		if (confirmedInQueue) {
 			claimedServerExtras.set(key, claimed + 1);
-			continue;
-		}
-		if (confirmedInMessages) {
-			continue;
+			const last = add.lastConfirmedAt;
+			const refreshed = !isBridge || last === undefined || now - last >= 1000 ? { ...add, lastConfirmedAt: now } : add;
+			nextBridges.push(refreshed);
+			return;
 		}
 
+		const claimedMsg = claimedUserMessages.get(key) ?? 0;
+		const serverUserMsgMatches = countMatchingUserMessages(incomingState.messages, add.rawText);
+		if (serverUserMsgMatches > add.baselineUserMsgMatches + claimedMsg) {
+			claimedUserMessages.set(key, claimedMsg + 1);
+			return;
+		}
+
+		// 既不在服务端队列、也未落账为用户消息：保持乐观气泡可见（桥接服务端队列已清空、
+		// user 消息还没进入快照的交接窗口，避免插队消息先闪没）。
+		if (isBridge) {
+			const last = add.lastConfirmedAt ?? add.createdAt;
+			if (now - last >= OPTIMISTIC_ADD_TTL_MS) return;
+		} else if (now - add.createdAt >= OPTIMISTIC_ADD_TTL_MS) {
+			return;
+		}
 		if (add.kind === "steer") {
 			steering.push(add.formattedText);
 			steeringEntries.push(add.item);
@@ -541,13 +579,20 @@ export function reconcileOptimisticQueue(
 		}
 		claimedServerExtras.set(key, claimed + 1);
 		queueMutated = true;
-		nextAdds.push(add);
-	}
+		(isBridge ? nextBridges : nextAdds).push(add);
+	};
 
+	// 先处理已入队的桥接项，再处理尚未被服务端确认的新增项，保持原排队顺序。
+	for (const bridge of bridgesOf(tracker)) reconcileEntry(bridge, true);
+	for (const add of tracker.adds) reconcileEntry(add, false);
+
+	const prevBridges = bridgesOf(tracker);
+	const bridgesChanged =
+		prevBridges.length !== nextBridges.length || nextBridges.some((entry, index) => prevBridges[index] !== entry);
 	const nextTracker =
-		nextAdds.length === tracker.adds.length && nextRemoves.length === tracker.removes.length
+		nextAdds.length === tracker.adds.length && nextRemoves.length === tracker.removes.length && !bridgesChanged
 			? tracker
-			: { ...tracker, adds: nextAdds, removes: nextRemoves };
+			: { ...tracker, adds: nextAdds, removes: nextRemoves, bridges: nextBridges };
 
 	if (!queueMutated) {
 		return { tracker: nextTracker, state: incomingState };
@@ -572,7 +617,7 @@ export function rollbackUnconfirmedOptimisticAdds(
 ): { tracker: OptimisticQueueTracker; state: UiState | null } {
 	if (!state) return { tracker, state };
 	const convId = state.conversationId;
-	const toRollback = tracker.adds.filter((a) => a.conversationId === convId);
+	const toRollback = [...tracker.adds, ...bridgesOf(tracker)].filter((a) => a.conversationId === convId);
 	const echoesToRollback = echoesOf(tracker).filter((e) => e.conversationId === convId);
 	if (toRollback.length === 0 && echoesToRollback.length === 0) return { tracker, state };
 
@@ -599,6 +644,7 @@ export function rollbackUnconfirmedOptimisticAdds(
 			adds: tracker.adds.filter((a) => a.conversationId !== convId),
 			removes: tracker.removes,
 			echoes: echoesOf(tracker).filter((e) => e.conversationId !== convId),
+			bridges: bridgesOf(tracker).filter((a) => a.conversationId !== convId),
 		},
 		state: {
 			...state,
@@ -665,7 +711,7 @@ export function reconcileOptimisticPromptEchoes(
 	const nextTracker =
 		keptEchoes.length === echoesOf(tracker).length
 			? tracker
-			: { adds: tracker.adds, removes: tracker.removes, echoes: keptEchoes };
+			: { adds: tracker.adds, removes: tracker.removes, echoes: keptEchoes, bridges: bridgesOf(tracker) };
 	if (staleEchoIds.size === 0 && appendEchoes.length === 0) {
 		return { tracker: nextTracker, state: incomingState };
 	}

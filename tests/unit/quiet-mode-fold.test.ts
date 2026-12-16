@@ -4,8 +4,11 @@ import type { UiMessage } from "../../web/src/types.js";
 import {
 	foldQuietItems,
 	hasQuietText,
+	isQuietBgTaskNotice,
 	isQuietCollabBody,
 	isQuietCollabNotice,
+	isQuietPluginMessage,
+	parseQuietScheduledPrompt,
 	summarizeQuietActions,
 	summarizeQuietFold,
 	type QuietItem,
@@ -37,15 +40,15 @@ const ids = (items: QuietItem[]) =>
 	);
 
 describe("安静模式折叠判定 (Quiet Mode fold)", () => {
-	it("每轮只留最后一条有文本的助手回复，其余压成一条折叠", () => {
+	it("保留同轮末尾完整答复与后续短回执，只折叠中间活动与过程文本（#1176）", () => {
 		const items = fold([
 			user("u1"),
-			assistant("a1", [thinking("想一下"), tool("tc1", "grep")]),
+			assistant("a1", [text("我先查一下角色卡。"), thinking("想一下"), tool("tc1", "grep")]),
 			assistant("a2", [tool("tc2")]),
-			assistant("a3", [text("我先查一下角色卡。")]),
-			assistant("a4", [text("Kanan 抬眼：“说吧。”")]),
+			assistant("a3", [text("调查报告：三项均已核对完成，结论如下……")]),
+			assistant("a4", [text("补好了。")]),
 		]);
-		expect(ids(items)).toEqual(["u1", "fold(3)", "a4"]);
+		expect(ids(items)).toEqual(["u1", "fold(2)", "a3+a4"]);
 	});
 
 	it("折叠行位于最终回复之前", () => {
@@ -124,10 +127,43 @@ describe("安静模式折叠判定 (Quiet Mode fold)", () => {
 		expect(ids(items)).toEqual(["u1", "fold(1)", "s1+a2"]);
 	});
 
-	it("自定义卡片（附件 / 插件 / goal 审阅）原样保留", () => {
-		const custom = msg({ id: "x1", role: "custom", customType: "file", content: [text("a.png")] });
-		const items = fold([user("u1"), custom, assistant("a1", [text("收到")])]);
-		expect(ids(items)).toEqual(["u1", "x1", "a1"]);
+	it("自定义卡片：附件与目标审阅保留，普通插件消息可折叠", () => {
+		const attachment = msg({ id: "x1", role: "custom", customType: "file", content: [text("a.png")] });
+		const review = msg({ id: "x2", role: "custom", customType: "goal-review", content: [text("请确认")] });
+		const plugin = msg({ id: "p1", role: "custom", customType: "notes-reminder", content: [text("插件提醒")] });
+		expect(isQuietPluginMessage(attachment)).toBe(false);
+		expect(isQuietPluginMessage(review)).toBe(false);
+		expect(isQuietPluginMessage(plugin)).toBe(true);
+		const items = fold([user("u1"), attachment, review, plugin, assistant("a1", [text("收到")])]);
+		expect(ids(items)).toEqual(["u1", "x1", "x2", "fold(1)", "a1"]);
+	});
+
+	it("后台任务成功/运行中通知可折叠，失败通知保留可见（#1176）", () => {
+		const bg = (id: string, status: string) =>
+			msg({
+				id,
+				role: "custom",
+				customType: "background-task-notification",
+				content: [text("<background-task-notification></background-task-notification>")],
+				details: { job: { kind: "job", id: `job-${id}`, name: "build", command: "npm run build", status } },
+			});
+		const ok = bg("b1", "completed");
+		const running = bg("b2", "running");
+		const failed = bg("b3", "failed");
+		expect(isQuietBgTaskNotice(ok)).toBe(true);
+		expect(isQuietBgTaskNotice(running)).toBe(true);
+		expect(isQuietBgTaskNotice(failed)).toBe(false);
+		const items = fold([user("u1"), ok, running, failed, assistant("a1", [text("完成")])]);
+		expect(ids(items)).toEqual(["u1", "fold(2)", "b3", "a1"]);
+	});
+
+	it("定时任务唤醒解析出任务名，非唤醒用户消息识别为 null", () => {
+		expect(parseQuietScheduledPrompt(user("u1", "[定时任务 每日巡检] 检查构建"))).toEqual({
+			name: "每日巡检",
+			prompt: "检查构建",
+		});
+		expect(parseQuietScheduledPrompt(user("u1", "普通提问"))).toBeNull();
+		expect(parseQuietScheduledPrompt(user("u1", " [定时任务 名字 ] "))).toBeNull();
 	});
 
 	it("跨多轮独立折叠，各自保留自己的最终回复", () => {

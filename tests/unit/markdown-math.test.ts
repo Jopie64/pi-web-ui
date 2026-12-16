@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { readStylesCss } from "./helpers/styles-css.js";
@@ -125,6 +126,30 @@ describe("backslash math delimiters", () => {
 		expect(katexVersion).toBeDefined();
 		expect(requiredKatex).toBeDefined();
 		expect(katexVersion).toMatch(/^\^?0\.(?:16|19)\./);
+	});
+
+	it("bundles only patched katex for rehype-katex (issue #1204)", () => {
+		const requireFromRehype = createRequire(new URL("../../node_modules/rehype-katex/package.json", import.meta.url));
+		const resolved = requireFromRehype("katex/package.json") as { version: string };
+		const versionAtLeast = (actual: string, minimum: [number, number, number]) => {
+			const parts = actual.split(".").map((n) => Number(n));
+			for (let i = 0; i < 3; i++) {
+				if ((parts[i] ?? 0) !== minimum[i]) return (parts[i] ?? 0) > minimum[i];
+			}
+			return true;
+		};
+		expect(versionAtLeast(resolved.version, [0, 18, 2])).toBe(true);
+
+		const lock = JSON.parse(readFileSync(new URL("../../package-lock.json", import.meta.url), "utf8")) as {
+			packages?: Record<string, { version?: string }>;
+		};
+		const katexCopies = Object.entries(lock.packages ?? {}).filter(
+			([path]) => path === "node_modules/katex" || path.endsWith("/node_modules/katex"),
+		);
+		expect(katexCopies.length).toBeGreaterThan(0);
+		for (const [path, pkg] of katexCopies) {
+			expect(versionAtLeast(pkg.version ?? "0.0.0", [0, 18, 2]), `${path} is ${pkg.version}`).toBe(true);
+		}
 	});
 
 	it("ensures katex css or application stylesheet defines layout rules for stretchy containers (issue #670)", () => {

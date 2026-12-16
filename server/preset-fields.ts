@@ -17,6 +17,8 @@ export const PRESET_EXCLUDED_KEYS = [
 	"quickAskReferenceMenus",
 	"quickAskConversationScope",
 	"quickAskFolderScope",
+	// 后台任务唤醒策略是每个客户端的通知偏好，不随提示词预设分享。
+	"bgTaskWakeMode",
 	// 输入自动补全属于个人输入习惯与参考依据，不随社区预设分享。
 	"composerCompleteEnabled",
 	"composerCompleteModel",

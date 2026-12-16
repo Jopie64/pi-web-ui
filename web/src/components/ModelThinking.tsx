@@ -3,7 +3,7 @@ import { FiCpu, FiZap } from "react-icons/fi";
 import type { ModelInfo, ProviderKeyInfo, ProviderStatus, UiState } from "../types";
 import { Dropdown, DropdownItem } from "./Dropdown";
 import { useT } from "../i18n";
-import { THINKING_VALUES, formatThinkingLevelText } from "../thinking-levels";
+import { formatThinkingLevelText, resolveThinkingLevels, thinkingLevelLabelKey } from "../thinking-levels";
 import { appSend } from "../app-globals";
 import { HostIcon } from "../host-icon";
 import { UniversalModelPicker, toggleModelDefault } from "./UniversalModelPicker";
@@ -76,19 +76,21 @@ export const ModelThinking = memo(function ModelThinking({
 	const isFixedReasoning =
 		modelIdLower.includes("r1") || modelIdLower.includes("reasoner") || modelIdLower.includes("qwq");
 
+	const resolvedLevels = resolveThinkingLevels(state?.availableThinkingLevels);
 	const supportedThinking =
-		state?.availableThinkingLevels && state.availableThinkingLevels.length > 0
-			? new Set(state.availableThinkingLevels)
-			: null;
+		state?.availableThinkingLevels && state.availableThinkingLevels.length > 0 ? new Set(resolvedLevels) : null;
 	const thinkingLevels: {
 		value: string;
 		label: string;
 		supported: boolean;
-	}[] = THINKING_VALUES.map((v) => ({
-		value: v,
-		label: formatThinkingLevelText(v, t(`thinking.${v}`), undefined, isTokenBudget),
-		supported: supportedThinking ? supportedThinking.has(v) : true,
-	}));
+	}[] = resolvedLevels.map((v) => {
+		const labelKey = thinkingLevelLabelKey(v);
+		return {
+			value: v,
+			label: formatThinkingLevelText(v, labelKey ? t(labelKey) : v, undefined, isTokenBudget),
+			supported: supportedThinking ? supportedThinking.has(v) : true,
+		};
+	});
 
 	const [customBudgetInput, setCustomBudgetInput] = useState("");
 	const [activeCustomBudget, setActiveCustomBudget] = useState<number | null>(null);
@@ -127,7 +129,10 @@ export const ModelThinking = memo(function ModelThinking({
 		if (activeCustomBudget && level !== "off") {
 			return `${t("thinkingCustomized")} (${activeCustomBudget.toLocaleString()} tokens)`;
 		}
-		return thinkingLevels.find((l) => l.value === level)?.label ?? level;
+		const found = thinkingLevels.find((l) => l.value === level);
+		if (found) return found.label;
+		const labelKey = thinkingLevelLabelKey(level);
+		return formatThinkingLevelText(level, labelKey ? t(labelKey) : level, undefined, isTokenBudget);
 	};
 
 	const requestedRef = useRef(false);

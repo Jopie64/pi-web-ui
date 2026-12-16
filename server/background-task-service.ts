@@ -1,5 +1,6 @@
 import type { DispatchSession } from "./engine-service.js";
-import { bgJobRow } from "./core/runtime/bg-job-row.js";
+import { bgJobRow, bgJobStatusOf } from "./core/runtime/bg-job-row.js";
+import type { BgTaskWakeMode } from "./core/runtime/settings-schema.js";
 import { jobExitNotice, jobProgressNotice, jobStartNotice, type BgJobNotice } from "./core/runtime/bg-job-notice.js";
 import { ClientJobs, JOB_TASK_PREFIX, backgroundTaskHost, type BgTaskSnapshot } from "./bg-tasks/index.js";
 import { buildProjectScriptsFrame, resolveProjectScripts } from "./project-scripts.js";
@@ -53,6 +54,8 @@ export class BackgroundTaskService implements BackgroundPanelTasks {
 		private readonly options: {
 			dataDir: string;
 			getSession(clientId: string): DispatchSession | undefined;
+			/** 客户端设置里的后台任务唤醒策略；缺省 = 仅失败/超时唤醒。 */
+			getWakeMode?(clientId: string): BgTaskWakeMode | undefined;
 		},
 	) {}
 
@@ -354,7 +357,21 @@ export class BackgroundTaskService implements BackgroundPanelTasks {
 			`后台任务 ${job.id} 已结束（${reason}，退出码 ${job.exitCode ?? "null"}）：${job.command}`,
 			`Background job ${job.id} finished (${reason}, exit=${job.exitCode ?? "null"}): ${job.command}`,
 		);
-		this.noteTranscript(job, jobExitNotice(job, tail));
+		const mode = this.options.getWakeMode?.(targetId) ?? "failures";
+		const triggerTurn =
+			mode === "never" ? false : mode === "batch" ? !this.hasRunningJobs(targetId) : bgJobStatusOf(job) === "failed";
+		this.noteTranscript(job, jobExitNotice(job, tail, { triggerTurn }));
+	}
+
+	/** 该客户端是否还有在跑的后台任务（batch 策略据此判断整批是否收齐）。 */
+	private hasRunningJobs(clientId: string): boolean {
+		const view = this.views.get(clientId);
+		if (!view) return false;
+		try {
+			return view.list().some((task) => task.status === "running");
+		} catch {
+			return false;
+		}
 	}
 
 	private notifyProgress(clientId: string, job: BgTaskSnapshot, tail?: string): void {

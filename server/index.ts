@@ -893,6 +893,7 @@ void bootstrapUnifiedSessionIndex(unifiedSessionIndex, { dataDir: DATA_DIR, agen
 const backgroundTasks = new BackgroundTaskService({
 	dataDir: DATA_DIR,
 	getSession: (clientId) => service.get(clientId),
+	getWakeMode: (clientId) => sharedStateStore.getSettingsSnapshot(clientId).bgTaskWakeMode ?? "failures",
 });
 /**
  * 后台任务注册表（`server/bg-tasks/`）的**进程单例**：目录单源 `<dataDir>/bg-tasks/`。

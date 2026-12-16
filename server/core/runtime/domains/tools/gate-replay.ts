@@ -121,6 +121,8 @@ export function replayToolGate(input: ToolGateReplayInput): ToolGateReplayResult
 export interface AutoActivateLazyToolInput extends ToolGateReplayInput {
 	/** 本轮模型直呼的工具名。 */
 	toolName: string;
+	/** 运行中的回合先只记账，等活动集在下一轮 `agent_start` 重放时再生效（避免同回合工具表变化打穿缓存）。 */
+	deferReplay?: boolean;
 }
 
 /**
@@ -152,6 +154,6 @@ export function autoActivateLazyTool(input: AutoActivateLazyToolInput): boolean 
 	);
 	if (disabled.has(name)) return false;
 	markLazyToolsLoaded(session, [name]);
-	replayToolGate(input);
+	if (!input.deferReplay) replayToolGate(input);
 	return true;
 }

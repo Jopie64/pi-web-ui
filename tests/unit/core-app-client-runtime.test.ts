@@ -823,6 +823,24 @@ describe("app · 结构化旁述（noteConversation 带 structured）", () => {
 		return runtime;
 	}
 
+	it("deliverNoteWhenIdle：运行中的用户回合先跑完，定时唤醒再投递（不插队打扰用户）", async () => {
+		let release!: () => void;
+		const prompt = vi.fn(async (text: string) => {
+			if (text === "user turn") await new Promise<void>((resolve) => (release = resolve));
+		});
+		const runtime = runtimeWithSession({ prompt, dispose: () => {}, messages: [] });
+		const turn = runtime.feedTurn({ text: "user turn", visibleText: "user turn" });
+		await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(1));
+		const scheduled = runtime.deliverNoteWhenIdle("c1", "[定时任务 t] 巡检");
+		expect(prompt).toHaveBeenCalledTimes(1);
+		release();
+		await turn;
+		const receipt = await scheduled;
+		expect(receipt.ok).toBe(true);
+		await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(2));
+		expect(prompt.mock.calls[1]?.[0]).toBe("[定时任务 t] 巡检");
+	});
+
 	it("把 custom 消息 + details 落进会话，且不触发新一轮", async () => {
 		const sendCustomMessage = vi.fn(async () => {});
 		const prompt = vi.fn(async () => {});

@@ -271,6 +271,20 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 				id: msg.id,
 			});
 		}
+		if (msg.type === "tool_approval_response") {
+			// 点击即收起对应审批：服务端可能已随停止 / 取消没有 pending（不会再回 resolved），
+			// 不能等权威帧才关弹窗；后续快照仍会校正剩余项。
+			if (msg.global && msg.owner) {
+				dispatch({ type: "global_approval", id: msg.id, owner: msg.owner });
+			} else {
+				const currentApproval = chatApi.current.chat.approval;
+				dispatch({
+					type: "tool_approval",
+					approval: currentApproval?.id === msg.id ? null : currentApproval,
+					resolvedId: msg.id,
+				});
+			}
+		}
 		if (msg.type === "question_answer" && msg.global) {
 			dispatch({ type: "global_question", id: msg.id, owner: msg.owner });
 		} else if (msg.type === "question_answer") {

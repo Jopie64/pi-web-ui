@@ -91,4 +91,16 @@ describe("settings single-source parity", () => {
 		expect(res.after.autoCompactionInstructions).toBe("keep summary short");
 		expect(res.after.reviewDisabledSkills).toEqual(["skill-a"]);
 	});
+
+	it("bgTaskWakeMode defaults to failures and persists batch/never (invalid normalizes back)", () => {
+		const dir = mkdtempSync(join(tmpdir(), "pi-settings-wake-mode-"));
+		tempDirs.push(dir);
+		const store = new ClientStateStore(join(dir, "client-state.json"));
+		expect(store.getSettingsSnapshot("c1").bgTaskWakeMode).toBe("failures");
+		expect(commitSettingsPatch(store, "c1", { bgTaskWakeMode: "batch" }).after.bgTaskWakeMode).toBe("batch");
+		expect(commitSettingsPatch(store, "c1", { bgTaskWakeMode: "never" }).after.bgTaskWakeMode).toBe("never");
+		expect(commitSettingsPatch(store, "c1", { bgTaskWakeMode: "bogus" as never }).after.bgTaskWakeMode).toBe(
+			"failures",
+		);
+	});
 });

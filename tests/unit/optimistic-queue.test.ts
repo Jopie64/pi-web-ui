@@ -503,4 +503,72 @@ describe("前端排队与插队消息乐观更新与快照对账 (optimistic-que
 		expect(reconciled.state.queue.entries?.steering.map((e) => e.id)).toEqual(["q-0", "q-1"]);
 		expect(reconciled.tracker.adds).toHaveLength(0);
 	});
+
+	it("插队消息从服务端队列交付瞬间不闪没：队列已清空但 user 消息未落账时保留气泡，落账后无缝交接（#1176）", () => {
+		const state0 = makeBaseState();
+		const added = recordOptimisticQueueAdd(createOptimisticQueueTracker(), state0, {
+			text: "插队一句话",
+			clientId: "cli-steer",
+			queue: false,
+			now: 1000,
+		});
+		expect(added.state?.queue.entries?.steering[0]?.text).toBe("插队一句话");
+
+		// 服务端确认入队（带 clientId）：乐观项转成桥接项，快照这里仍由服务端队列展示。
+		const serverQueued = makeBaseState({
+			rev: 2,
+			queue: {
+				steering: ["插队一句话"],
+				followUp: [],
+				entries: {
+					steering: [{ id: "srv-q1", clientId: "cli-steer", text: "插队一句话" }],
+					followUp: [],
+				},
+			},
+		});
+		const confirmed = reconcileOptimisticQueue(added.tracker, serverQueued, 1100);
+		expect(confirmed.state.queue.entries?.steering.map((e) => e.id)).toEqual(["srv-q1"]);
+		expect(confirmed.tracker.adds).toHaveLength(0);
+
+		// 交付瞬间：SDK 已清空 queue，但快照里的 user 消息还没落账——气泡必须继续显示。
+		const handoff = makeBaseState({ rev: 3, streamingMessage: null });
+		const duringHandoff = reconcileOptimisticQueue(confirmed.tracker, handoff, 1200);
+		expect(duringHandoff.state.queue.steering).toEqual(["插队一句话"]);
+		expect(duringHandoff.state.queue.entries?.steering[0]?.text).toBe("插队一句话");
+
+		// user 消息进入快照：桥接项收掉，不重复展示。
+		const landed = makeBaseState({
+			rev: 4,
+			messages: [
+				...handoff.messages,
+				{ id: "u-2", role: "user", content: [{ type: "text", text: "插队一句话" }], timestamp: 1200 },
+			],
+		});
+		const afterLanded = reconcileOptimisticQueue(duringHandoff.tracker, landed, 1300);
+		expect(afterLanded.state.queue.steering).toEqual([]);
+		expect(
+			afterLanded.state.messages.some((m) => m.content.some((b) => b.type === "text" && b.text === "插队一句话")),
+		).toBe(true);
+		expect(afterLanded.tracker.bridges ?? []).toHaveLength(0);
+	});
+
+	it("权限容器里的插队气泡在服务端队列消失后只桥接 TTL 窗口，不会永久幽灵化", () => {
+		const added = recordOptimisticQueueAdd(createOptimisticQueueTracker(), makeBaseState(), {
+			text: "被丢弃的插队",
+			queue: false,
+			now: 1000,
+		});
+		const serverQueued = makeBaseState({
+			rev: 2,
+			queue: {
+				steering: ["被丢弃的插队"],
+				followUp: [],
+				entries: { steering: [{ id: "srv-q2", text: "被丢弃的插队" }], followUp: [] },
+			},
+		});
+		const confirmed = reconcileOptimisticQueue(added.tracker, serverQueued, 1100);
+		const afterExpiry = reconcileOptimisticQueue(confirmed.tracker, makeBaseState({ rev: 3 }), 1100 + 15_000 + 1);
+		expect(afterExpiry.state.queue.steering).toEqual([]);
+		expect(afterExpiry.tracker.bridges ?? []).toHaveLength(0);
+	});
 });

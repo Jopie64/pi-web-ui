@@ -28,6 +28,7 @@ import {
 	subscribeSessionCompactionAndRetry,
 } from "./session-compaction.js";
 import { createToolGating } from "./tool-gating.js";
+import { createSessionGatingRefresh } from "./session-gating-refresh.js";
 import { hasManualCompaction, restorePendingCheckpointNotice, takePendingCheckpoint } from "./manual-compaction.js";
 import { compactionKeysChanged, gatingKeysChanged, pluginKeysChanged } from "./engine-sessions-settings-keys.js";
 import { SessionRegistry } from "./session-registry.js";
@@ -274,6 +275,15 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			flush: () => deps.getRuntime().publisher.request(),
 			sessionOf: (conversationId) => registry?.get(conversationId)?.session,
 		});
+		const gatingRefresh = createSessionGatingRefresh({
+			clientId: deps.clientId,
+			pluginTools: deps.pluginTools,
+			pluginToolFilter: (cid, conv) => deps.pluginToolFilter(cid, conv),
+			gating,
+			getRuntime: () => deps.getRuntime(),
+			sessionOf: (conversationId) => registry?.get(conversationId)?.session,
+			botFaceOf: (conv) => Boolean(botFaceOf(conv)),
+		});
 		/**
 		 * 设置变了就重放门控（老实现 `SettingsService` → `host.applyToolGating()` 那一条）。
 		 * keel 这条链没有 `subscribeSharedSettings`，所以在这里直接订存储：
@@ -291,15 +301,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			}
 			if (!gatingKeysChanged(change.before, change.settings)) return;
 			const syncPlugins = pluginKeysChanged(change.before, change.settings);
-			for (const conv of deps.getRuntime().registry.list()) {
-				const session = opened.get(conv.id)?.session;
-				if (!session || botFaceOf(conv)) continue;
-				if (syncPlugins) {
-					deps.pluginTools.syncInto(deps.clientId, conv.id, session, deps.pluginToolFilter(deps.clientId, conv));
-				}
-				gating.replay(conv, session);
-			}
-			deps.getRuntime().publisher.request();
+			gatingRefresh.applySettings(syncPlugins);
 		});
 		const created = (registry = new SessionRegistry({
 			agentDir: deps.agentDir,
@@ -419,16 +421,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			 * 不传 id = 所有已开会话都重放（设置改动对每个会话都成立）。
 			 */
 			replayToolGating: (conversationId) => {
-				const runtime = deps.getRuntime();
-				let replayed = false;
-				for (const conv of conversationId ? [runtime.registry.get(conversationId)] : runtime.registry.list()) {
-					if (!conv || botFaceOf(conv)) continue;
-					const session = registry?.get(conv.id)?.session;
-					if (!session) continue;
-					gating.replay(conv, session);
-					replayed = true;
-				}
-				if (replayed) runtime.publisher.request();
+				gatingRefresh.replayToolGating(conversationId);
 			},
 			onCloseAll: () => unsubscribeSettings(),
 			botSessionDir: (botId) => deps.bots?.()?.sessionDir?.(botId),
@@ -521,11 +514,11 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				const jitUnsubscribe = opened.session.subscribe?.((event) => {
 					const ev = event as { type?: string; toolName?: string } | undefined;
 					if (ev?.type === "agent_start") {
-						if (!botFaceOf(conv)) gating.replay(conv, opened.session);
+						gatingRefresh.onAgentStart(conv, opened.session);
 						return;
 					}
 					if (ev?.type !== "tool_execution_start" || typeof ev.toolName !== "string") return;
-					gating.autoActivate(conv, opened.session, ev.toolName);
+					gatingRefresh.onToolStart(conv, opened.session, ev.toolName);
 				});
 				if (jitUnsubscribe) jitUnsubscribers.set(conv.id, jitUnsubscribe);
 				// 项目记忆（该项目的 {模型, provider key}）：晚于预设与门禁，失败不影响会话可用。
@@ -563,6 +556,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				});
 			},
 			onClosed: (conversationId) => {
+				gatingRefresh.onClosed(conversationId);
 				for (const m of [mcpReleases, jitUnsubscribers, unsubscribers]) {
 					m.get(conversationId)?.();
 					m.delete(conversationId);
@@ -574,6 +568,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			onTransferred: (other, sourceId, targetId) => {
 				const src = registryResources.get(other);
 				if (!src) return;
+				gatingRefresh.onTransfer(sourceId, targetId);
 				for (const [from, to] of [
 					[src.mcpReleases, mcpReleases],
 					[src.jitUnsubscribers, jitUnsubscribers],

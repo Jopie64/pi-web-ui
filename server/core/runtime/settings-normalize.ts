@@ -1,5 +1,14 @@
 import type { QueueMode } from "./protocol.js";
 
+export type BgTaskWakeMode = "failures" | "batch" | "never";
+
+export const BG_TASK_WAKE_MODES: readonly BgTaskWakeMode[] = ["failures", "batch", "never"];
+export const DEFAULT_BG_TASK_WAKE_MODE: BgTaskWakeMode = "failures";
+
+export function normalizeBgTaskWakeMode(value: unknown): BgTaskWakeMode {
+	return value === "batch" || value === "never" || value === "failures" ? value : DEFAULT_BG_TASK_WAKE_MODE;
+}
+
 export function normalizeQueueMode(value: unknown): QueueMode {
 	return value === "one-at-a-time" ? value : "all";
 }

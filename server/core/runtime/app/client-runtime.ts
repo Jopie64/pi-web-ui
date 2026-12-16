@@ -36,9 +36,9 @@ import { HistoryRoots } from "./history-roots.js";
 import { normalizePathKey } from "../projects-schema.js";
 import { projectConversationView } from "./conversation-view.js";
 import { deliverStructuredNote, type NoteDeliveryReceipt, type NoteStructured } from "./note-delivery.js";
+import { deliverNoteWhenIdle } from "./note-when-idle.js";
 import { TurnSubmission } from "./turn-submission.js";
 export type { NoteDeliveryReceipt, NoteStructured };
-
 /**
  * 一个客户端（浏览器标签）的全部运行态：对话注册表 + 出帧 + 分发表。
  *
@@ -538,6 +538,9 @@ export class ClientRuntime {
 	 * （模型 401 / 引擎秒退 / SDK 拒收），唤醒方拿到的是「投递失败」，上层据此**再跑一遍**——
 	 * 同一轮跑两遍（副作用翻倍），自有对话的任务还会被顺手改绑到新建的那条。
 	 */
+	async deliverNoteWhenIdle(conversationId: string, text: string): Promise<NoteDeliveryReceipt> {
+		return deliverNoteWhenIdle(this, conversationId, text);
+	}
 	async deliverNote(conversationId: string, text: string): Promise<NoteDeliveryReceipt> {
 		if (this.disposed) return { ok: false, state: "missed", error: "core: client runtime is disposed" };
 		const conv = this.registry.get(conversationId);

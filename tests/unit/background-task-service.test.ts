@@ -324,7 +324,7 @@ describe("引擎无关的后台任务宿主服务", () => {
 		);
 	});
 
-	it("后台任务完成（onTerminal）时带 triggerTurn: true 回调给原对话唤醒 AI", async () => {
+	it("后台任务成功完成（onTerminal）只落转录页面通知、不唤醒 AI（#1176）", async () => {
 		service.registryFor("client-1");
 		h.hostHooks.onTerminal(
 			{
@@ -347,7 +347,6 @@ describe("引擎无关的后台任务宿主服务", () => {
 			"conv-1",
 			expect.objectContaining({
 				customType: "background-task-notification",
-				triggerTurn: true,
 				details: {
 					job: expect.objectContaining({
 						id: "mx8h9t8g01",
@@ -355,6 +354,106 @@ describe("引擎无关的后台任务宿主服务", () => {
 					}),
 				},
 			}),
+		);
+		// 成功通知不触发续跑（triggerTurn 缺省/false）。
+		expect(session.noteStructured).not.toHaveBeenCalledWith("conv-1", expect.objectContaining({ triggerTurn: true }));
+	});
+
+	it("后台任务失败（exitCode 非零）才带 triggerTurn: true 唤醒 AI 收口", async () => {
+		service.registryFor("client-1");
+		h.hostHooks.onTerminal(
+			{
+				id: "mx-fail-01",
+				pid: 4321,
+				command: "npm run build",
+				label: "build",
+				cwd: dir,
+				clientId: "client-1",
+				origin: "conv-1",
+				since: 100,
+				logPath: "/tmp/mx-fail-01.output",
+				state: "exited",
+				exitCode: 1,
+				reason: "exit",
+			},
+			"build failed",
+		);
+		expect(session.noteStructured).toHaveBeenCalledWith(
+			"conv-1",
+			expect.objectContaining({
+				customType: "background-task-notification",
+				triggerTurn: true,
+				details: { job: expect.objectContaining({ id: "mx-fail-01", status: "failed" }) },
+			}),
+		);
+	});
+
+	it("bgTaskWakeMode=never：失败也仅记录页面通知，不唤醒 AI", () => {
+		const svc = new BackgroundTaskService({
+			dataDir: dir,
+			getSession: () => session,
+			getWakeMode: () => "never",
+		});
+		svc.registryFor("client-1");
+		h.hostHooks.onTerminal(
+			{
+				id: "mx-never-01",
+				pid: 99,
+				command: "npm run test",
+				label: "test",
+				cwd: dir,
+				clientId: "client-1",
+				origin: "conv-1",
+				since: 100,
+				logPath: "/tmp/never.output",
+				state: "exited",
+				exitCode: 1,
+				reason: "exit",
+			},
+			"tests failed",
+		);
+		expect(session.noteStructured).toHaveBeenCalledWith(
+			"conv-1",
+			expect.objectContaining({
+				customType: "background-task-notification",
+				triggerTurn: false,
+				details: { job: expect.objectContaining({ id: "mx-never-01", status: "failed" }) },
+			}),
+		);
+	});
+
+	it("bgTaskWakeMode=batch：同批任务未跑完先只记录，最后一个完成时才唤醒一次", () => {
+		const svc = new BackgroundTaskService({
+			dataDir: dir,
+			getSession: () => session,
+			getWakeMode: () => "batch",
+		});
+		svc.registryFor("client-1");
+		const job = (id: string) => ({
+			id,
+			pid: 7,
+			command: "npm run build",
+			label: "build",
+			cwd: dir,
+			clientId: "client-1",
+			origin: "conv-1",
+			since: 100,
+			logPath: `/tmp/${id}.output`,
+			state: "exited" as const,
+			exitCode: 0,
+			reason: "exit" as const,
+		});
+		h.listed = [{ id: "sibling", status: "running" }];
+		h.hostHooks.onTerminal(job("batch-1"), "done");
+		expect(session.noteStructured).toHaveBeenLastCalledWith(
+			"conv-1",
+			expect.objectContaining({ triggerTurn: false, details: { job: expect.objectContaining({ id: "batch-1" }) } }),
+		);
+		h.listed = [];
+		h.hostHooks.onTerminal(job("batch-2"), "done");
+		expect(session.noteStructured).toHaveBeenLastCalledWith(
+			"conv-1",
+			expect.objectContaining({ triggerTurn: true, details: { job: expect.objectContaining({ id: "batch-2" }) } }),
 		);
 	});
 
@@ -390,8 +489,11 @@ describe("引擎无关的后台任务宿主服务", () => {
 			"conv-adopted",
 			expect.objectContaining({
 				customType: "background-task-notification",
-				triggerTurn: true,
 			}),
+		);
+		expect(newSession.noteStructured).not.toHaveBeenCalledWith(
+			"conv-adopted",
+			expect.objectContaining({ triggerTurn: true }),
 		);
 	});
 });

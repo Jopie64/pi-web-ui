@@ -139,6 +139,21 @@ describe("domains/tools · autoActivateLazyTool（issue #652）", () => {
 		expect(session.active).toContain("find");
 	});
 
+	it("运行中只记账不立刻重放：下一轮 agent_start 再重放门控（避免同回合工具列表变化打穿缓存，#1176）", () => {
+		const session = fakeSession(ALL);
+		replayToolGate({ session, settings });
+		expect(session.active).not.toContain("find");
+
+		expect(autoActivateLazyTool({ session, settings, toolName: "find", deferReplay: true })).toBe(true);
+		// 运行中的本轮工具表保持不变。
+		expect(session.active).not.toContain("find");
+
+		// 下一轮 agent_start 重放门控时，已加载的按需工具重新进入活动集。
+		const nextTurn = replayToolGate({ session, settings, hasTranscript: true });
+		expect(nextTurn.loaded).toContain("find");
+		expect(session.active).toContain("find");
+	});
+
 	it("已经活跃的工具不再动（不重复重放）", () => {
 		const session = fakeSession(ALL);
 		replayToolGate({ session, settings });

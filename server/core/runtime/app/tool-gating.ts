@@ -58,7 +58,7 @@ export interface ToolGating {
 	/** 重放门控（活动集只由 `replayToolGate` 写）：会话一开、加载成功、JIT 之后都走这里。 */
 	replay(conv: Conversation, session: unknown): void;
 	/** JIT 自动激活（下一轮起活跃）；返回 `true` = 真的补进了已加载集。 */
-	autoActivate(conv: Conversation, session: unknown, toolName: string): boolean;
+	autoActivate(conv: Conversation, session: unknown, toolName: string, options?: { deferReplay?: boolean }): boolean;
 	/** `load_tools` 的宿主口（`listLoadable` / `listLoaded` / `load`）。 */
 	loadToolsHostFor(conv: Conversation): LoadToolsHost;
 	/** 装配好的 `load_tools` 工具定义（只在按需生效时调用）。 */
@@ -118,11 +118,20 @@ export function createToolGating(deps: ToolGatingDeps): ToolGating {
 		replayToolGate(gatingInput(conv, host));
 	};
 
-	const autoActivate = (conv: Conversation, session: unknown, toolName: string): boolean => {
+	const autoActivate = (
+		conv: Conversation,
+		session: unknown,
+		toolName: string,
+		options?: { deferReplay?: boolean },
+	): boolean => {
 		const host = gatingSessionOf(session);
 		if (!host) return false;
-		const activated = autoActivateLazyTool({ ...gatingInput(conv, host), toolName });
-		if (activated) deps.flush();
+		const activated = autoActivateLazyTool({
+			...gatingInput(conv, host),
+			toolName,
+			...(options?.deferReplay ? { deferReplay: true } : {}),
+		});
+		if (activated && !options?.deferReplay) deps.flush();
 		return activated;
 	};
 

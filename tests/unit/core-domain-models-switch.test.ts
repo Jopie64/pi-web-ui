@@ -161,6 +161,13 @@ describe("选模型 / 思考档 / 全局默认模型（B1）", () => {
 		expect(h.session.settingsManager.setModelThinkingLevel).toHaveBeenCalledWith("demo", "m0", "high");
 	});
 
+	it("setThinking：宿主声明的扩展档位只作用于当前会话，不写全局或按模型默认值（#1194）", () => {
+		const h = makeHarness();
+		h.runtime.handlers().setThinking("persistent");
+		expect(h.session.setThinkingLevel).toHaveBeenCalledWith("persistent", { persist: false });
+		expect(h.session.settingsManager.setModelThinkingLevel).not.toHaveBeenCalled();
+	});
+
 	it("setDefaultModel：落全局默认 + 当前 key + SDK 默认 + 推 default_model 帧", async () => {
 		const h = makeHarness();
 		const cs = h.runtime.handlers();

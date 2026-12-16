@@ -1,6 +1,6 @@
 {
 	"name": "keel-agent",
-	"version": "0.134.0",
+	"version": "0.135.0",
 	"description": "Just open your browser to get all your work done — browser cockpit for AI coding agents (chat, code, files, terminal, Git in one tab)",
 	"license": "MIT",
 	"author": {
@@ -184,6 +184,14 @@
 		},
 		"@earendil-works/pi-tui": {
 			"optional": true
+		}
+	},
+	"overrides": {
+		"rehype-katex": {
+			"katex": "$katex"
+		},
+		"micromark-extension-math": {
+			"katex": "$katex"
 		}
 	},
 	"devDependencies": {

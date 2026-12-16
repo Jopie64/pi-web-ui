@@ -35,8 +35,10 @@ export function listExternalRunning(
 				try {
 					localFiles.add(resolve(conv.meta.sessionFile));
 				} catch {}
+			} else {
+				// 无转录路径的占位会话才按 cwd+标题去重；有独立 sessionFile 的同名会话是不同对话，不能互吞。
+				localCwdTitles.add(`${conv.meta.cwd}\0${conv.meta.title}`);
 			}
-			localCwdTitles.add(`${conv.meta.cwd}\0${conv.meta.title}`);
 		}
 	}
 
@@ -84,8 +86,11 @@ export function listExternalRunning(
 					normFile = resolve(conv.meta.sessionFile);
 				} catch {}
 			}
-			if (normFile && localFiles.has(normFile)) continue;
-			if (localCwdTitles.has(`${conv.meta.cwd}\0${conv.meta.title}`)) continue;
+			if (normFile) {
+				if (localFiles.has(normFile)) continue;
+			} else if (localCwdTitles.has(`${conv.meta.cwd}\0${conv.meta.title}`)) {
+				continue;
+			}
 
 			const qTitle = hasQ && deps.questionTitleOf ? deps.questionTitleOf(clientId, conv.id) : undefined;
 			const entry: ElsewhereRunning = {

@@ -68,8 +68,8 @@ describe("fitTopbar", () => {
 });
 
 describe("手机端固定位", () => {
-	it("固定位目前只有 📁 文件列表", () => {
-		expect([...MOBILE_ASIDE_TOPBAR_IDS]).toEqual(["host:files"]);
+	it("固定位保留文件列表与安静模式开关（手机也能隐藏活动，#1176）", () => {
+		expect([...MOBILE_ASIDE_TOPBAR_IDS]).toEqual(["host:files", "host:quiet-mode"]);
 	});
 });
 

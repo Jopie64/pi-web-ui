@@ -7,7 +7,7 @@
  *
  * 纯函数，不碰 IO、不抛错。
  */
-import { bgJobRow, type BgJobRowInput } from "./bg-job-row.js";
+import { bgJobRow, bgJobStatusOf, type BgJobRowInput } from "./bg-job-row.js";
 import { BG_TASK_NOTIFICATION_TYPE, type BgJobRow } from "./protocol-background.js";
 
 export interface BgJobNotice {
@@ -31,15 +31,31 @@ function exitStatusText(job: BgJobRowInput): string {
 	return `exited with code ${code}`;
 }
 
+export interface JobExitNoticeOptions {
+	/** 明确指定是否唤醒模型（后台任务唤醒策略）；缺省按失败/超时才唤醒。 */
+	triggerTurn?: boolean;
+}
+
+/** 按客户端后台任务唤醒策略生成终态通知（页面通知始终落转录，只有 triggerTurn 不同）。 */
+export function jobExitNoticeForWakeMode(job: BgJobRowInput, tail: string | undefined, mode?: string): BgJobNotice {
+	return jobExitNotice(
+		job,
+		tail,
+		mode === "never" ? { triggerTurn: false } : mode === "batch" ? { triggerTurn: true } : {},
+	);
+}
+
 /** 终态通知（正常退出 / 超时 / 空闲 / 被停 / 起不来都走它）。 */
-export function jobExitNotice(job: BgJobRowInput, tail?: string): BgJobNotice {
+export function jobExitNotice(job: BgJobRowInput, tail?: string, options: JobExitNoticeOptions = {}): BgJobNotice {
 	const head = `[Background job ${job.id} ${exitStatusText(job)}]\nCommand: ${job.command}\nLog: ${job.logPath ?? job.outputPath ?? ""}`;
 	const body = tail?.trim() ? `\nLast output:\n${tail.trim()}` : "";
+	const triggerTurn = options.triggerTurn ?? bgJobStatusOf(job) === "failed";
 	return {
 		customType: BG_TASK_NOTIFICATION_TYPE,
 		text: `${head}${body}`,
 		details: { job: bgJobRow(job) },
-		triggerTurn: true,
+		// 页面通知始终落转录可见；是否触发模型续跑由设置里的 bgTaskWakeMode 决定（缺省只在失败时）。
+		...(triggerTurn ? { triggerTurn: true } : options.triggerTurn === false ? { triggerTurn: false } : {}),
 	};
 }
 

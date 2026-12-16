@@ -435,7 +435,9 @@ export async function wakeConversation(
 		// `noteConversation` 1.5s：那一轮若在 1.5s 内失败（模型 401 / 引擎秒退 / SDK 拒收），
 		// 这里回 `ok:false`，上层（`scheduler-delivery`）就会把同一轮**再跑一遍**（副作用翻倍，
 		// 自有对话的任务还会被改绑到新建的那条）。「投递成功 ≠ 这一轮跑过」——收尾只由 `onTurnSettled` 报。
-		const receipt = await runtime.deliverNote(conv.id, text);
+		const receipt = await (typeof runtime.deliverNoteWhenIdle === "function"
+			? runtime.deliverNoteWhenIdle(conv.id, text)
+			: runtime.deliverNote(conv.id, text));
 		if (!receipt.ok) return { ok: false, error: receipt.error ?? "投递被拒绝" };
 		return {
 			ok: true,

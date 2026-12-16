@@ -122,6 +122,7 @@ describe("多引擎设置工具可见性端到端测试 (pi / claude / codex / d
 		const pluginCalls: Array<{ args: Record<string, unknown> }> = [];
 		let activeSet = new Set<string>(["read", "write", "edit", "bash", "patch"]);
 		const allTools = [{ name: "read" }, { name: "write" }, { name: "edit" }, { name: "bash" }, { name: "patch" }];
+		const sessionListeners: Array<(event: unknown) => void> = [];
 		const fakeSession = {
 			getAllTools: () => [
 				...allTools,
@@ -137,7 +138,13 @@ describe("多引擎设置工具可见性端到端测试 (pi / claude / codex / d
 			messages: [],
 			model: { provider: "anthropic", id: "claude" },
 			sendUserMessage: vi.fn(async () => {}),
-			subscribe: () => () => {},
+			subscribe: (listener: (event: unknown) => void) => {
+				sessionListeners.push(listener);
+				return () => {
+					const idx = sessionListeners.indexOf(listener);
+					if (idx >= 0) sessionListeners.splice(idx, 1);
+				};
+			},
 			dispose: () => {},
 		};
 		openTurnSessionMock.mockReset();
@@ -198,6 +205,20 @@ describe("多引擎设置工具可见性端到端测试 (pi / claude / codex / d
 		} as any);
 		expect(syncedTools).not.toContain("demo_plugin_tool");
 		expect(activeSet.has("patch")).toBe(false);
+
+		// 回合运行中改设置：不立刻改工具表（避免同回合工具列表变化打穿输入缓存），下一轮 agent_start 再生效（#1176）
+		fakeSession.isStreaming = true;
+		await ds.setSettings({
+			disabledAgentTools: [],
+			disabledPluginTools: [],
+		} as any);
+		expect(activeSet.has("patch")).toBe(false);
+		expect(activeSet.has("demo_plugin_tool")).toBe(false);
+		fakeSession.isStreaming = false;
+		for (const listener of [...sessionListeners]) listener({ type: "agent_start" });
+		expect(syncedTools).toContain("demo_plugin_tool");
+		expect(activeSet.has("patch")).toBe(true);
+		expect(activeSet.has("demo_plugin_tool")).toBe(true);
 
 		await engine.disposeAll();
 	});

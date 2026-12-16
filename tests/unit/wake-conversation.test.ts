@@ -60,6 +60,17 @@ describe("定时任务唤醒原对话（#1046）", () => {
 		expect(receipt).toEqual({ ok: false, error: "note rejected" });
 	});
 
+	it("目标对话存在时优先走 deliverNoteWhenIdle：繁忙等空闲后再投递，不插队打断用户回合", async () => {
+		const conv = { id: "c-2", meta: { cwd: "/p" } };
+		const runtime = fakeRuntime(conv);
+		runtime.deliverNoteWhenIdle = vi.fn(async () => ({ ok: true, state: "started" }));
+		const runtimes = new Map([["client-a", runtime]]);
+		const receipt = await wakeConversation({ ...base, runtimes }, "c-2", "hi", {});
+		expect(receipt).toMatchObject({ ok: true, conversationId: "c-2" });
+		expect(runtime.deliverNoteWhenIdle).toHaveBeenCalledWith("c-2", "hi");
+		expect(runtime.deliverNote).not.toHaveBeenCalled();
+	});
+
 	it("getConversationInfo 跨运行时查 cwd", () => {
 		const conv = { id: "c-2", meta: { cwd: "/p" } };
 		expect(getConversationInfo(new Map([["a", fakeRuntime(conv)]]), "c-2")).toEqual({ cwd: "/p" });

@@ -15,6 +15,7 @@ import type {
 	UiToolPromptOverride,
 } from "./protocol.js";
 import {
+	DEFAULT_BG_TASK_WAKE_MODE,
 	DEFAULT_CODEMODE_INLINE_BUDGET,
 	DEFAULT_CODEMODE_MODE,
 	DEFAULT_KEEP_RECENT_MESSAGES,
@@ -26,7 +27,9 @@ import {
 	DEFAULT_TOOL_LAZY_LOADING,
 	DEFAULT_TOOL_WATCHDOG_TIMEOUT_MS,
 	defaultSubagentAutoWakeMaxTurns,
+	type BgTaskWakeMode,
 } from "./settings-normalize.js";
+export type { BgTaskWakeMode } from "./settings-normalize.js";
 import { DEFAULT_UI_LAYOUT } from "./ui-layout.js";
 
 export type PromptMode = "append" | "replace";
@@ -115,6 +118,8 @@ export interface ClientSettings {
 	reversePagination?: boolean;
 	showForkedParentSessions?: boolean;
 	retainFinishedConversations?: boolean;
+	/** 后台任务完成通知如何续跑模型：仅记录 / 只在失败时 / 整批完成时。 */
+	bgTaskWakeMode?: BgTaskWakeMode;
 	openRecentSessionOnProjectSwitch?: boolean;
 	skillsFullText: string[];
 	skillsCatalogMaxDesc: number;
@@ -333,6 +338,7 @@ export const DEFAULT_DARK_MINIMAL_SETTINGS: ClientSettings = Object.freeze({
 	reversePagination: false,
 	showForkedParentSessions: true,
 	retainFinishedConversations: false,
+	bgTaskWakeMode: DEFAULT_BG_TASK_WAKE_MODE,
 	openRecentSessionOnProjectSwitch: true,
 	skillsFullText: [],
 	skillsCatalogMaxDesc: DEFAULT_SKILLS_CATALOG_MAX_DESC,

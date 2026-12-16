@@ -37,6 +37,7 @@ import {
 	DEFAULT_SKILLS_FULL_TEXT_MAX_BYTES,
 	DEFAULT_SKILLS_MAX_FILE_BYTES,
 	normalizeBgCleanupMinutes,
+	normalizeBgTaskWakeMode,
 	normalizeCodemodeInlineBudget,
 	normalizeCodemodeMode,
 	normalizeDisabledPluginTools,
@@ -806,6 +807,7 @@ export class ClientStateStore {
 			reversePagination: stored?.reversePagination ?? false,
 			showForkedParentSessions: stored?.showForkedParentSessions ?? true,
 			retainFinishedConversations: stored?.retainFinishedConversations ?? false,
+			bgTaskWakeMode: normalizeBgTaskWakeMode(stored?.bgTaskWakeMode ?? DEFAULT_CLIENT_SETTINGS.bgTaskWakeMode),
 			openRecentSessionOnProjectSwitch:
 				stored?.openRecentSessionOnProjectSwitch ?? DEFAULT_CLIENT_SETTINGS.openRecentSessionOnProjectSwitch,
 			skillsFullText: normalizeSkillList(stored?.skillsFullText),
@@ -935,6 +937,9 @@ export class ClientStateStore {
 			reversePagination: settings.reversePagination ?? cur.reversePagination ?? false,
 			showForkedParentSessions: settings.showForkedParentSessions ?? cur.showForkedParentSessions ?? true,
 			retainFinishedConversations: settings.retainFinishedConversations ?? cur.retainFinishedConversations ?? false,
+			bgTaskWakeMode: normalizeBgTaskWakeMode(
+				settings.bgTaskWakeMode ?? cur.bgTaskWakeMode ?? DEFAULT_CLIENT_SETTINGS.bgTaskWakeMode,
+			),
 			openRecentSessionOnProjectSwitch:
 				settings.openRecentSessionOnProjectSwitch ?? cur.openRecentSessionOnProjectSwitch ?? true,
 			skillsFullText: normalizeSkillList(settings.skillsFullText ?? cur.skillsFullText),

@@ -29,7 +29,7 @@ import { describeMaterials, normalizeMaterials, planMaterialDelivery, stageMater
  * 等「受理」的上限：投递契约只等受理（一轮可能跑几分钟），但等待本身必须有界——
  * 引擎卡在按转录恢复 / attach 上时，执行器不能永远挂在这一次投递上。
  */
-const DEFAULT_WAKE_ACCEPT_TIMEOUT_MS = 2 * 60_000;
+const DEFAULT_WAKE_ACCEPT_TIMEOUT_MS = 15 * 60_000;
 
 export interface SchedulerDeliveryOptions {
 	/** 本轮的中止信号（预算到点 / 停机）：只用来停止等待，不会把已投递的那一轮撤回来。 */

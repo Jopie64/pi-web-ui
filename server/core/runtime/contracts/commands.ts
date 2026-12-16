@@ -5,8 +5,8 @@
  * 扩展/技能/插件命令的合并去重、`slash_commands` 帧的组装全在它一处。内核不重写这套语义，
  * 只在这个窄面上按一下「重算并下发」。
  */
-/** 思考档（与快照/设置里的同一份取值，不引 SDK 枚举）。 */
-export type SlashThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+/** 思考档：内置档位之外，宿主声明的扩展档位（如模型自带的 persistent）也走同一条通道。 */
+export type SlashThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | (string & {});
 
 /**
  * 内核在调用点交给宿主的会话动作。

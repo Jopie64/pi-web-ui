@@ -230,6 +230,43 @@ describe("listExternalRunning · 空闲持有方的行不能因为自己续了�
 	});
 });
 
+describe("listExternalRunning · 同目录同标题的独立会话不互吞（issue #1176）", () => {
+	it("本地与远端各自的 sessionFile 不同：远端那条仍出行，不按 cwd+标题误删", () => {
+		const localFile = resolve("/fake/work/sessions/local.jsonl");
+		const remoteFile = resolve("/fake/work/sessions/remote.jsonl");
+		const runtimes = new Map<string, ClientRuntime>([
+			["B", runtimeOf([conv({ title: "同名会话", sessionFile: localFile })])],
+			["A", runtimeOf([conv({ id: "c-remote", title: "同名会话", sessionFile: remoteFile })])],
+		]);
+		const sockets = new Map<string, Set<FrameSender>>([
+			["A", socketSet()],
+			["B", socketSet()],
+		]);
+
+		const rows = listExternalRunning({ runtimes, sockets, offlineSince: new Map() }, "B", 60_000);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			owner: "A",
+			convId: "c-remote",
+			title: "同名会话",
+			sessionFile: remoteFile,
+		});
+	});
+
+	it("两边都没有 sessionFile 的占位会话仍按 cwd+标题去重", () => {
+		const runtimes = new Map<string, ClientRuntime>([
+			["B", runtimeOf([conv({ title: "草稿会话" })])],
+			["A", runtimeOf([conv({ id: "c-remote", title: "草稿会话" })])],
+		]);
+		const sockets = new Map<string, Set<FrameSender>>([
+			["A", socketSet()],
+			["B", socketSet()],
+		]);
+
+		expect(listExternalRunning({ runtimes, sockets, offlineSince: new Map() }, "B", 60_000)).toEqual([]);
+	});
+});
+
 describe("findSessionOwnerWithClaims · claim 表是占用查询的权威", () => {
 	it("claim 指向 A/c-1：返回它，而不是靠扫描猜", async () => {
 		const runtimes = new Map<string, ClientRuntime>([

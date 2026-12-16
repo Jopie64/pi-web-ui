@@ -712,13 +712,21 @@
 /* 窄屏下一格对齐：锚点是 `display: contents`（不生成盒子），所以原本打在 `.composer-tools-left > *`
    上的尺寸要落到锚点的子节点上，否则手机端工具栏按钮不会缩成方块。 */
 @media (max-width: 560px) {
+	.inputbox {
+		padding: 6px 6px 6px 8px;
+		gap: 4px;
+	}
+	.composer-tools-left,
+	.composer-tools-center {
+		gap: 2px;
+	}
 	.composer-tools-left > .ui-entry-anchor > *:not(select):not(.group-plan-toggle),
 	.composer-tools-center > .ui-entry-anchor > *:not(select) {
 		flex: 1 1 0;
 		min-width: 24px;
-		max-width: 44px;
+		max-width: 38px;
 		height: auto;
-		min-height: 30px;
+		min-height: 28px;
 		aspect-ratio: 1 / 1;
 		align-self: center;
 	}

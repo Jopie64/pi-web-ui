@@ -116,4 +116,23 @@ describe("shared conversation interactive responses", () => {
 		expect(localApproval).toHaveBeenCalled();
 		expect(resolveGlobalToolApproval).toHaveBeenCalledWith("appr-9", "deny", undefined, "nope", undefined);
 	});
+
+	it("no pending remains (approval canceled/stopped): echoes tool_approval_resolved so stale dialogs self-heal", () => {
+		const send = vi.fn();
+		expect(
+			handleInteractiveResponseMessage(
+				{ type: "tool_approval_response", id: "appr-gone", owner: "scheduler:1", global: true, decision: "approve" },
+				{ resolveToolApproval: vi.fn(() => false) } as unknown as DispatchSession,
+				{ resolveGlobalToolApproval: vi.fn(() => false) },
+				"browser",
+				send,
+			),
+		).toBe(true);
+		expect(send).toHaveBeenCalledWith({
+			type: "tool_approval_resolved",
+			id: "appr-gone",
+			global: true,
+			owner: "scheduler:1",
+		});
+	});
 });
