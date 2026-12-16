@@ -538,6 +538,7 @@ describe("subagents tools", () => {
 
 	it("subagent action=get_result 运行中回执带出最近活动与当前工具（activity surface, #1199）", async () => {
 		const host = makeHostSpies();
+		const activityAt = Date.now() - 1_000;
 		(host.getSubagent as ReturnType<typeof vi.fn>).mockReturnValue({
 			convId: "sa-run-1",
 			type: "general",
@@ -547,7 +548,7 @@ describe("subagents tools", () => {
 			streaming: true,
 			messageCount: 3,
 			output: "",
-			lastActivityAt: 1_700_000_000_000,
+			lastActivityAt: activityAt,
 			currentTool: "bash",
 		});
 		const [en] = makeSubagentTools(host, () => "en");
@@ -560,7 +561,7 @@ describe("subagents tools", () => {
 		)) as { content: { text: string }[] };
 		expect(enResult.content[0].text).toContain("(no output yet)");
 		expect(enResult.content[0].text).toContain("Last activity:");
-		expect(enResult.content[0].text).toContain(new Date(1_700_000_000_000).toISOString());
+		expect(enResult.content[0].text).toContain(new Date(activityAt).toISOString());
 		expect(enResult.content[0].text).toMatch(/\(\d+s ago\)/);
 		expect(enResult.content[0].text).toContain("Current tool: bash");
 		// PART 1 scope guard: activity metadata only, no terminal stall verdict.

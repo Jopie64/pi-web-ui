@@ -535,6 +535,7 @@ export class UniversalSession implements DispatchSession {
 			},
 			waitForSubagentSettle: (ids, opts) => this.waitForSubagentChange(ids, opts),
 			stopSubagent: (convId: string) => this.stopSubagent(convId),
+			failSubagent: (convId: string, error: string) => this.stopSubagent(convId, error),
 			listTemplates: () =>
 				this.subagentTemplates
 					.list()
@@ -5721,7 +5722,7 @@ export class UniversalSession implements DispatchSession {
 		return this.conversationDrivers.get(cur.id) ?? (cur.id === this.activeConvId ? this.driver : undefined);
 	}
 
-	async stopSubagent(convId: string): Promise<void> {
+	async stopSubagent(convId: string, failure?: string): Promise<void> {
 		const conv = this.conversations.get(convId);
 		if (!conv) return;
 
@@ -5757,9 +5758,10 @@ export class UniversalSession implements DispatchSession {
 			return;
 		}
 
-		conv.subagentCanceled = true;
+		conv.subagentCanceled = !failure;
 		conv.subagentStreaming = false;
-		conv.subagentState = "canceled";
+		conv.subagentState = failure ? "done" : "canceled";
+		if (failure) conv.subagentError = failure;
 		conv.updatedAt = Date.now();
 
 		const driver = this.subagentDrivers.get(convId);
@@ -5774,6 +5776,7 @@ export class UniversalSession implements DispatchSession {
 		this.notifySubagentWaitListeners();
 		this.flushSnapshot();
 		void this.refreshSessions();
+		if (failure) this.notifySubagentSettled(conv, "failed", failure);
 	}
 
 	async waitSubagents(timeoutSeconds?: number, runIds?: string[], callerId?: string): Promise<SubagentSnapshot[]> {

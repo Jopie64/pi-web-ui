@@ -20,6 +20,23 @@ export type LaunchCwdVerdict = { cwd: string } | { error: string };
  * @param ctxCwd 父对话（调用方会话）的 cwd，相对路径的解析基准。
  * @param label 与其它 spawn 校验同一形状的任务标签，如 `[key]` / `[task 2]`。
  */
+/**
+ * `conversation` 工具边的一步调用封装：解析成功则把生效路径回写 `spec.cwd` 并返回
+ * `undefined`；失败返回可直接拼进整批驳回正文的错误文本（不修改 spec）。
+ */
+export function applyLaunchCwd(
+	spec: { cwd?: string },
+	fallbackCwd: string | undefined,
+	ctxCwd: string | undefined,
+	lang: ServerLang,
+	label: string,
+): string | undefined {
+	const verdict = resolveLaunchCwd({ requested: spec.cwd ?? fallbackCwd, ctxCwd, lang, label });
+	if ("error" in verdict) return verdict.error;
+	spec.cwd = verdict.cwd;
+	return undefined;
+}
+
 export function resolveLaunchCwd(args: {
 	requested: string | undefined;
 	ctxCwd: string | undefined;

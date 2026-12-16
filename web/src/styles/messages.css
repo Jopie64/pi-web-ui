@@ -4408,6 +4408,32 @@ div.chead[role="button"]:focus-visible,
 	}
 }
 
+/* 触屏没有 hover：原本只在 :hover 才显形的操作按钮/折叠入口直接常显，
+   否则第一次点按只会触发 hover，需要第二次点按才真正命中（issue #1176）。 */
+@media (hover: none), (pointer: coarse) {
+	.msg-action {
+		opacity: 1;
+	}
+	.codeblock-actions,
+	.codeblock .copy-btn,
+	.codeblock .term-run-btn {
+		opacity: 1;
+	}
+	.quiet-gap::before {
+		opacity: 0.6;
+	}
+}
+
+@media (pointer: coarse) {
+	button,
+	.chip,
+	.tb-tab,
+	.msg-action,
+	.quick-chip {
+		touch-action: manipulation;
+	}
+}
+
 .queued-attachments,
 .msg-queued-atts-bar {
 	display: flex;

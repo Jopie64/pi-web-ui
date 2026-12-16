@@ -10,8 +10,9 @@
  * 原则：认不出就是 `unknown`（不猜），`raw` 原样保留，`summary` 只做清洗与截断。
  */
 import { pick, type ServerLang } from "./i18n.js";
+import { isStallError } from "./subagent-stall.js";
 
-export type ModelErrorKind = "gateway" | "auth" | "quota" | "model" | "unknown";
+export type ModelErrorKind = "gateway" | "auth" | "quota" | "model" | "stall" | "unknown";
 
 export interface ModelErrorInfo {
 	/** 分类：网关/代理、鉴权、配额、模型侧拒绝、认不出。 */
@@ -122,6 +123,7 @@ export function summarizeModelErrorText(text: string): string {
 }
 
 function detectKind(text: string, status?: number): ModelErrorKind {
+	if (isStallError(text)) return "stall";
 	if (QUOTA_PATTERN.test(text)) return "quota";
 	if (AUTH_PATTERN.test(text) || status === 401 || status === 403) return "auth";
 	if (HTML_PATTERN.test(text) || GATEWAY_PATTERN.test(text)) return "gateway";
@@ -170,6 +172,8 @@ export function modelErrorKindLabel(kind: ModelErrorKind, lang: ServerLang = "en
 			return pick(lang, "配额不足", "Quota exhausted", "modelError.kind.quota");
 		case "model":
 			return pick(lang, "模型拒绝请求", "Model rejected the request", "modelError.kind.model");
+		case "stall":
+			return pick(lang, "子代理停滞", "Subagent stalled", "modelError.kind.stall");
 		default:
 			return pick(lang, "模型调用失败", "Model call failed", "modelError.kind.unknown");
 	}

@@ -54,6 +54,7 @@ export interface SubagentHostInput {
 	snapshots: SubagentSnapshotSource;
 	spawn: (spec: SubagentSpawnSpec) => Promise<string>;
 	stop: (id: string) => Promise<void>;
+	fail?: (id: string, error: string) => Promise<void>;
 	steer: (id: string, message: string) => Promise<SubagentSteerReceipt | void>;
 	templates: () => SubagentTemplateInfo[];
 	/** 注入但当前没有消费者：本文件实现的成员都不计时（账本自带 `now`）——保留是因为任务规格要求这个入参。 */
@@ -173,6 +174,7 @@ export function createSubagentToolHost(input: SubagentHostInput): SubagentToolHo
 		},
 		steerSubagent: (convId, message) => input.steer(convIdOf(convId), message),
 		stopSubagent: (convId) => input.stop(convIdOf(convId)),
+		...(input.fail ? { failSubagent: (convId, error) => input.fail!(convIdOf(convId), error) } : {}),
 		waitForSubagentSettle: async (ids, opts) => wakeReasonOf(await input.registry.waitForSettle(ids, opts)),
 		listTemplates: () => input.templates(),
 		isTemplateUsable: (name) => input.templates().some((template) => template.name === name),

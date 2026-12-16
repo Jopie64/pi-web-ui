@@ -216,6 +216,7 @@ export const ENV_SPECS: readonly EnvSpec[] = [
 	{ name: "KEEL_SUBAGENT_LEDGER_MAX_RUNS", scope: "public" },
 	{ name: "KEEL_SUBAGENT_MAX_SPAWNS_PER_RUN", scope: "public" },
 	{ name: "KEEL_SUBAGENT_RECYCLE_MS", scope: "public" },
+	{ name: "KEEL_SUBAGENT_STALL_MS", scope: "public" },
 	{ name: "KEEL_TABS", scope: "public" },
 	{ name: "KEEL_TERMINAL_IDLE_LINES", scope: "public" },
 	{ name: "KEEL_TERMINAL_IDLE_MS", scope: "public" },

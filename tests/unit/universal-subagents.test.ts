@@ -200,6 +200,17 @@ describe("通用底座（Universal Base）子代理（Subagent）体系单测", 
 		expect(snap?.streaming).toBe(false);
 	});
 
+	it("4b. failSubagent：停滞裁定以 failed 终态收口并保留明确错误（#1199 下半）", async () => {
+		const { convId } = await session.spawnSubagent("一个会停滞的任务", "general", tempDir);
+		const reason = "stall: no-activity for 650s (threshold 600s)";
+		await session.subagentHost.failSubagent!(convId, reason);
+		const snap = session.subagentHost.getSubagent(convId);
+		expect(snap?.streaming).toBe(false);
+		expect(snap?.canceled).toBe(false);
+		expect(snap?.state).toBe("done");
+		expect(snap?.error).toBe(reason);
+	});
+
 	it("5. steerSubagent：能够向子代理追加补充指令", async () => {
 		const { convId } = await session.spawnSubagent("初始任务", "general", tempDir);
 		await session.waitSubagents(5, [convId]);

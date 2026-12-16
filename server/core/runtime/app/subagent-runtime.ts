@@ -359,23 +359,22 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		return child.id;
 	};
 
+	const endSubagent = (id: string, outcome: { state: "stopped" } | { state: "failed"; error: string }): void => {
+		const { owner } = findSubagentTarget(id);
+		owner.options.sessions?.close(id);
+		settlement.settle(owner, id, outcome);
+	};
+
 	const host = createSubagentToolHost({
 		registry,
 		snapshots,
 		now: options.now,
 		spawn: spawnChild,
 		stop: async (id) => {
-			let owner = runtime;
-			if (options.getRuntimes && !runtime.registry.has(id)) {
-				for (const other of options.getRuntimes()) {
-					if (other.registry.has(id)) {
-						owner = other;
-						break;
-					}
-				}
-			}
-			owner.options.sessions?.close(id);
-			settlement.settle(owner, id, { state: "stopped" });
+			endSubagent(id, { state: "stopped" });
+		},
+		fail: async (id, error) => {
+			endSubagent(id, { state: "failed", error });
 		},
 		steer: async (id, message): Promise<SubagentSteerReceipt> => {
 			const { owner, conv } = findSubagentTarget(id);

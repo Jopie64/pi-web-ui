@@ -10,9 +10,12 @@ import {
 	type NormalizedSpawnSpec,
 	type SubagentSpawnRequest,
 } from "./subagent-spawn-request.js";
-import { resolveLaunchCwd } from "./launch-cwd.js";
+import { applyLaunchCwd } from "./launch-cwd.js";
+import { computeWaitCapMs, subagentStallThresholdMs } from "./subagent-timeouts.js";
+import { stallTrackerFor } from "./subagent-stall.js";
 
 export type { NormalizedSpawnSpec, SubagentSpawnRequest } from "./subagent-spawn-request.js";
+export { computeWaitCapMs } from "./subagent-timeouts.js";
 import { formatSubagentRunningActivity, type SubagentActivity } from "./subagent-activity.js";
 import {
 	evidenceVerdictLabel,
@@ -69,21 +72,6 @@ export type SubagentResumeResult =
 			sessionFile?: string;
 	  }
 	| { ok: false; error: string; runId?: string };
-
-export function computeWaitCapMs(watchdogMs?: number): number {
-	const customSecs = Number(process.env.KEEL_SUBAGENT_WAIT_CAP_SECONDS);
-	if (Number.isFinite(customSecs) && customSecs > 0) {
-		return Math.max(Math.floor(customSecs * 1000), 5_000);
-	}
-	const envWatchdog = Number(process.env.KEEL_TOOL_TIMEOUT_MS);
-	const watchdog =
-		typeof watchdogMs === "number" && Number.isFinite(watchdogMs) && watchdogMs > 0
-			? watchdogMs
-			: Number.isFinite(envWatchdog) && envWatchdog > 0
-				? envWatchdog
-				: 20 * 60_000;
-	return Math.max(Math.floor(watchdog * 0.8), 5_000);
-}
 
 export function isSubagentTerminal(r: SubagentSnapshot | undefined): boolean {
 	return !!r && !r.streaming && (!r.taskPending || !!r.error || !!r.canceled);
@@ -169,6 +157,8 @@ export interface SubagentToolHost {
 	listSubagents(scope?: "all" | "subagent" | "persistent", forSelfId?: string): SubagentSnapshot[];
 	steerSubagent(convId: string, message: string): Promise<SubagentSteerReceipt | void>;
 	stopSubagent(convId: string): Promise<void>;
+	/** 以 `failed` 终态收口（停滞裁定用）：中止运行并写入明确错误；缺省回落 `stopSubagent`。 */
+	failSubagent?(convId: string, error: string): Promise<void>;
 	listTemplates(): {
 		name: string;
 		description: string;
@@ -194,51 +184,7 @@ export function subagentTitle(prompt: string): string {
 	return line.length > 40 ? `${line.slice(0, 40)}…` : line;
 }
 
-export function withSubagentOwner(
-	host: SubagentToolHost,
-	ownerId: string,
-	resolveOwner: () => string = () => ownerId,
-): SubagentToolHost {
-	return {
-		...host,
-		spawnSubagent: (
-			prompt,
-			type,
-			cwd,
-			templateName,
-			model,
-			_parentId,
-			persist,
-			thinking,
-			notifyOnDone,
-			isolation,
-			extra,
-			signal,
-		) => {
-			signal?.throwIfAborted();
-			const args: unknown[] = [prompt, type, cwd, templateName, model, resolveOwner(), persist, thinking, notifyOnDone];
-			if (isolation !== undefined || extra !== undefined || signal !== undefined) {
-				args.push(isolation);
-			}
-			if (extra !== undefined || signal !== undefined) {
-				args.push(extra);
-			}
-			if (signal !== undefined) args.push(signal);
-			return host.spawnSubagent(...(args as Parameters<SubagentToolHost["spawnSubagent"]>));
-		},
-		handoffSubagent: async (fromRunId, toRunId, payload) => {
-			const selfId = resolveOwner();
-			if (!selfId) throw new Error("Handoff requires a verified conversation identity.");
-			if (fromRunId && fromRunId !== selfId) throw new Error("Handoff source must match the calling conversation.");
-			return host.handoffSubagent(selfId, toRunId, payload);
-		},
-		markSubagentsConsumed: (runIds) => host.markSubagentsConsumed?.(runIds),
-		finalizeSubagentWorktree: (convId) => host.finalizeSubagentWorktree?.(convId) ?? Promise.resolve(),
-		getActiveConversationId: () => host.getActiveConversationId?.(),
-		dismissSubagent: (convId, opts) =>
-			host.dismissSubagent?.(convId, opts) ?? Promise.resolve({ ok: false, reason: "unsupported" }),
-	};
-}
+export { withSubagentOwner } from "./subagent-owner.js";
 
 export const SUBAGENT_ACTIONS = [
 	"spawn",
@@ -323,6 +269,21 @@ export function makeSubagentTool(
 	const deliveredConsults = new Set<string>();
 	const consultKey = (parentId: string, runId: string, requestId: string) =>
 		JSON.stringify([parentId, runId, requestId]);
+
+	const stallTracker = stallTrackerFor(host);
+	const failStalledRun = async (r: SubagentSnapshot): Promise<SubagentSnapshot | undefined> => {
+		const observation = stallTracker.observe(r.convId, r, {
+			now: Date.now(),
+			thresholdMs: subagentStallThresholdMs(),
+		});
+		if (!observation.stalled || !observation.reason) return undefined;
+		const reason = observation.reason;
+		stallTracker.forget(r.convId);
+		if (host.failSubagent) await host.failSubagent(r.convId, reason);
+		else await host.stopSubagent(r.convId);
+		const fresh = host.getSubagent(r.convId);
+		return fresh && isSubagentTerminal(fresh) ? fresh : { ...r, streaming: false, error: reason };
+	};
 
 	// 扇出键表：模型给短 key，工具映射成稳定运行身份（有界，旧的先丢）。
 	const RUN_KEY_CAP = 256;
@@ -755,19 +716,18 @@ export function makeSubagentTool(
 							return;
 						}
 						if (key) usedKeys.add(key);
-						// 启动目录在整批校验期解析+验真（#1200）：坏 cwd 整批驳回、不启动任何一个；
-						// 解析结果回写 spec.cwd，启动点只消费生效路径。单项显式值优先于顶层 p.cwd 回落。
-						const launchCwd = resolveLaunchCwd({
-							requested: normalized.spec.cwd ?? p.cwd,
-							ctxCwd: ctx?.cwd,
-							lang: getLang(),
-							label: key ? `[${key}]` : `[task ${index + 1}]`,
-						});
-						if ("error" in launchCwd) {
-							problems.push(launchCwd.error);
+						// 启动目录在整批校验期解析+验真（#1200）：坏 cwd 整批驳回、不启动任何一个。
+						const launchProblem = applyLaunchCwd(
+							normalized.spec,
+							p.cwd,
+							ctx?.cwd,
+							getLang(),
+							key ? `[${key}]` : `[task ${index + 1}]`,
+						);
+						if (launchProblem) {
+							problems.push(launchProblem);
 							return;
 						}
-						normalized.spec.cwd = launchCwd.cwd;
 						prepared.push(normalized.spec);
 					});
 					if (problems.length > 0) {
@@ -975,6 +935,8 @@ export function makeSubagentTool(
 							),
 							undefined,
 						);
+					const stalledR = await failStalledRun(r);
+					if (stalledR) r = stalledR;
 					const verdict = subagentVerdict(r, getLang());
 					const doneId = shortId(r.convId);
 					const doneDetail = verdictText(r, getLang());
@@ -1426,6 +1388,12 @@ export function makeSubagentTool(
 							if (consults) return consults;
 							const pending = Array.from(wanted).filter((id) => !isSettled(id));
 							if (pending.length === 0) break;
+							let stalledAny = false;
+							for (const id of pending) {
+								const snap = host.getSubagent(id);
+								if (snap && (await failStalledRun(snap))) stalledAny = true;
+							}
+							if (stalledAny) continue;
 							const wake = await host.waitForSubagentSettle(pending, {
 								timeoutMs: Math.min(remainingMs, SETTLE_SLICE_MS),
 								signal,

@@ -148,6 +148,10 @@ server/
 ├── tool-prompts.ts         # bash / edit 工具模型可见文案（description/snippet/guidelines/参数 schema）的唯一事实源（多条执行路径共用）
 ├── subagents.ts            # 第一方子代理：唯一的 conversation 工具（spawn/get_result/steer/list/stop/templates/wait_all/handoff）+ 运行态快照
 ├── subagent-activity.ts    # ★ 子代理活动面单源（#1199/#1201）：从转录派生 lastActivityAt/currentTool 并渲染 get_result 运行分支行；未回工具调用复用 dangling-tools 的 findDanglingToolCalls，不另写匹配器
+├── subagent-stall.ts       # ★ 子代理停滞裁定单源（#1199 下半）：按父侧连续观测计数、两次静默超窗才 failed，reason 带 stall: no-activity 前缀；观测状态按宿主工具面存放
+├── subagent-timeouts.ts    # ★ 子代理时间参数单源：等待上限 computeWaitCapMs（#449）与停滞窗口 KEEL_SUBAGENT_STALL_MS（#1199）
+├── subagent-owner.ts       # withSubagentOwner 宿主工具面身份包装（从 subagents.ts 拆出，保持派发器行数棘轮）
+├── launch-cwd.ts           # conversation spawn 启动目录归一化/存在性校验（#1200）：applyLaunchCwd 工具边一步调用，相对路径按 ctx.cwd 解析
 ├── subagent-notices.ts     # ★ 子代理完成通知单源（在 server/core/runtime）：渲染 / 400ms 合并 / 限速顺延有界 / 提交点在后 / shouldAutoNotify（pi 与通用引擎共用）
 ├── subagent-settlement.ts   # ★ 子代理终态收口单源（在 server/core/runtime/app）：注册表幂等 → 账本首个终态胜出 → 一 run 一条通知；complete / 回合结束 / stop / 派发失败都走它
 ├── delegation-brief.ts     # ★ 派单 brief 单源（在 server/core/runtime）：六段归一化 / 准入校验 / 提示词渲染，conversation 的 spawn 走 `brief` 参数
