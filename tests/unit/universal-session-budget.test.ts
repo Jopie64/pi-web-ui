@@ -84,8 +84,10 @@ const SESSION = join(ROOT, "server", "universal", "universal-session.ts");
  * （`conv.updatedAt` 作为下限传入），没有把派生逻辑留在派发器里。
  * 2026-12-16：#1199 停滞裁定（+3），5988 → 5991：`stopSubagent` 增加可选失败收口语义
  * 并复用现有收口/通知路径；判定与计数本体在 `server/core/runtime/subagent-stall.ts`。
+ * 2026-12-16：宿主扩展思考档位不落持久化（+1）与快照投影 `bgTaskWakeMode`（+1），5991 → 5993：
+ * 两处都只是既有判断 / 投影的一行接线，判据本体在 `thinking-levels.ts` 与 `settings-normalize.ts`。
  */
-const BUDGET = 5991;
+const BUDGET = 5993;
 
 function lines(path: string): number {
 	// 与 `wc -l` 同口径（只数换行），文档里的基线数字才对得上。
