@@ -45,6 +45,7 @@ import {
 } from "./seat-takeover.js";
 import { UniversalSession } from "./universal-session.js";
 import type { BaseAgentDriver } from "./driver-base.js";
+import { pick } from "../i18n.js";
 
 export type DriverFactory = (cwd: string) => BaseAgentDriver;
 
@@ -240,16 +241,28 @@ export abstract class EngineSeatService implements EngineService {
 			thinkingLevel?: string;
 		},
 		/** `signal` = 预算到点 / 停机：收到就 abort 本轮（与 pi 同口径，别再「只放弃等待」）。 */
-		opts: { signal?: AbortSignal } = {},
+		opts: { signal?: AbortSignal; lang?: string } = {},
 	): Promise<{ ok: boolean; conversationId?: string; sessionFile?: string; error?: string }> {
+		const L = opts.lang ?? "zh";
 		const text = String(task.prompt ?? "");
-		if (!text.trim()) return { ok: false, error: "触发指令为空" };
-		if (this.quiesced) return { ok: false, error: "服务器正忙（quiesced），请稍后重试" };
+		if (!text.trim()) return { ok: false, error: pick(L, "触发指令为空", "Prompt is empty") };
+		if (this.quiesced)
+			return {
+				ok: false,
+				error: pick(L, "服务器正忙（quiesced），请稍后重试", "Server busy (quiesced); try again shortly"),
+			};
 		const cwd = String(task.cwd ?? "").trim();
 		try {
 			if (!cwd || !statSync(cwd).isDirectory()) throw new Error("not-a-dir");
 		} catch {
-			return { ok: false, error: `目标项目不存在或不是目录：${cwd || "（空）"}` };
+			return {
+				ok: false,
+				error: pick(
+					L,
+					`目标项目不存在或不是目录：${cwd || "（空）"}`,
+					`Target project does not exist or is not a directory: ${cwd || "(empty)"}`,
+				),
+			};
 		}
 		const safe = String(task.id ?? "task").replace(/[^A-Za-z0-9_-]/g, "") || "task";
 		const clientId = `scheduler:${safe}`;
@@ -261,7 +274,14 @@ export abstract class EngineSeatService implements EngineService {
 				try {
 					await cs.setModel(model);
 				} catch (err) {
-					return { ok: false, error: `切换模型失败（${model}）：${(err as Error).message}` };
+					return {
+						ok: false,
+						error: pick(
+							L,
+							`切换模型失败（${model}）：${(err as Error).message}`,
+							`Failed to switch model (${model}): ${(err as Error).message}`,
+						),
+					};
 				}
 			}
 			const thinking = String(task.thinkingLevel ?? "").trim();
@@ -269,7 +289,14 @@ export abstract class EngineSeatService implements EngineService {
 				try {
 					cs.setThinking(thinking);
 				} catch (err) {
-					return { ok: false, error: `切换思考强度失败（${thinking}）：${(err as Error).message}` };
+					return {
+						ok: false,
+						error: pick(
+							L,
+							`切换思考强度失败（${thinking}）：${(err as Error).message}`,
+							`Failed to set thinking level (${thinking}): ${(err as Error).message}`,
+						),
+					};
 				}
 			}
 			// 每次都开一条新的正常对话：通用引擎的会话就是它自己的 id，没有「按转录恢复」这回事。
@@ -294,7 +321,11 @@ export abstract class EngineSeatService implements EngineService {
 			}
 			return { ok: true, conversationId, sessionFile: conversationId };
 		} catch (error) {
-			if (opts.signal?.aborted) return { ok: false, error: "本轮已被停止（超时 / 停机）" };
+			if (opts.signal?.aborted)
+				return {
+					ok: false,
+					error: pick(L, "本轮已被停止（超时 / 停机）", "This run was stopped (timed out / server stopping)"),
+				};
 			return { ok: false, error: error instanceof Error ? error.message : String(error) };
 		}
 	}
@@ -311,13 +342,25 @@ export abstract class EngineSeatService implements EngineService {
 	async wakeConversation(
 		conversationId: string,
 		text: string,
-		opts?: { sessionFile?: string; cwd?: string; taskId?: string },
+		opts?: { sessionFile?: string; cwd?: string; taskId?: string; lang?: string },
 	): Promise<{ ok: boolean; conversationId?: string; error?: string } | undefined> {
-		if (!text.trim()) return { ok: false, error: "触发指令为空" };
-		if (this.quiesced) return { ok: false, error: "服务器正忙（quiesced），请稍后重试" };
+		const L = opts?.lang ?? "zh";
+		if (!text.trim()) return { ok: false, error: pick(L, "触发指令为空", "Prompt is empty") };
+		if (this.quiesced)
+			return {
+				ok: false,
+				error: pick(L, "服务器正忙（quiesced），请稍后重试", "Server busy (quiesced); try again shortly"),
+			};
 		const persistent = String(opts?.sessionFile ?? "").trim();
 		if (persistent && persistent !== conversationId) {
-			return { ok: false, error: `转录地址与对话 id 不一致，拒绝投递（防串台）：${persistent}` };
+			return {
+				ok: false,
+				error: pick(
+					L,
+					`转录地址与对话 id 不一致，拒绝投递（防串台）：${persistent}`,
+					`Transcript address does not match the conversation id; delivery refused (cross-talk guard): ${persistent}`,
+				),
+			};
 		}
 		const holders = [...this.sessions.values()].filter((session) =>
 			session.heldConversations().some((c) => c.id === conversationId),
@@ -325,7 +368,11 @@ export abstract class EngineSeatService implements EngineService {
 		if (holders.length > 1) {
 			return {
 				ok: false,
-				error: `对话 id「${conversationId}」在本引擎的 ${holders.length} 个席位里都存在，无法确定是哪一条（防串台）`,
+				error: pick(
+					L,
+					`对话 id「${conversationId}」在本引擎的 ${holders.length} 个席位里都存在，无法确定是哪一条（防串台）`,
+					`Conversation id "${conversationId}" exists in ${holders.length} seats of this engine; cannot tell which one (cross-talk guard)`,
+				),
 			};
 		}
 		for (const session of holders) {

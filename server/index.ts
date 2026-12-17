@@ -155,7 +155,7 @@ import {
 import { PluginManager, resolvePluginClientFile, resolvePluginSharedFile } from "./plugins.js";
 import { confirmPluginInstall, PluginInstaller } from "./plugin-installer.js";
 import { syncPluginCatalog } from "./plugin-catalog-sync.js";
-import type { ServerLang } from "./i18n.js";
+import { resolveServerLang, type ServerLang } from "./i18n.js";
 import { McpProjectRuntimeRegistry } from "./mcp-project-runtime.js";
 import { installLocalDeviceCenter, requestDeviceHub } from "./device-center/local.js";
 import { createGroupRouterRuntime } from "./device-center/group-router-runtime.js";
@@ -3042,6 +3042,7 @@ pluginMgr.permissionRequester = (pluginId, req) =>
 			...(req.hosts ? { hosts: req.hosts } : {}),
 			...(req.models ? { models: req.models } : {}),
 			...(req.reason ? { reason: req.reason } : {}),
+			...(req.reasonEn ? { reasonEn: req.reasonEn } : {}),
 		});
 		for (const client of wss.clients) {
 			if (client.readyState === WebSocket.OPEN) {
@@ -3123,9 +3124,11 @@ const scheduler = new SchedulerStore(DATA_DIR, {
 		publish: (notification) => {
 			notificationService.push(notification);
 		},
+		lang: uiLang,
 	}),
 	onChange: () => pushSchedulerTasks(),
 	notify: (level, text, textEn) => pushNoticeToAll(level, text, textEn ?? text),
+	lang: uiLang,
 	onTaskRemoved: (taskId) => {
 		const svc = piServiceInstance as unknown as { releaseSchedulerClient?: (id: string) => void } | null;
 		try {
@@ -3183,6 +3186,7 @@ const mcpProjects = new McpProjectRuntimeRegistry({
 		for (const svc of activeEngines()) svc.refreshMcpProject?.(cwd);
 	},
 	onNotice: (_cwd, level, text, textEn) => pushNoticeToAll(level, text, textEn),
+	lang: uiLang,
 	log: (...a) => console.log("[mcp]", ...a),
 });
 pluginMgr.mcpProjects = mcpProjects;
@@ -3280,6 +3284,19 @@ pluginMgr.onBgTasksChanged = () => service.refreshBackgroundServers();
 // ── 后台执行者登记：所有「无客户端连接也该活着」的组件都在这里启动 ──
 // 只影响 boot 期插件诊断文案的语言（无客户端时取不到 cs.getLang()），复用已有的 KEEL_LOCALE。
 const bootLang = (): string => resolveConfigEnv("locale", "KEEL_LOCALE")?.trim() || "zh";
+/**
+ * 进程级文稿（定时任务投递前缀 / 运行错误 / 通知中心）的语言：
+ * 优先任一已连接客户端的当前语言，没有连接时退回 `KEEL_LOCALE`。
+ * 语言本身是「每客户端」的，而这些字符串一生成就定稿（写进转录 / 运行记录 / 通知存储），
+ * 只能取当下最相关的那一份；客户端可见的 notice 仍然双文一起发、由前端挑。
+ */
+function uiLang(): ServerLang {
+	for (const cid of clientEngines.keys()) {
+		const lang = service.get(cid)?.getLang?.();
+		if (lang) return lang;
+	}
+	return resolveServerLang(bootLang());
+}
 backgroundExecutors.register({
 	id: "scheduler",
 	kind: "boot",

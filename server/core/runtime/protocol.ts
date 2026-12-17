@@ -3702,6 +3702,7 @@ export type ServerMessage =
 			hosts?: string[];
 			models?: string[];
 			reason?: string;
+			reasonEn?: string;
 	  }
 	| {
 			type: "plugin_permissions";
@@ -3711,6 +3712,7 @@ export type ServerMessage =
 				hosts?: string[];
 				models?: string[];
 				reason?: string;
+				reasonEn?: string;
 				grantedAt: number;
 				session?: boolean;
 			}[];

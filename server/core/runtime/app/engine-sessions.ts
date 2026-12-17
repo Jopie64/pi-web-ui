@@ -114,7 +114,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 	const jitUnsubscribers = new Map<string, () => void>();
 
 	const askApprovalFor = (conv: Conversation): AskApprovalFn => {
-		return async (_toolCallId, toolName, params, reason, reasonEn, _conversationId, category) => {
+		return async (_toolCallId, toolName, params, reason, reasonEn, _conversationId, category, hits, signal) => {
 			if (approvalSuppressionReason(conv.approvalPolicy, true, category?.id, toolName, params) !== null) {
 				return { decision: "approve" };
 			}
@@ -127,8 +127,12 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				conversationId: conv.id,
 				toolName,
 				params,
-				reason: reason ?? reasonEn,
-				...(category?.id ? { category: category.id } : {}),
+				// 两种语言各带一份：弹窗按界面语言取（英文界面不能只剩中文）。
+				...(reason !== undefined ? { reason } : reasonEn !== undefined ? { reason: reasonEn } : {}),
+				...(reasonEn !== undefined ? { reasonEn } : {}),
+				...(category ? { category } : {}),
+				...(hits && hits.length > 0 ? { hits } : {}),
+				...(signal ? { signal } : {}),
 			});
 		};
 	};

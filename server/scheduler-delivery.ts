@@ -22,6 +22,7 @@
  * 便于单测（策略在 `index.ts` 里当闭包时，四层回落没有任何测试能覆盖）。
  */
 import { resolve } from "node:path";
+import { pick } from "./i18n.js";
 import type { SchedulerExecutorResult, SchedulerTask } from "./scheduler-tasks.js";
 import { describeMaterials, normalizeMaterials, planMaterialDelivery, stageMaterials } from "./material.js";
 
@@ -67,6 +68,11 @@ export interface SchedulerDeliveryHost {
 	/** 用户可见的一次性回执。level 对应提示样式。 */
 	notice(level: "info" | "warning" | "error", text: string, textEn: string): void;
 	/**
+	 * 定稿进转录 / 请求的文案（唤醒前缀、材料清单、错误串）用哪种语言。
+	 * 这些字符串生成后就固定了，没法像 notice 那样让客户端挑；缺省按中文（旧行为）。
+	 */
+	lang?(): string;
+	/**
 	 * 本次执行实际会用哪个 cwd（缺省 = 任务自己的 cwd）。
 	 * 材料相对路径按任务 cwd 解释，执行在别处就得先把它们搬过去（契约 R7）。
 	 */
@@ -87,11 +93,21 @@ type WakeOutcome = { stopped: false; receipt: SchedulerWakeReceipt } | { stopped
  * 超时/中止不产生「未投递」这个结论：引擎可能已经把这一轮排进去了，只是回执晚到。
  * 所以调用方拿到 `stopped` 只能如实报「结果未知」，不能转后台执行（那会把同一轮跑两遍）。
  */
-function waitForWake(pending: Promise<SchedulerWakeReceipt>, opts: SchedulerDeliveryOptions): Promise<WakeOutcome> {
+function waitForWake(
+	pending: Promise<SchedulerWakeReceipt>,
+	opts: SchedulerDeliveryOptions,
+	lang: () => string,
+): Promise<WakeOutcome> {
 	const timeoutMs = Math.max(1, Math.floor(opts.wakeAcceptTimeoutMs ?? DEFAULT_WAKE_ACCEPT_TIMEOUT_MS));
 	const signal = opts.signal;
-	const stoppedError = (why: string): string => `投递等待${why}：本轮结果未知（不转后台执行，避免同一轮跑两遍）`;
-	if (signal?.aborted) return Promise.resolve({ stopped: true, error: stoppedError("已中止（预算到点 / 停机）") });
+	const stoppedError = (whyZh: string, whyEn: string): string =>
+		pick(
+			lang(),
+			`投递等待${whyZh}：本轮结果未知（不转后台执行，避免同一轮跑两遍）`,
+			`Delivery wait ${whyEn}: outcome unknown (not falling back to headless, so the same run cannot happen twice)`,
+		);
+	const aborted = () => stoppedError("已中止（预算到点 / 停机）", "aborted (budget reached / server stopping)");
+	if (signal?.aborted) return Promise.resolve({ stopped: true, error: aborted() });
 	return new Promise<WakeOutcome>((resolveOutcome) => {
 		let done = false;
 		let timer: ReturnType<typeof setTimeout> | null = null;
@@ -102,13 +118,16 @@ function waitForWake(pending: Promise<SchedulerWakeReceipt>, opts: SchedulerDeli
 			signal?.removeEventListener("abort", onAbort);
 			resolveOutcome(outcome);
 		};
-		const onAbort = (): void => finish({ stopped: true, error: stoppedError("已中止（预算到点 / 停机）") });
+		const onAbort = (): void => finish({ stopped: true, error: aborted() });
 		signal?.addEventListener("abort", onAbort, { once: true });
 		timer = setTimeout(
 			() =>
 				finish({
 					stopped: true,
-					error: stoppedError(`超时（${Math.round(timeoutMs / 1000)}s 内没有受理）`),
+					error: stoppedError(
+						`超时（${Math.round(timeoutMs / 1000)}s 内没有受理）`,
+						`timed out (not accepted within ${Math.round(timeoutMs / 1000)}s)`,
+					),
 				}),
 			timeoutMs,
 		);
@@ -142,6 +161,7 @@ function sameCwd(a: string, b: string): boolean {
  * - 没材料时返回空串，调用方拼出的 prompt 与今天逐字节一致（R10）。
  */
 async function taskMaterialsManifest(task: SchedulerTask, host: SchedulerDeliveryHost, name: string): Promise<string> {
+	const lang = () => host.lang?.() ?? "zh";
 	const raw = task.materials ?? [];
 	if (raw.length === 0) return "";
 	const baseCwd = String(task.cwd ?? "").trim();
@@ -181,7 +201,7 @@ async function taskMaterialsManifest(task: SchedulerTask, host: SchedulerDeliver
 			);
 		}
 	}
-	return describeMaterials(pointers);
+	return describeMaterials(pointers, lang());
 }
 
 /**
@@ -207,6 +227,7 @@ export async function deliverScheduledRun(
 	}
 	// 清单只追加在末尾：没材料时 prompt 与今天逐字节一致（R10）。
 	const prompt = manifest ? `${task.prompt}\n\n${manifest}` : task.prompt;
+	const lang = () => host.lang?.() ?? "zh";
 	const headless = async (why?: string): Promise<SchedulerExecutorResult> => {
 		const r = await host.headless(manifest ? { ...task, prompt } : task);
 		return {
@@ -214,7 +235,11 @@ export async function deliverScheduledRun(
 			...(r.conversationId ? { conversationId: r.conversationId } : {}),
 			...(r.sessionFile ? { sessionFile: r.sessionFile } : {}),
 			// 成功但没投回原对话时也记原因：面板会把 error 原样跟在状态后面（「成功 · 已转任务对话：…」）。
-			...(r.error ? { error: r.error } : why ? { error: `已转任务对话：${why}` } : {}),
+			...(r.error
+				? { error: r.error }
+				: why
+					? { error: pick(lang(), `已转任务对话：${why}`, `Switched to task conversation: ${why}`) }
+					: {}),
 		};
 	};
 
@@ -238,7 +263,7 @@ export async function deliverScheduledRun(
 		return headless();
 	}
 
-	const text = `[定时任务 ${name}] ${prompt}`;
+	const text = pick(lang(), `[定时任务 ${name}] ${prompt}`, `[Scheduled task ${name}] ${prompt}`);
 	let wakeOutcome: WakeOutcome;
 	try {
 		wakeOutcome = await waitForWake(
@@ -250,6 +275,7 @@ export async function deliverScheduledRun(
 				taskId: task.id,
 			}),
 			opts,
+			lang,
 		);
 	} catch (err) {
 		wakeOutcome = { stopped: false, receipt: { ok: false, error: String((err as Error)?.message ?? err) } };
@@ -287,7 +313,7 @@ export async function deliverScheduledRun(
 	}
 
 	// 目标不可达：说清原因，然后继续跑。
-	const why = receipt.error ?? "原对话不可用";
+	const why = receipt.error ?? pick(lang(), "原对话不可用", "original conversation unavailable");
 	if (task.ownConversation) {
 		// 任务自己的对话没了（转录被删/项目搬走）：按「没有就新建」重建一条，并改绑到新的那条。
 		host.notice(

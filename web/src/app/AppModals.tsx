@@ -18,7 +18,7 @@ import { SandboxModal } from "../components/SandboxModal";
 import { ToolInfoDialog } from "../components/ToolInfoDialog";
 import { ToolInspectorModal } from "../components/ToolInspectorModal";
 import { isDesktopShell } from "../desktop";
-import { useT } from "../i18n";
+import { isZhLocale, useI18n, useT } from "../i18n";
 import type { ImageLightboxTarget } from "../image-lightbox-bridge";
 import type { LoadedPluginView } from "../plugin-loader";
 import type { SoundSettings } from "../sounds";
@@ -221,6 +221,7 @@ export function AppModals({
 	reloadThemes,
 }: AppModalsProps) {
 	const t = useT();
+	const { locale } = useI18n();
 	// 对话内后台任务（`pi-background-tasks`）：从转录派生，清除状态是本机展示偏好。
 	const bgTasks = useBgTasks(chat.state?.messages, chat.state?.conversationId);
 
@@ -496,7 +497,15 @@ export function AppModals({
 														? ` ${(pendingPermRequest.models ?? []).join(", ")}`
 														: "",
 												)}
-									{pendingPermRequest.reason && <div className="dialog-hint">{pendingPermRequest.reason}</div>}
+									{(isZhLocale(locale)
+										? pendingPermRequest.reason || pendingPermRequest.reasonEn
+										: pendingPermRequest.reasonEn || pendingPermRequest.reason) && (
+										<div className="dialog-hint">
+											{isZhLocale(locale)
+												? pendingPermRequest.reason || pendingPermRequest.reasonEn
+												: pendingPermRequest.reasonEn || pendingPermRequest.reason}
+										</div>
+									)}
 									<div className="dialog-actions">
 										<button
 											type="button"

@@ -71,6 +71,7 @@ export interface PluginsTabChat {
 		hosts?: string[];
 		models?: string[];
 		reason?: string;
+		reasonEn?: string;
 		session?: boolean;
 	}[];
 	extensionInventory?: UiExtensionInventoryEntry[] | null;
@@ -1036,9 +1037,15 @@ export function PluginsTab({
 												</button>
 											</div>
 										)}
-										{g.reason && ((g.hosts ?? []).length > 0 || (g.models ?? []).length > 0) && (
-											<div className="set-note">{g.reason}</div>
-										)}
+										{(() => {
+											const grantReason = isZhLocale(locale) ? g.reason || g.reasonEn : g.reasonEn || g.reason;
+											return (
+												grantReason &&
+												((g.hosts ?? []).length > 0 || (g.models ?? []).length > 0) && (
+													<div className="set-note">{grantReason}</div>
+												)
+											);
+										})()}
 									</div>
 								))}
 							</div>

@@ -39,6 +39,7 @@ function harness(input: {
 	holders: SchedulerEngineHolder[];
 	pi: SchedulerWakeEngine;
 	ensureEngine?: (id: string) => SchedulerWakeEngine;
+	lang?: () => string;
 }) {
 	const rebind = vi.fn(async () => true);
 	const publish = vi.fn();
@@ -51,6 +52,7 @@ function harness(input: {
 		ensureEngine: (id) => input.ensureEngine?.(id) ?? input.pi,
 		notice,
 		publish,
+		...(input.lang ? { lang: input.lang } : {}),
 	});
 	return { executor, rebind, publish, notice };
 }
@@ -293,5 +295,26 @@ describe("定时任务执行器路由", () => {
 			rmSync(mine, { recursive: true, force: true });
 			rmSync(other, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("定时任务通知中心文案跟随语言（i18n）", () => {
+	it("lang=en：标题与来源名用英文", async () => {
+		const wake = vi.fn(async () => ({ ok: true, conversationId: "c-2", sessionFile: "/sessions/p/x.jsonl" }));
+		const pi = engine({
+			getConversation: () => ({ cwd: "/proj" }),
+			wakeConversation: wake,
+			chatFromScheduler: vi.fn(),
+		});
+		const h = harness({ holders: [{ engine: "pi", service: pi }], pi, lang: () => "en" });
+		await h.executor(task({ name: "Nightly check" }), {});
+		expect(h.publish).toHaveBeenCalledWith(
+			expect.objectContaining({
+				title: expect.stringContaining("Scheduled task"),
+				sourceName: "Scheduled task",
+			}),
+		);
+		const published = h.publish.mock.calls[0]?.[0] as { title: string };
+		expect(published.title).not.toMatch(/[\u4e00-\u9fff]/);
 	});
 });

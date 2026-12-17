@@ -17,6 +17,7 @@
  */
 import { executeScheduledCanvas } from "./canvas/canvas-scheduled-task.js";
 import type { CanvasOrchestrator } from "./canvas/canvas-orchestrator.js";
+import { pick } from "./i18n.js";
 import type { NotificationPushInput } from "./notifications.js";
 import { deliverScheduledRun, type SchedulerWakeReceipt } from "./scheduler-delivery.js";
 import type { SchedulerExecutor, SchedulerStore, SchedulerTask } from "./scheduler-tasks.js";
@@ -36,7 +37,7 @@ export interface SchedulerWakeEngine {
 	wakeConversation?: (
 		id: string,
 		text: string,
-		opts?: { sessionFile?: string; cwd?: string; taskId?: string },
+		opts?: { sessionFile?: string; cwd?: string; taskId?: string; lang?: string },
 	) => Promise<SchedulerWakeReceipt | undefined>;
 	/** 无头跑一轮。`signal` = 预算到点 / 停机：引擎能中断就中断，中断不了就自己跑完（槽位跟着它走）。 */
 	chatFromScheduler?: (
@@ -54,7 +55,7 @@ export interface SchedulerWakeEngine {
 			 */
 			newConversation?: boolean;
 		},
-		opts?: { signal?: AbortSignal },
+		opts?: { signal?: AbortSignal; lang?: string },
 	) => Promise<{ ok: boolean; conversationId?: string; sessionFile?: string; error?: string }>;
 }
 
@@ -76,13 +77,16 @@ export interface SchedulerExecutorDeps {
 	ensureEngine: (engine: string) => SchedulerWakeEngine;
 	notice: (level: "info" | "warning" | "error", text: string, textEn?: string) => void;
 	publish: (notification: NotificationPushInput) => void;
+	/** 固化进运行记录 / 通知中心的文案语言（生成即定稿，UI 侧无法再切换）；缺省按中文（旧行为）。 */
+	lang?: () => string;
 }
 
 export function createSchedulerExecutor(deps: SchedulerExecutorDeps): SchedulerExecutor {
+	const lang = (): string => deps.lang?.() ?? "zh";
 	return async (task, ctx) => {
 		const signal = ctx?.signal;
 		if (signal?.aborted) {
-			return { ok: false, error: "任务已中止" };
+			return { ok: false, error: pick(lang(), "任务已中止", "Task aborted") };
 		}
 		if (task.target === "canvas") {
 			// 画布：中止 = `stopAll`（它自己的 30 分钟 deadline 与人工「停止」是同一支），所以 abort 真能停。
@@ -93,7 +97,14 @@ export function createSchedulerExecutor(deps: SchedulerExecutorDeps): SchedulerE
 		const engineId = String(task.engine ?? "").trim() || "pi";
 		const target = deps.ensureEngine(engineId);
 		if (typeof target.chatFromScheduler !== "function" && typeof target.wakeConversation !== "function") {
-			return { ok: false, error: `所选引擎「${engineId}」不支持定时任务` };
+			return {
+				ok: false,
+				error: pick(
+					lang(),
+					`所选引擎「${engineId}」不支持定时任务`,
+					`Engine "${engineId}" does not support scheduled tasks`,
+				),
+			};
 		}
 		const conversationId = String(task.conversationId ?? "");
 		const sessionFile = String(task.sessionFile ?? "").trim();
@@ -118,6 +129,7 @@ export function createSchedulerExecutor(deps: SchedulerExecutorDeps): SchedulerE
 		const result = await deliverScheduledRun(
 			task,
 			{
+				lang,
 				// R7：执行侧真实 cwd（会话可能被切到别的工作区/工作树）
 				runCwd: (t) => {
 					const file = String(t.sessionFile ?? "").trim();
@@ -138,6 +150,7 @@ export function createSchedulerExecutor(deps: SchedulerExecutorDeps): SchedulerE
 						...(o.sessionFile ? { sessionFile: o.sessionFile } : {}),
 						cwd: o.cwd,
 						taskId: o.taskId,
+						lang: lang(),
 					};
 					let triedHolder = false;
 					if (holderSvc?.wakeConversation) {
@@ -147,14 +160,28 @@ export function createSchedulerExecutor(deps: SchedulerExecutorDeps): SchedulerE
 					}
 					// 通用引擎的对话关掉后没有转录可恢复：别让 pi 去认领一条不属于它的对话，直接说实话。
 					if (!holder && !String(o.sessionFile ?? "").trim()) {
-						return { ok: false, error: "原对话已关闭，且没有可恢复的转录地址" };
+						return {
+							ok: false,
+							error: pick(
+								lang(),
+								"原对话已关闭，且没有可恢复的转录地址",
+								"The original conversation is closed and has no recoverable transcript address",
+							),
+						};
 					}
 					// 回退到**所选引擎**：pi 能按转录恢复（并会自验转录所有权），通用引擎只认自己开着的对话。
 					if ((!holder || (holder.engine === engineId && !triedHolder)) && target.wakeConversation) {
 						const receipt = await target.wakeConversation(o.conversationId, o.text, opts);
 						if (receipt) return receipt;
 					}
-					return { ok: false, error: `原对话已不在运行中（${engineId} 无法按转录恢复）` };
+					return {
+						ok: false,
+						error: pick(
+							lang(),
+							`原对话已不在运行中（${engineId} 无法按转录恢复）`,
+							`The original conversation is not running (engine "${engineId}" cannot resume from transcript)`,
+						),
+					};
 				},
 				headless: (t) =>
 					target.chatFromScheduler
@@ -169,16 +196,23 @@ export function createSchedulerExecutor(deps: SchedulerExecutorDeps): SchedulerE
 									...(t.botId ? { botId: t.botId } : {}),
 									...(t.newConversationPerRun ? { newConversation: true } : {}),
 								},
-								{ signal },
+								{ signal, lang: lang() },
 							)
-						: Promise.resolve({ ok: false, error: `所选引擎「${engineId}」不支持运行定时任务` }),
+						: Promise.resolve({
+								ok: false,
+								error: pick(
+									lang(),
+									`所选引擎「${engineId}」不支持运行定时任务`,
+									`Engine "${engineId}" cannot run scheduled tasks`,
+								),
+							}),
 				notice: (level, text, textEn) => deps.notice(level, text, textEn),
 			},
 			{ signal },
 		);
 		if (signal?.aborted) {
 			// 中止后不再回写地址；但错误要说真话：投递等待自己报的「结果未知」比笼统的「任务已中止」更有用。
-			return { ok: false, error: result.error || "任务已中止" };
+			return { ok: false, error: result.error || pick(lang(), "任务已中止", "Task aborted") };
 		}
 		const nextAddress = addressToPersist(task, result);
 		if (nextAddress) {
@@ -230,19 +264,20 @@ function publishResult(
 		const taskLabel = String(task.name ?? "").trim() || task.id;
 		const targetConvId = result.conversationId || task.conversationId || undefined;
 		const targetSessionFile = result.sessionFile || task.sessionFile || undefined;
+		const L = deps.lang?.() ?? "zh";
 		// 「已投递」与「已完成」不能共用一句话：wake 路径只等受理，报告还在那条对话里跑。
 		const title = result.ok
 			? result.accepted
-				? `定时任务已投递：${taskLabel}`
-				: `定时任务已完成：${taskLabel}`
-			: `定时任务执行失败：${taskLabel}`;
+				? pick(L, `定时任务已投递：${taskLabel}`, `Scheduled task delivered: ${taskLabel}`)
+				: pick(L, `定时任务已完成：${taskLabel}`, `Scheduled task completed: ${taskLabel}`)
+			: pick(L, `定时任务执行失败：${taskLabel}`, `Scheduled task failed: ${taskLabel}`);
 		deps.publish({
 			title,
 			body: result.error ? result.error : task.prompt.slice(0, 160),
 			level: result.ok ? "success" : "error",
 			sourceKind: task.botId ? "bot" : "scheduler",
 			sourceId: task.botId || task.id,
-			sourceName: task.botId ? `Bot · ${task.botId}` : "定时任务",
+			sourceName: task.botId ? `Bot · ${task.botId}` : pick(L, "定时任务", "Scheduled task"),
 			target:
 				targetConvId || targetSessionFile
 					? {

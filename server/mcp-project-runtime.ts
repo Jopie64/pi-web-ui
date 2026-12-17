@@ -42,6 +42,7 @@ export class McpProjectRuntimeRegistry {
 			now?: () => number;
 			onToolsChanged?: (cwd: string) => void;
 			onNotice?: (cwd: string, level: "info" | "warning", text: string, textEn: string) => void;
+			lang?: () => string;
 			log?: (...args: unknown[]) => void;
 			createBridge?: (cwd: string, onToolsChanged: () => void) => Bridge;
 		},
@@ -113,6 +114,7 @@ export class McpProjectRuntimeRegistry {
 				agentDir: this.options.agentDir,
 				cwd: projectCwd,
 				onToolsChanged: changed,
+				...(this.options.lang ? { lang: this.options.lang } : {}),
 			})) as McpBridge;
 		const watcher = createMcpHotReload({
 			dataDir: this.options.dataDir,

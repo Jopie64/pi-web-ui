@@ -362,4 +362,26 @@ describe("confirmPluginInstall", () => {
 			},
 		});
 	});
+
+	it("请求与授权都带中英两份理由（英文界面不再只看到中文）", async () => {
+		let askedReq: { reason?: string; reasonEn?: string } | undefined;
+		let grantedOpts: { reason?: string; reasonEn?: string } | undefined;
+		await confirmPluginInstall([{ id: "foo", source: "o/r" }], {
+			permGrants: {
+				has: () => false,
+				grant: (_pluginId, _family, opts) => {
+					grantedOpts = opts;
+				},
+			},
+			permissionRequester: async (_pluginId, req) => {
+				askedReq = req;
+				return { ok: true, remember: true };
+			},
+		});
+		expect(askedReq?.reason).toContain("安装确认");
+		expect(askedReq?.reasonEn).toContain("Install confirmation");
+		expect(askedReq?.reasonEn).not.toMatch(/[\u4e00-\u9fff]/);
+		expect(grantedOpts?.reason).toBe("插件安装/更新确认");
+		expect(grantedOpts?.reasonEn).toBe("Plugin install/update confirmation");
+	});
 });

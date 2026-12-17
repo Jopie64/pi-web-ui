@@ -35,7 +35,7 @@ function makeTransport() {
 	return { transport, frames, state };
 }
 
-function makeRig(options: { nextId?: () => string } = {}) {
+function makeRig(options: { nextId?: () => string; lang?: () => string } = {}) {
 	const settled: SettledCall[] = [];
 	const inbox = new InteractionInbox((kind, id, result) => {
 		settled.push({ kind, id, result: result as unknown });
@@ -360,5 +360,63 @@ describe("interactions/wire · 并发与冲突", () => {
 
 		expect(waiter.resolve("same", "approve")).toBe(true);
 		await expect(first).resolves.toEqual({ decision: "approve" });
+	});
+});
+
+describe("interactions/wire · 双语与命中详情透传", () => {
+	it("reasonEn / hits / 完整 category 逐字段透传（客户端按界面语言取）", () => {
+		const { waiter, frames } = makeRig();
+		void waiter.request({
+			conversationId: "c1",
+			toolName: "bash",
+			params: { command: "rm -rf /tmp/x" },
+			reason: "检测到高风险删除",
+			reasonEn: "Detected high-risk deletion",
+			category: { id: "bash.rm-rf", label: "递归/强制删除 (rm -rf)", labelEn: "Recursive/force delete (rm -rf)" },
+			hits: [
+				{
+					ruleId: "builtin.bash.rm-rf",
+					label: "递归/强制删除 (rm -rf)",
+					labelEn: "Recursive/force delete (rm -rf)",
+					field: "command",
+					index: 0,
+					length: 11,
+					text: "rm -rf /tmp/",
+				},
+			],
+		});
+
+		const frame = pendingFrames(frames)[0];
+		expect(frame?.reason).toBe("检测到高风险删除");
+		expect(frame?.reasonEn).toBe("Detected high-risk deletion");
+		expect(frame?.category).toEqual({
+			id: "bash.rm-rf",
+			label: "递归/强制删除 (rm -rf)",
+			labelEn: "Recursive/force delete (rm -rf)",
+		});
+		expect(frame?.hits).toHaveLength(1);
+		expect(frame?.hits?.[0]?.text).toBe("rm -rf /tmp/");
+		// 快照同源：面板/队列投影也拿得到双语与命中。
+		expect(waiter.pendingForSnapshot("c1")[0]?.reasonEn).toBe("Detected high-risk deletion");
+	});
+
+	it("注入的 lang=en：内部拒绝理由用英文（默认仍是中文）", async () => {
+		const { waiter, state } = makeRig({ lang: () => "en" });
+		state.throwOnSend = true;
+		await expect(waiter.request({ conversationId: "c1", toolName: "bash" })).resolves.toEqual({
+			decision: "deny",
+			reason: "Failed to send the approval frame",
+		});
+	});
+
+	it("abort 信号：立即结算成 deny 并清掉登记（不悬挂、不再发 pending 帧）", async () => {
+		const { waiter, inbox, frames } = makeRig({ lang: () => "en" });
+		const ac = new AbortController();
+		const pending = waiter.request({ conversationId: "c1", toolName: "bash", signal: ac.signal });
+		expect(pendingFrames(frames)).toHaveLength(1);
+		ac.abort();
+		await expect(pending).resolves.toEqual({ decision: "deny", reason: "Approval aborted" });
+		expect(inbox.size("approval")).toBe(0);
+		expect(waiter.pendingForSnapshot("c1")).toEqual([]);
 	});
 });

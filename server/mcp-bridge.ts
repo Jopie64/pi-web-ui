@@ -373,7 +373,7 @@ export class McpClient {
 				(res.content ?? [])
 					.map((c) => c.text ?? "")
 					.join("\n")
-					.trim() || "MCP 工具错误";
+					.trim() || ((this.clientOpts.lang?.() ?? "zh") === "zh" ? "MCP 工具错误" : "MCP tool error");
 			throw new Error(msg);
 		}
 		if (res?.structuredContent !== undefined) return res.structuredContent;
@@ -393,11 +393,14 @@ export class McpClient {
 				}
 				const mime = (c.mimeType ?? r.mimeType ?? "").trim();
 				const blob = typeof r.blob === "string" && r.blob ? r.blob : c.data;
-				const size =
-					typeof blob === "string" && blob ? `，约 ${Math.max(1, Math.round((blob.length * 3) / 4))} 字节` : "";
+				const zh = (this.clientOpts.lang?.() ?? "zh") === "zh";
+				const bytes = typeof blob === "string" && blob ? Math.max(1, Math.round((blob.length * 3) / 4)) : 0;
+				const kind = mime || c.type || (zh ? "未知类型" : "unknown type");
 				blocks.push({
 					type: "text",
-					text: `[MCP 工具返回了非文本内容块（${mime || c.type || "未知类型"}${size}），当前会话无法内联，已跳过。]`,
+					text: zh
+						? `[MCP 工具返回了非文本内容块（${kind}${bytes ? `，约 ${bytes} 字节` : ""}），当前会话无法内联，已跳过。]`
+						: `[MCP tool returned a non-text content block (${kind}${bytes ? `, ~${bytes} bytes` : ""}); this conversation cannot inline it, so it was skipped.]`,
 				});
 				hasNonText = true;
 				continue;
@@ -1099,6 +1102,8 @@ export interface McpClientOptions {
 	 * `env` / `cwd` 不在里面：解析一律用子进程自己的环境（与启动同一套）。
 	 */
 	resolveOptions?: Omit<CommandSpawnOptions, "env" | "cwd">;
+	/** 写进转录的占位 / 兜底错误文案的语言；缺省中文。 */
+	lang?: () => string;
 }
 
 export interface McpBridgeOptions {
@@ -1107,6 +1112,8 @@ export interface McpBridgeOptions {
 	allowedServers?: readonly string[];
 	specOverride?: { name: string; spec: McpServerSpec }[];
 	onToolsChanged?: () => void;
+	/** 写进转录的工具结果占位文案的语言；缺省按中文（旧行为）。 */
+	lang?: () => string;
 }
 
 export class McpBridge {
@@ -1189,7 +1196,10 @@ export class McpBridge {
 
 	private async startOne(name: string, spec: McpServerSpec): Promise<McpClient | null> {
 		if (this.disposed) return null;
-		const client = new McpClient(name, spec, this.log, { agentDir: this.agentDir });
+		const client = new McpClient(name, spec, this.log, {
+			agentDir: this.agentDir,
+			...(this.opts.lang ? { lang: this.opts.lang } : {}),
+		});
 		this.pendingClients.add(client);
 		try {
 			client.onToolsChanged = () => this.reaggregateTools();

@@ -67,6 +67,7 @@ function recorder(over: Partial<SchedulerDeliveryHost> = {}): Recorder {
 		notice: (level, text, textEn) => {
 			rec.notices.push({ level, text, textEn });
 		},
+		...(over.lang ? { lang: over.lang } : {}),
 	};
 	return rec;
 }
@@ -351,5 +352,23 @@ describe("occurrence 对账（issues #976：终态单调、不静默重投）", 
 			vi.useRealTimers();
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("定时任务投递文案跟随界面语言（i18n）", () => {
+	it("lang=en：唤醒前缀与错误串用英文，不再是只有中文", async () => {
+		const rec = recorder({ lang: () => "en" });
+		const r = await deliverScheduledRun(task(), rec.host);
+		expect(r.ok).toBe(true);
+		expect(rec.wakes[0]?.text.startsWith("[Scheduled task 巡检]")).toBe(true);
+		expect(rec.wakes[0]?.text).not.toContain("定时任务");
+	});
+
+	it("lang=en：投递等待超时的错误串也是英文", async () => {
+		const rec = recorder({ lang: () => "en", wake: () => new Promise<SchedulerWakeReceipt>(() => {}) });
+		const r = await deliverScheduledRun(task(), rec.host, { wakeAcceptTimeoutMs: 20 });
+		expect(r.ok).toBe(false);
+		expect(r.error).toContain("Delivery wait");
+		expect(r.error).not.toMatch(/[\u4e00-\u9fff]/);
 	});
 });
