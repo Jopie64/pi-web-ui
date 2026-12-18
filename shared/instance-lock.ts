@@ -39,7 +39,16 @@ export interface AcquireKernelLockOptions {
 	now?: number;
 	env?: NodeJS.ProcessEnv;
 	isAlive?: (pid: number) => boolean;
+	identityProbe?: (pid: number) => ProcessIdentityVerdict;
 }
+
+/**
+ * Verdict of a best-effort process identity check for a lock holder pid.
+ * `self` = the pid looks like one of our own kernel processes, `other` = the pid
+ * is alive but provably NOT a kernel of ours (dead, other user, unrelated process),
+ * `unknown` = no reliable probe available on this platform → keep the lock (conservative).
+ */
+export type ProcessIdentityVerdict = "self" | "other" | "unknown";
 
 /** 陈旧兜底：超过这么久没被任何活进程认领的锁一律可接管。 */
 export const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
@@ -77,21 +86,84 @@ function winPortListening(port: number): boolean | null {
 	}
 }
 
+const KERNEL_ENTRY_RE = /(?:^|[/\\])(?:keel|pi-web-ui)(?:\.mjs|\.js|\.cjs|\.exe)?$/i;
+
+/** Does a NUL-separated `/proc/<pid>/cmdline` blob look like our kernel (entry script / binary)? */
+function cmdlineLooksLikeKernel(raw: string): boolean {
+	return raw.split("\0").some((arg) => {
+		const cleaned = arg.trim().replace(/^["']|["']$/g, "");
+		return KERNEL_ENTRY_RE.test(cleaned);
+	});
+}
+
+/**
+ * Android/Termux (and Linux in general): a pid recycled by another app makes
+ * `process.kill(pid, 0)` throw EPERM, and `/proc/<pid>/...` throws EACCES — neither
+ * proves that THE kernel is still running. Only a readable cmdline that points at a
+ * kernel entry script does. Anything unreadable/unrelated is therefore `other`.
+ */
+function linuxIdentityVerdict(pid: number): ProcessIdentityVerdict {
+	try {
+		const raw = readFileSync(`/proc/${pid}/cmdline`, "utf8");
+		return cmdlineLooksLikeKernel(raw) ? "self" : "other";
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException)?.code;
+		// ENOENT = gone; EACCES/EPERM = alive but owned by another uid/app → not our kernel.
+		if (code === "ENOENT" || code === "EACCES" || code === "EPERM") return "other";
+		return "unknown";
+	}
+}
+
+/** macOS/BSD: no /proc, so ask `ps` for the uid + command line of the pid. */
+function psIdentityVerdict(pid: number): ProcessIdentityVerdict {
+	try {
+		const res = spawnSync("ps", ["-p", String(pid), "-o", "uid=,command="], {
+			windowsHide: true,
+			encoding: "utf8",
+			timeout: 2000,
+		});
+		if (res.error) return "unknown";
+		if (res.status !== 0) return "other";
+		const line = (res.stdout ?? "").trim();
+		if (!line) return "other";
+		const m = line.match(/^(\d+)\s+(.*)$/);
+		if (!m) return "unknown";
+		if (typeof process.getuid === "function" && Number(m[1]) !== process.getuid()) return "other";
+		return cmdlineLooksLikeKernel(m[2].replace(/\s+/g, "\0")) ? "self" : "other";
+	} catch {
+		return "unknown";
+	}
+}
+
+export function probeKernelProcess(pid: number): ProcessIdentityVerdict {
+	if (!Number.isInteger(pid) || pid <= 0) return "other";
+	if (process.platform === "linux" || process.platform === "android") return linuxIdentityVerdict(pid);
+	if (process.platform === "darwin" || process.platform === "freebsd" || process.platform === "openbsd") {
+		return psIdentityVerdict(pid);
+	}
+	// win32 uses the dedicated image/port checks in holderStillAlive().
+	return "unknown";
+}
+
 function holderStillAlive(
 	holder: KernelLockHolder | null,
 	isAlive: (pid: number) => boolean,
 	now: number,
 	customProbe: boolean,
+	identityProbe: (pid: number) => ProcessIdentityVerdict,
 ): boolean {
 	if (!holder || !isAlive(holder.pid)) return false;
 	if (holder.startedAt > 0 && now - holder.startedAt > STALE_AFTER_MS) return false;
-	if (customProbe || process.platform !== "win32") return true;
-	const image = winProcessImage(holder.pid);
-	if (image && !WIN_KERNEL_IMAGE_RE.test(image)) return false;
-	if (holder.port && holder.port > 0 && holder.startedAt > 0 && now - holder.startedAt > WIN_PORT_GRACE_MS) {
-		if (winPortListening(holder.port) === false) return false;
+	if (customProbe) return true;
+	if (process.platform === "win32") {
+		const image = winProcessImage(holder.pid);
+		if (image && !WIN_KERNEL_IMAGE_RE.test(image)) return false;
+		if (holder.port && holder.port > 0 && holder.startedAt > 0 && now - holder.startedAt > WIN_PORT_GRACE_MS) {
+			if (winPortListening(holder.port) === false) return false;
+		}
+		return true;
 	}
-	return true;
+	return identityProbe(holder.pid) !== "other";
 }
 
 export function kernelLockPath(dataDir: string): string {
@@ -155,6 +227,7 @@ export function acquireKernelLock(options: AcquireKernelLockOptions): KernelLock
 	const pid = options.pid ?? process.pid;
 	const now = options.now ?? Date.now();
 	const isAlive = options.isAlive ?? defaultIsAlive;
+	const identityProbe = options.identityProbe ?? probeKernelProcess;
 	const payload = `${JSON.stringify(
 		{
 			pid,
@@ -171,7 +244,7 @@ export function acquireKernelLock(options: AcquireKernelLockOptions): KernelLock
 
 	// 已存在：判断是不是陈旧残留（进程已死 / 无主的坏文件 / 超龄 / Windows PID 复用）。
 	const holder = readKernelLock(options.dataDir);
-	const stale = !holderStillAlive(holder, isAlive, now, options.isAlive !== undefined);
+	const stale = !holderStillAlive(holder, isAlive, now, options.isAlive !== undefined, identityProbe);
 	if (!stale) return { state: "denied", path, holder };
 	try {
 		unlinkSync(path);

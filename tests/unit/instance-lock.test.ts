@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,6 +7,7 @@ import {
 	acquireKernelLock,
 	formatLockDenied,
 	kernelLockPath,
+	probeKernelProcess,
 	readKernelLock,
 	releaseKernelLock,
 	STALE_AFTER_MS,
@@ -71,8 +73,47 @@ describe("acquireKernelLock", () => {
 
 	it("默认探活：本进程自己一定活着（回归：EPERM/ESRCH 判定）", () => {
 		// 先让"另一个 pid"占位，再用真实探活验证：自己的 pid 一定判为 alive
+		// identityProbe 显式给出 self：测试进程的 cmdline 不是 keel 入口（见下方 probe 用例）
 		writeLock({ pid: process.pid, port: null, version: "", cwd: "", startedAt: Date.now() });
-		expect(acquireKernelLock({ dataDir, pid: 888 }).state).toBe("denied");
+		expect(acquireKernelLock({ dataDir, pid: 888, identityProbe: () => "self" }).state).toBe("denied");
+	});
+
+	it("身份探针判为 other（pid 被别的 app 回收，Android/Termux）→ 接管陈旧锁", () => {
+		writeLock({ pid: 20302, port: 8787, version: "0.135.0", cwd: "", startedAt: Date.now() });
+		const result = acquireKernelLock({ dataDir, pid: 889, identityProbe: () => "other" });
+		expect(result.state).toBe("held");
+		expect(readKernelLock(dataDir)?.pid).toBe(889);
+	});
+
+	it("身份探针无结论（unknown，平台不支持）→ 保守拒绝，不抢锁", () => {
+		writeLock({ pid: 20303, port: 8787, version: "0.135.0", cwd: "", startedAt: Date.now() });
+		expect(acquireKernelLock({ dataDir, pid: 890, identityProbe: () => "unknown" }).state).toBe("denied");
+		expect(readKernelLock(dataDir)?.pid).toBe(20303);
+	});
+});
+
+describe("probeKernelProcess", () => {
+	it("不存在的 pid → other", () => {
+		// Enforceer een pid die vrijwel zeker niet bestaat; op Linux geeft /proc ENOENT,
+		// op macOS geeft ps status != 0. Op Windows is er geen POSIX-probe (unknown).
+		expect(probeKernelProcess(2_147_483_000)).toBe(process.platform === "win32" ? "unknown" : "other");
+	});
+
+	it.skipIf(!["linux", "android"].includes(process.platform))("keel-entry cmdline → self", async () => {
+		const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)", "/tmp/keel.mjs"], {
+			stdio: "ignore",
+		});
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			expect(probeKernelProcess(child.pid as number)).toBe("self");
+		} finally {
+			child.kill("SIGKILL");
+		}
+	});
+
+	it.skipIf(!["linux", "android"].includes(process.platform))("vreemde cmdline → other", () => {
+		// Het testproces zelf is een node/vitest-proces zonder keel-entry.
+		expect(probeKernelProcess(process.pid)).toBe("other");
 	});
 });
 
