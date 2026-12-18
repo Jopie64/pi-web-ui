@@ -112,7 +112,7 @@ describe("probeKernelProcess", () => {
 		}
 	});
 
-	it.skipIf(!["linux", "android"].includes(process.platform))("vreemde cmdline → other", () => {
+	it.skipIf(!["linux", "android"].includes(process.platform))("无关进程的 cmdline → other", () => {
 		// 测试进程本身是没有 keel 入口的 node/vitest 进程。
 		expect(probeKernelProcess(process.pid)).toBe("other");
 	});
