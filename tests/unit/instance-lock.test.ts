@@ -79,23 +79,24 @@ describe("acquireKernelLock", () => {
 	});
 
 	it("身份探针判为 other（pid 被别的 app 回收，Android/Termux）→ 接管陈旧锁", () => {
-		writeLock({ pid: 20302, port: 8787, version: "0.135.0", cwd: "", startedAt: Date.now() });
+		// 持有者 pid 取本进程：保证 kill(pid,0) 判为存活，真正走到身份探针这一步
+		writeLock({ pid: process.pid, port: 8787, version: "0.135.0", cwd: "", startedAt: Date.now() });
 		const result = acquireKernelLock({ dataDir, pid: 889, identityProbe: () => "other" });
 		expect(result.state).toBe("held");
 		expect(readKernelLock(dataDir)?.pid).toBe(889);
 	});
 
 	it("身份探针无结论（unknown，平台不支持）→ 保守拒绝，不抢锁", () => {
-		writeLock({ pid: 20303, port: 8787, version: "0.135.0", cwd: "", startedAt: Date.now() });
+		writeLock({ pid: process.pid, port: 8787, version: "0.135.0", cwd: "", startedAt: Date.now() });
 		expect(acquireKernelLock({ dataDir, pid: 890, identityProbe: () => "unknown" }).state).toBe("denied");
-		expect(readKernelLock(dataDir)?.pid).toBe(20303);
+		expect(readKernelLock(dataDir)?.pid).toBe(process.pid);
 	});
 });
 
 describe("probeKernelProcess", () => {
 	it("不存在的 pid → other", () => {
-		// Enforceer een pid die vrijwel zeker niet bestaat; op Linux geeft /proc ENOENT,
-		// op macOS geeft ps status != 0. Op Windows is er geen POSIX-probe (unknown).
+		// 取一个几乎肯定不存在的 pid：Linux 下 /proc 报 ENOENT，macOS 下 ps 退出码非 0；
+		// Windows 没有 POSIX 探针，返回 unknown。
 		expect(probeKernelProcess(2_147_483_000)).toBe(process.platform === "win32" ? "unknown" : "other");
 	});
 
@@ -112,7 +113,7 @@ describe("probeKernelProcess", () => {
 	});
 
 	it.skipIf(!["linux", "android"].includes(process.platform))("vreemde cmdline → other", () => {
-		// Het testproces zelf is een node/vitest-proces zonder keel-entry.
+		// 测试进程本身是没有 keel 入口的 node/vitest 进程。
 		expect(probeKernelProcess(process.pid)).toBe("other");
 	});
 });
