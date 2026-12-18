@@ -19,6 +19,7 @@ import { formatToolArgumentsText } from "../../shared/tool-args-text.js";
 import { danglingToolResultText, findDanglingToolCalls } from "../core/runtime/dangling-tools.js";
 import { classifyModelError, modelErrorReport } from "../core/runtime/model-error.js";
 import { messageTextWithQuotes } from "../../shared/text-quote.js";
+import { planLiveDelivery, type LiveDeliveryPlan } from "./live-delivery.js";
 
 /** 重建上下文的前缀上限：超过就只留最后一段（宁可丢早期上下文，也不许把首包撑成超时）。 */
 export const MAX_REBUILT_CONTEXT_CHARS = 64_000;
@@ -187,5 +188,169 @@ export function makeTurnErrorMessage(input: {
 		stopReason: "error",
 		errorMessage: input.errText,
 		errorInfo: input.retries ? { ...report, retries: input.retries } : report,
+	};
+}
+
+// ---------------------------------------------------------------------------
+// 单轮开场：这一段输入现在该走哪条路
+// ---------------------------------------------------------------------------
+
+export interface TurnOpenInput {
+	/** 只读视角（原生子代理对话）：不允许从子会话发起新一轮。 */
+	subagentReadOnly: boolean;
+	/** 项目正在切换 / 会话已销毁 / 本对话正在中止。 */
+	switchingProject: boolean;
+	disposed: boolean;
+	abortRequested: boolean;
+	/** 本对话已有在跑的回合时传入它；没有则不传。 */
+	activeTurn?: ActiveUniversalTurn;
+	/** 用户显式要求排队（`_queue`）：不再问投递策略，直接进跟随队列。 */
+	queueRequested?: boolean;
+	/** 这条输入是否是斜杠命令（影响能否注入）。 */
+	isSlash?: boolean;
+}
+
+/**
+ * 开场结论：调用方只按 `kind` 执行，不再自己排优先级。
+ *
+ * 顺序即语义（与拆分前 `prompt()` 的判定顺序逐条对应）：
+ * 1. 只读视角先挡（在审查者转交之前）；
+ * 2. 切换 / 销毁 / 中止中直接停（在跑回合也不该再收东西）；
+ * 3. 在跑回合：显式排队 → 跟随队列；否则交给 `planLiveDelivery`；
+ * 4. 都没有才开新一轮。
+ */
+export type TurnOpenPlan =
+	| { kind: "read-only" }
+	| { kind: "stop" }
+	| { kind: "queue-follow-up" }
+	| { kind: "deliver"; delivery: LiveDeliveryPlan }
+	| { kind: "proceed" };
+
+/** 在跑回合的投递现状：只读取回合字段，不写它。 */
+function deliveryState(turn: ActiveUniversalTurn, isSlash: boolean, canInject: boolean) {
+	return {
+		isSlash,
+		canInject,
+		injectPreempts: turn.driver.steerPreempts,
+		pendingToolCalls: turn.pendingToolCalls,
+		steerQueueDepth: turn.steeringQueue.length,
+		followUpQueueDepth: turn.followUpQueue.length,
+		steeringInFlight: turn.steeringInFlight,
+	};
+}
+
+export function planTurnOpen(input: TurnOpenInput): TurnOpenPlan {
+	if (input.subagentReadOnly) return { kind: "read-only" };
+	if (input.switchingProject || input.disposed || input.abortRequested) return { kind: "stop" };
+	const turn = input.activeTurn;
+	if (!turn) return { kind: "proceed" };
+	if (input.queueRequested === true) return { kind: "queue-follow-up" };
+	return {
+		kind: "deliver",
+		delivery: planLiveDelivery(deliveryState(turn, input.isSlash === true, canSteerTurn(turn))),
+	};
+}
+
+/**
+ * 注入失败后的重判：只把「能不能注入」按失败算，其余现状取最新值。
+ *
+ * 与 `planTurnOpen` 同一个判定函数，避免失败回退路径自己写一套分支。
+ */
+export function planAfterFailedInject(turn: ActiveUniversalTurn, isSlash: boolean): LiveDeliveryPlan {
+	return planLiveDelivery(deliveryState(turn, isSlash, false));
+}
+
+/**
+ * 模型列表刷新后的兼容回退结论：当前模型不在引擎模型表里时，切到默认/首个可用模型。
+ * 只决定「切不切、切到谁」，落盘与通知仍由会话执行。
+ */
+export interface ModelFallbackInput {
+	currentModel: string;
+	/** 引擎本次至少报回一个模型。 */
+	hasModels: boolean;
+	/** 当前模型是否仍在模型表里。 */
+	isCompatible: boolean;
+	/** 候选回退模型（引擎默认 → "default" → 列表首个）。 */
+	fallback: string | undefined;
+}
+
+export interface ModelFallbackPlan {
+	/** 要切换到的模型；null = 保持不动。 */
+	switchTo: string | null;
+}
+
+export function planModelFallback(input: ModelFallbackInput): ModelFallbackPlan {
+	if (!input.hasModels || input.isCompatible) return { switchTo: null };
+	const fallback = input.fallback;
+	if (!fallback || fallback === input.currentModel) return { switchTo: null };
+	return { switchTo: fallback };
+}
+
+// ---------------------------------------------------------------------------
+// 入站整理：这一轮要落哪些副作用
+// ---------------------------------------------------------------------------
+
+export interface IngestPlanInput {
+	/** 用户这次输入的文字。 */
+	text: string;
+	/** 当前转录（判断是否首条 user 消息、是否需要重建上下文）。 */
+	messages: readonly UiMessage[];
+	/** 标题是否仍是默认值。 */
+	isDefaultTitle: boolean;
+	/** 临时对话不落盘。 */
+	isEphemeral?: boolean;
+	/** 已有引擎会话 id（有则 resume，无则 create）。 */
+	hasDriverSessionId: boolean;
+	/** 上一轮遗留的「需要重建上下文」标记。 */
+	pendingContextRebuild?: boolean;
+	/** 调用方已经算好的重建上下文（优先于按转录重算）。 */
+	rebuiltContext: string;
+	/** 已物化的附件数（>0 才追加附件卡）。 */
+	attachmentCount: number;
+}
+
+/** 调用方按字段执行；判定（标题、上下文、落盘、草稿、广播）都在这里。 */
+export interface IngestPlan {
+	/** 要落的新标题；null = 不改标题。 */
+	title: string | null;
+	/** 本轮提示词前要拼的上下文前缀（"" = 不拼）。 */
+	rebuiltContext: string;
+	/** 消费掉 `pendingContextRebuild` 标记。 */
+	clearPendingContextRebuild: boolean;
+	/** 追加附件卡。 */
+	appendAttachmentCards: boolean;
+	/** 落盘对话。 */
+	saveConversation: boolean;
+	/** 清掉输入草稿。 */
+	clearDraft: boolean;
+	/** 广播会话列表。 */
+	emitConversations: boolean;
+	/** 标题变了要刷新侧栏。 */
+	refreshSessions: boolean;
+}
+
+export function planIngest(input: IngestPlanInput): IngestPlan {
+	const hasUserMessages = input.messages.some((m) => m.role === "user");
+	const trimmed = input.text.trim().replace(/\s+/g, " ");
+	const title =
+		input.isDefaultTitle && !hasUserMessages && trimmed
+			? trimmed.length > 30
+				? `${trimmed.slice(0, 30)}…`
+				: trimmed
+			: null;
+	const rebuiltContext =
+		input.rebuiltContext ||
+		(!input.hasDriverSessionId && input.pendingContextRebuild && input.messages.length > 0
+			? buildRebuiltContext(input.messages)
+			: "");
+	return {
+		title,
+		rebuiltContext,
+		clearPendingContextRebuild: input.pendingContextRebuild === true,
+		appendAttachmentCards: input.attachmentCount > 0,
+		saveConversation: !input.isEphemeral,
+		clearDraft: true,
+		emitConversations: true,
+		refreshSessions: title !== null,
 	};
 }

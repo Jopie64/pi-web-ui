@@ -5,6 +5,14 @@ import { dirname, join } from "node:path";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
+// vitest 5 的 json reporter 默认把报告写进 `.vitest/json/output.json`；宿主验收
+// 用 `vitest run --reporter=json` 并从 stdout 读 JSON。只在显式请求 json reporter
+// 时改为输出到 stdout，日常 `npm test` 仍是默认 reporter。
+const jsonReporterRequested = /(?:^|\s)--reporter(?:=|\s+)json(?:\s|$)/.test(process.argv.join(" "));
+const reporters: [string, Record<string, unknown>][] | undefined = jsonReporterRequested
+	? [["json", { stdout: true }]]
+	: undefined;
+
 // 新测试体系（重构期重建）：测试跟着被测模块走（`<module>.test.ts` 就近放）。
 // 旧的全量套件冻结在 tests-archive/，默认不跑、不参与 typecheck（见 docs/project-outline.md §5）。
 export default defineConfig({
@@ -16,6 +24,7 @@ export default defineConfig({
 		},
 	},
 	test: {
+		...(reporters ? { reporters } : {}),
 		include: ["**/*.test.ts"],
 		exclude: ["**/node_modules/**", "**/dist/**", "tests-archive/**"],
 		environment: "node",
