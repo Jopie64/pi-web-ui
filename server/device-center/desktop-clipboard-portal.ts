@@ -1,9 +1,9 @@
-import { clipboardBrowserBridge } from "./desktop-clipboard-bridge.js";
-import { manualClipboardControls } from "./desktop-clipboard-manual.js";
-import { clipboardDialog } from "./desktop-clipboard-dialog.js";
+import { clipboardBrowserBridge } from "../../shared/desktop-clipboard-bridge.js";
+import { manualClipboardControls } from "../../shared/desktop-clipboard-manual.js";
+import { clipboardDialog } from "../../shared/desktop-clipboard-dialog.js";
 
-import { desktopPreferences } from "./desktop-preferences.js";
-import { clipboardStatus } from "./desktop-clipboard-status.js";
+import { desktopPreferences } from "../../shared/desktop-preferences.js";
+import { clipboardStatus } from "../../shared/desktop-clipboard-status.js";
 
 export function desktopClipboardPortalScript(localPath?: string, scope?: string) {
 	return String.raw`

@@ -1,11 +1,11 @@
-import { readTextQuote } from "../../server/text-quote.js";
-import type { AttachmentCardDetails } from "../../server/core/runtime/contracts/attachment-cards.js";
+import { readTextQuote } from "../../shared/text-quote.js";
+import type { AttachmentCardDetails } from "../../shared/attachment-cards.js";
 import { attachmentKind } from "./attachment-card";
 
 export interface EditPromptAttachment {
 	path: string;
 	mode?: "inline" | "reference" | "lines" | "page" | "conversation" | "quote" | "canvas" | "terminal";
-	quote?: import("../../server/protocol.js").TextQuote;
+	quote?: import("../../shared/protocol.js").TextQuote;
 	terminalId?: string;
 	conversationId?: string;
 	sessionPath?: string;

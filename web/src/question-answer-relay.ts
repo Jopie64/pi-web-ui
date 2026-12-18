@@ -1,4 +1,4 @@
-import type { ClientMessage } from "../../server/protocol.js";
+import type { ClientMessage } from "../../shared/protocol.js";
 import { appSend } from "./app-globals";
 
 function keyOf(id: string, owner?: string): string {

@@ -4,7 +4,7 @@ import {
 	filterToolsByPreset,
 	lazyLoadingDisabledTools,
 	type ActiveToolSet,
-} from "../../tool-catalog.js";
+} from "../../../../../shared/tool-catalog.js";
 import { isNeverLazyTool, LOAD_TOOLS_TOOL_NAME } from "../../tool-names.js";
 import { isToolDefinitelyNonReadOnly } from "../../plan-mode.js";
 import { lazyEffectiveOf, lazyOnDemandOf, loadedLazyToolsOf, markLazyToolsLoaded } from "./lazy-state.js";

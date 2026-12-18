@@ -86,7 +86,7 @@ bootAction.classList.add("pb-boot-action");
 /**
  * “本机还没有内核”时的修复出口（纯壳包首次启动）：安装内核 / 安装 Node / 重试。
  * 三个动作全走已有的内核通道（`kernel.upgrade` = npm i -g + 重启，`kernel.installNode` = winget/brew），
- * 不另开一套：同一件事只能有一个实现（`docs/architecture-kernel.md` §纯壳包）。
+ * 不另开一套：同一件事只能有一个实现（`docs/archive/architecture-kernel.md` §纯壳包）。
  */
 const bootRepair = element("div", "pb-boot-actions");
 bootRepair.hidden = true;

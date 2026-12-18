@@ -1,4 +1,4 @@
-import type { SandboxInfo, UiState, WorktreeInfo } from "../../protocol.js";
+import type { SandboxInfo, UiState, WorktreeInfo } from "../../../../../shared/protocol.js";
 import type {
 	SnapshotConversationView,
 	SnapshotEnvView,

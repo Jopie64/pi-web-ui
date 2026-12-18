@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { ModelRuntime as SdkModelRuntime, type ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { ModelAdminService } from "./model-admin.js";
 import type { ModelAdminPort } from "./core/runtime/contracts/model-admin.js";
-import type { ServerMessage } from "./protocol.js";
+import type { ServerMessage } from "../shared/protocol.js";
 
 export interface CoreModelAdminSinks {
 	/** 一帧发给所有已连接的客户端（模型管理是进程级能力，老实现也是单一 active socket）。 */

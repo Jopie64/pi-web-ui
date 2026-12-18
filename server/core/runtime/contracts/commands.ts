@@ -56,7 +56,7 @@ export interface SlashCommandsPort {
  * （扩展命令与提示词模板只能从会话上读，故由组合根注入）。
  */
 export interface SlashCommandSinks {
-	emit(msg: import("../protocol.js").ServerMessage): void;
+	emit(msg: import("../../../../shared/protocol.js").ServerMessage): void;
 	cwd(): string;
 	getSession(): unknown;
 	/**

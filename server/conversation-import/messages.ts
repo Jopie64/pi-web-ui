@@ -1,4 +1,4 @@
-import type { UiContentBlock, UiMessage } from "../protocol.js";
+import type { UiContentBlock, UiMessage } from "../../shared/protocol.js";
 import { cleanTranscriptUserText } from "../core/runtime/injected-prompt.js";
 import { stripAnsi } from "./jsonl.js";
 

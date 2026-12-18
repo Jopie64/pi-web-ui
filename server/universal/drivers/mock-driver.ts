@@ -1,5 +1,5 @@
 import { BaseAgentDriver, type AgentCapabilities, type AgentEventSink } from "../driver-base.js";
-import type { PromptAttachment, SlashCommandInfo } from "../../protocol.js";
+import type { PromptAttachment, SlashCommandInfo } from "../../../shared/protocol.js";
 
 export class MockAgentDriver extends BaseAgentDriver {
 	readonly id = "mock";

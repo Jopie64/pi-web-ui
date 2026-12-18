@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import type { CanvasGraph, CanvasRunInput, CanvasTriggerSource } from "../protocol.js";
+import type { CanvasGraph, CanvasRunInput, CanvasTriggerSource } from "../../shared/protocol.js";
 import type { CanvasOrchestrator } from "./canvas-orchestrator.js";
 import { loadCanvasGraph } from "./canvas-store.js";
 import { assertCanvasGraph, assertCanvasRunInput } from "./canvas-validation.js";

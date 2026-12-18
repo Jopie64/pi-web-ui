@@ -5,7 +5,7 @@
  * 或**运行时分发口**（计划写入）。规则与理由都写在这里，`engine-sessions` 只递上下文。
  */
 import type { HostToolPorts } from "../contracts/host-tools.js";
-import type { PlanState, PlanStep } from "../protocol.js";
+import type { PlanState, PlanStep } from "../../../../shared/protocol.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import { makePlanUpdateTool } from "../adapters/tools/plan-update.js";
 import { makeCommunicateToolFor, type CommunicationHostBundle } from "./communication-host.js";

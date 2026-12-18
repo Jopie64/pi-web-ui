@@ -1,7 +1,7 @@
 import { collectInstalledEngineTargets } from "./engine-probe.js";
 import type { ServerLang } from "./i18n.js";
 import { checkPluginUpdates, type PluginUpdateInfo } from "./plugin-updater.js";
-import type { ServerMessage, UiPluginUpdateInfo } from "./protocol.js";
+import type { ServerMessage, UiPluginUpdateInfo } from "../shared/protocol.js";
 import { isBundledInUse, sdkCopies } from "./sdk-origin.js";
 import {
 	WEBUI_PACKAGE,

@@ -153,7 +153,7 @@ function GroupRoom({
 	const sending = useRef(false);
 	useEffect(() => {
 		const token = ++generation.current;
-		const progress = new Map<string, import("../../../server/protocol").DeviceTaskProgress>();
+		const progress = new Map<string, import("../../../shared/protocol").DeviceTaskProgress>();
 		let stream: (() => void) | null = null;
 		let connected = false;
 		let dirty = false;

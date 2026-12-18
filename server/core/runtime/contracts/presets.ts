@@ -1,4 +1,4 @@
-import type { UiState } from "../protocol.js";
+import type { UiState } from "../../../../shared/protocol.js";
 
 /** 快照里的 agent 预设面：形状取协议单源（`state.agentPreset`），不另抄一份。 */
 export type SnapshotAgentPresetView = NonNullable<UiState["agentPreset"]>;

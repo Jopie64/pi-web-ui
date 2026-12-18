@@ -18,7 +18,7 @@ import { getSharedMemoryService, normalizeMemoryScope, type MemoryService } from
  * 这里所有变更走"索引原子写 → 重渲染投影"，MD 永远是视图；手改 MD 会被下一次渲染覆盖，
  * 因此对外只暴露工具/UI 两个写入口。
  *
- * 三条硬规范（`docs/agent-bot-design.md` §7）在这里落地为代码，不靠提示词：
+ * 三条硬规范（`docs/archive/agent-bot-design.md` §7）在这里落地为代码，不靠提示词：
  *   1. scope 决定路径，越界即拒；
  *   2. 容量/条数/机密/去重/冲突逐项校验，失败不动文件；
  *   3. 来源由服务端推导，模型无法自称"用户说的"。

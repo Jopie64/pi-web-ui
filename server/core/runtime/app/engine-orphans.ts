@@ -2,7 +2,7 @@ import type { ClientRuntime } from "./client-runtime.js";
 import type { FrameSender } from "./core-engine.js";
 import { pickAdoptableOrphan, type OrphanCandidate } from "../orphan-manager.js";
 import { isOrphanAdoptionExcludedClientId } from "../client-id-utils.js";
-import { isDefaultConversationTitle } from "../conversation-rows.js";
+import { isDefaultConversationTitle } from "../../../../shared/conversation-rows.js";
 import { conversationHasContent } from "./conversation-content.js";
 import type { AskUserWaiter, createApprovalWaiter } from "../domains/interactions/index.js";
 

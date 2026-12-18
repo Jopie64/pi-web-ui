@@ -1,9 +1,9 @@
-import { desktopFilesPortalScript } from "./desktop-files-bridge.js";
+import { desktopFilesPortalScript } from "../../shared/desktop-files-bridge.js";
 import { browserPeerParentScript, browserPeerChildScript } from "./browser-peer-client.js";
 import { desktopDisplayPortalScript } from "./desktop-display-portal.js";
-import { clipboardDialogCss } from "./desktop-clipboard-dialog.js";
-import { manualClipboardCss } from "./desktop-clipboard-manual.js";
-import { desktopPreferencesPortalScript } from "./desktop-preferences.js";
+import { clipboardDialogCss } from "../../shared/desktop-clipboard-dialog.js";
+import { manualClipboardCss } from "../../shared/desktop-clipboard-manual.js";
+import { desktopPreferencesPortalScript } from "../../shared/desktop-preferences.js";
 import { desktopClipboardPortalScript } from "./desktop-clipboard-portal.js";
 import { desktopPopupBridge } from "./desktop-popup-bridge.js";
 import { createHash, randomBytes } from "node:crypto";

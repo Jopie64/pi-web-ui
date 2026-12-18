@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
-import { CHROME_PATH } from "./tests/lib/chrome.mjs";
+import { CHROME_PATH } from "./tests-archive/lib/chrome.mjs";
 
 export default defineConfig({
-	testDir: "./tests/e2e-pw",
+	testDir: "./tests-archive/e2e-pw",
 	outputDir: ".scratch/test-results",
 	timeout: 60_000,
 	expect: { timeout: 10_000 },

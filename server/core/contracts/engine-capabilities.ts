@@ -12,7 +12,7 @@
  * 位置：`server/core/contracts/` —— 引擎、宿主、设置页共用；`server/core/runtime/engine-capabilities.ts`
  * 只是 re-export 垫片（守卫：`tests/unit/keel-contracts.test.ts`）。
  */
-import type { AgentEngineCapabilities } from "./protocol.js";
+import type { AgentEngineCapabilities } from "../../../shared/protocol-contracts.js";
 
 export const DEFAULT_PI_CAPABILITIES: Readonly<AgentEngineCapabilities> = Object.freeze({
 	remoteSsh: true,

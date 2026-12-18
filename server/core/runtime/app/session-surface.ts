@@ -86,7 +86,9 @@ export interface SessionSurfaceOptions {
 	/** 该转录是否已通过 `sessions` 帧发给客户端（只有确认客户端有历史行，才把 `rowKind` 交给历史行）。 */
 	hasSentHistoryRow?(sessionFile: string): boolean;
 	/** CLI 对话的实时投影（配置 / 终端 id / 状态）：`conversations` 帧用它把运行中的 CLI 行画对。 */
-	nativeCliOf?(conversationId: ConversationId): import("../protocol.js").NativeCliConversation | undefined;
+	nativeCliOf?(
+		conversationId: ConversationId,
+	): import("../../../../shared/protocol.js").NativeCliConversation | undefined;
 	/** 允许打开哪些转录（缺省 fail-closed）。 */
 	isAllowedPath?(path: string): boolean;
 	notice(level: "info" | "warning" | "error", text: string, textEn: string): void;
@@ -103,7 +105,7 @@ export interface SessionSurfaceOptions {
 	/** 某对话当前是否有问卷在等待。 */
 	hasQuestionOf?(conversationId: ConversationId): boolean;
 	/** 外部运行中行（跨客户端 / 离线行）。 */
-	elsewhere?(): readonly import("../protocol.js").ElsewhereRunning[];
+	elsewhere?(): readonly import("../../../../shared/protocol.js").ElsewhereRunning[];
 	/** 客户端通道是否已关（关了就只算账不出帧）。 */
 	isClosed(): boolean;
 	/**

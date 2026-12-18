@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, statSync } from "node:fs";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
-import type { PromptAttachment, UiMessage } from "../protocol.js";
+import type { PromptAttachment, UiMessage } from "../../shared/protocol.js";
 import { readSkillInstruction, type DiscoveredSkill } from "../skill-discovery.js";
 import { isRemoteWorkspaceUri } from "../remote-ssh-service.js";
 import { CLIENT_ID_PATTERN, saveUpload, uploadsRoot } from "../uploads.js";
-import { attachmentCardDetails } from "../core/runtime/contracts/attachment-cards.js";
+import { attachmentCardDetails } from "../../shared/attachment-cards.js";
 
 export function formatUnavailableCanvasReference(att: PromptAttachment): string {
 	const escape = (s: string) =>

@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { getAgentDir, ModelRuntime } from "@earendil-works/pi-coding-agent";
-import type { ModelInfo } from "./protocol.js";
+import type { ModelInfo } from "../shared/protocol.js";
 
 export interface GroupRouterModelDirectory {
 	getGroupRouterModelRuntime(signal: AbortSignal): Promise<ModelRuntime>;

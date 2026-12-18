@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { createZstdDecompress } from "node:zlib";
 import type { Readable } from "node:stream";
-import type { UiContentBlock, UiMessage } from "../../protocol.js";
+import type { UiContentBlock, UiMessage } from "../../../shared/protocol.js";
 import { ImportedMessages, argumentsText, cleanImportedUserText } from "../messages.js";
 import { asArray, asRecord, asString, pathKind, summarize, toMillis } from "../jsonl.js";
-import type { ImportSessionMeta, ImportSource } from "../types.js";
+import type { ImportSessionMeta, ImportSource } from "../../../shared/conversation-import-types.js";
 
 /** DSH 的会话根：`~/.dsh/sessions/<项目 slug>/<sessionId>/session.v4.jsonl[.zstd]`。 */
 export function dshHome(): string {

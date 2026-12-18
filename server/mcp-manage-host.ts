@@ -1,7 +1,7 @@
 import type { McpManageToolHost } from "./mcp-agent-tool.js";
 import type { McpBridge } from "./mcp-bridge.js";
 import { checkMcpServer, deleteMcpServer, installMcpServer, listAllMcpServers } from "./mcp-manager.js";
-import type { McpScope } from "./protocol.js";
+import type { McpScope } from "../shared/protocol.js";
 
 /**
  * `mcp_manage` 的宿主实现工厂（**按引擎各建一份，不共用实例**）。

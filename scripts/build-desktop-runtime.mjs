@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 打运行时归档 + 写清单 + 签名（P1）。设计见 docs/architecture-desktop-runtime.md §五 §十二。
+// 打运行时归档 + 写清单 + 签名（P1）。设计见 docs/archive/architecture-desktop-runtime.md §五 §十二。
 //
 // 用法：
 //   node scripts/build-desktop-runtime.mjs --platform win32 --arch x64 --out release/runtime
@@ -28,7 +28,7 @@ if (!manifestModule) throw new Error("缺少 dist/desktop/runtime-manifest.js，
 const { parseRuntimeManifest, RUNTIME_ALLOWED_TOP_LEVEL } = manifestModule;
 
 // 运行时自带的小资源：缺了会"能起来但功能残"（主题、插件市场、插件 SDK、插件文档）。
-// `bin/`（ffmpeg / codec / p2p）属于 natives 载荷，P2 还没下发，见 docs/architecture-desktop-runtime.md。
+// `bin/`（ffmpeg / codec / p2p）属于 natives 载荷，P2 还没下发，见 docs/archive/architecture-desktop-runtime.md。
 const DEFAULT_INCLUDE = [
 	"dist/server",
 	"dist/shared",
@@ -36,7 +36,7 @@ const DEFAULT_INCLUDE = [
 	"themes",
 	"plugin-sdk",
 	"plugins/catalog.json",
-	"docs/architecture-plugins.md",
+	"docs/archive/architecture-plugins.md",
 	"node_modules",
 	"package.json",
 ];

@@ -9,7 +9,7 @@ import type {
 	SubagentSteerReceipt,
 	SubagentToolHost,
 } from "../../subagents.js";
-import type { QuestionAnswer, UiQuestion } from "../../protocol.js";
+import type { QuestionAnswer, UiQuestion } from "../../../../../shared/protocol.js";
 import type { SettleWaitResult, SubagentRegistry } from "./registry.js";
 
 /** 老宿主那串位置参数在这里合成一个对象：漏传任何一项（persist / thinking / isolation / extra）都是静默丢行为。 */

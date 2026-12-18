@@ -8,7 +8,7 @@
  * 纯函数，不碰 IO、不抛错。
  */
 import { bgJobRow, bgJobStatusOf, type BgJobRowInput } from "./bg-job-row.js";
-import { BG_TASK_NOTIFICATION_TYPE, type BgJobRow } from "./protocol-background.js";
+import { BG_TASK_NOTIFICATION_TYPE, type BgJobRow } from "../../../shared/protocol-background.js";
 
 export interface BgJobNotice {
 	/** custom 消息的 `customType`（与前端 `collectBgTasks` 同一个字）。 */

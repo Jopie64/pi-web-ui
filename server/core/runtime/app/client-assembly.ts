@@ -25,7 +25,7 @@ import { renameSessionFile } from "../adapters/sdk/session-info.js";
 import { createTerminalHost } from "../domains/terminals/index.js";
 import type { SubagentRuntime } from "./subagent-runtime.js";
 import { DEFAULT_PI_CAPABILITIES } from "../engine-capabilities.js";
-import type { ElsewhereRunning, ServerMessage } from "../protocol.js";
+import type { ElsewhereRunning, ServerMessage } from "../../../../shared/protocol.js";
 import type { SnapshotDeliveryOptions, SnapshotProduct } from "../contracts/snapshot-view.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import { ClientRuntime } from "./client-runtime.js";

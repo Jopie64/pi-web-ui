@@ -6,7 +6,7 @@ import type {
 	DeviceExecutionMode,
 	DeviceWorkContract,
 	DeviceWorkContractInput,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 
 const COMMIT_SHA_REGEX = /^[0-9a-fA-F]{40}$/;
 const HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;

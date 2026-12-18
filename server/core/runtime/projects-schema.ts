@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { EngineId } from "./protocol.js";
+import type { EngineId } from "../../../shared/protocol.js";
 import type { ClientSettings, SettingsPreset } from "./settings-schema.js";
 
 /** 一次扫盘最多记多少个最近项目（老实现 `ensureProjectsCache` 的上限）。 */

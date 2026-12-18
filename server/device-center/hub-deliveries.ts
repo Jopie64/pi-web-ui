@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { DeviceDelivery, DeviceDeliveryCheck, DeviceReview } from "../protocol.js";
+import type { DeviceDelivery, DeviceDeliveryCheck, DeviceReview } from "../../shared/protocol.js";
 import { hashSecret, type Bot, type HubState } from "./store.js";
 import { assertDeliveryAuthority, assertNoApplyingIntegration, deriveArtifactSubject } from "./delivery-authority.js";
-import { artifactRefsMatch, deliveryReviewMatches } from "./delivery-subject.js";
+import { artifactRefsMatch, deliveryReviewMatches } from "../../shared/delivery-subject.js";
 import { hasVerifiedIntegration } from "./integration-verification.js";
 
 function fail(status: number, message: string): never {

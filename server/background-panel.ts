@@ -12,7 +12,7 @@
  */
 import { BackgroundRows, resolveCleanupThresholdMs } from "./bg-servers.js";
 import type { BackgroundPanelTasks } from "./background-task-service.js";
-import type { BgServer, ServerMessage } from "./protocol.js";
+import type { BgServer, ServerMessage } from "../shared/protocol.js";
 
 export interface BackgroundPanelOptions {
 	clientId: string;

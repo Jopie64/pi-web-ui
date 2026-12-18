@@ -2,7 +2,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { piSessionsRoot, readCwdFromSessionHeader } from "./session-search.js";
 import { lastUserMessageAt } from "./core/runtime/domains/history/edited-at.js";
-import type { EngineId, SessionSummary } from "./protocol.js";
+import type { EngineId, SessionSummary } from "../shared/protocol.js";
 import type { UnifiedSessionIndex } from "./unified-sessions.js";
 import type { UniversalConversation } from "./universal/universal-types.js";
 

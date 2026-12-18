@@ -1380,6 +1380,7 @@
 		"termDockRight": "Dock right",
 		"termDockDragTip": "Drag the terminal panel to the left, right, or bottom",
 		"termTabDragTip": "Drag to reorder terminal tabs",
+		"termLinkReconnecting": "Connection lost — reconnecting. Keystrokes are queued.",
 		"termCloseRunningConfirm": "Terminal “{name}” is still running. Close it?",
 		"noTerminal": "아직 터미널이 없어요",
 		"exited": "(종료됨{code})",

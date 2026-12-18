@@ -1,5 +1,5 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import type { GoalHistoryEntry, PlanStep } from "./protocol.js";
+import type { GoalHistoryEntry, PlanStep } from "../shared/protocol.js";
 import { runGit } from "./git-run.js";
 
 /**

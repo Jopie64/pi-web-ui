@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import type { DeviceTaskProgress } from "../protocol.js";
+import type { DeviceTaskProgress } from "../../shared/protocol.js";
 import type { DeviceHubStore } from "./store.js";
 import { projectTaskActivity, validTaskProgress } from "./task-progress.js";
 import type { createTaskJournalManager } from "./task-journal.js";

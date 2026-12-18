@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstat, mkdir, open, opendir, readFile, rename, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { publishFileExclusive } from "../atomic-file.js";
-import type { DevicePublishIntent, DevicePublishReceipt, DevicePublishStop } from "../protocol.js";
+import type { DevicePublishIntent, DevicePublishReceipt, DevicePublishStop } from "../../shared/protocol.js";
 import { validatePublishIntent } from "./publish-intent.js";
 import { canonicalizeJson } from "./work-contract.js";
 

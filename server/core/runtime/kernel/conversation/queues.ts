@@ -4,8 +4,8 @@ import {
 	removeQueuedEntry,
 	toQueuedPromptItems,
 	type QueuedMessageEntry,
-} from "../../queue-utils.js";
-import type { QueuedPromptItem } from "../../protocol.js";
+} from "../../../../../shared/queue-utils.js";
+import type { QueuedPromptItem } from "../../../../../shared/protocol.js";
 
 export type QueueKind = "steer" | "followUp";
 

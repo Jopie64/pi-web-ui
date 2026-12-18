@@ -16,7 +16,7 @@
  * 现在面板只聚合两类**确定性事实**：`job` 行（注册表登记）与 `plugin` 行（插件自报）。
  * 远程工作区与外部引擎的常驻命令走 `terminal`（PTY，含 remote keep-alive），不进这个面板。
  */
-import type { BgServer, ServerMessage } from "./protocol.js";
+import type { BgServer, ServerMessage } from "../shared/protocol.js";
 
 /** 自动清理节拍：只做「按阈值删已结束的 job 记录」，不再扫端口。 */
 const BG_CLEANUP_TICK_MS = 30_000;

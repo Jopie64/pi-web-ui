@@ -11,7 +11,7 @@
  */
 import { isPseudoClientId, isUnattendedClientId } from "../core/runtime/client-id-utils.js";
 import { normalizePathKey } from "../client-state.js";
-import type { ElsewhereRunning } from "../protocol.js";
+import type { ElsewhereRunning } from "../../shared/protocol.js";
 import type { UniversalConversation } from "./universal-types.js";
 import { UniversalSession } from "./universal-session.js";
 

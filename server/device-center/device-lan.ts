@@ -1,5 +1,5 @@
 import { randomBytes, constants } from "node:crypto";
-import { desktopDownloadLimit } from "./desktop-files-protocol.js";
+import { desktopDownloadLimit } from "../../shared/desktop-files-protocol.js";
 import http, { type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import https from "node:https";
 import { isIPv4, type Socket } from "node:net";

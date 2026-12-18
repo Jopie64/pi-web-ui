@@ -3,7 +3,7 @@
 # mobile/local-engine
 
 手机本机引擎（Android）：APK 内自带 Linux rootfs + Node + pi-web-ui，前台服务托管，proot 免 root 运行。
-设计文档与事实源：[`docs/mobile-local-engine.md`](../../../docs/mobile-local-engine.md)。
+设计文档与事实源：[`docs/archive/mobile-local-engine.md`](../../../docs/archive/mobile-local-engine.md)。
 
 ## 目录
 

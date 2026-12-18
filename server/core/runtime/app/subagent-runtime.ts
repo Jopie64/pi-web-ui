@@ -16,7 +16,7 @@ import { getSubagentLedger } from "../subagent-ledger.js";
 import { collectTranscriptFacts, verifyEvidence } from "../subagent-evidence.js";
 import { conversationCommunication } from "../conversation-communication.js";
 import { communicateFrom, type CommunicationHostBundle } from "./communication-host.js";
-import { createSubagentNotices, type SubagentNoticeItem } from "../subagent-notices.js";
+import { createSubagentNotices, type SubagentNoticeItem } from "../../../../shared/subagent-notices.js";
 import { createSubagentSettlement } from "./subagent-settlement.js";
 import { isRunKind, type Conversation } from "../kernel/conversation/index.js";
 import type { ClientRuntime } from "./client-runtime.js";
@@ -412,7 +412,7 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		selfId: () => runtime.activeConversationId(),
 		/**
 		 * 完成登记：证据先与本会话转录对账（`collectTranscriptFacts` + `verifyEvidence`），
-		 * 硬矛盾就驳回并让子代理先修正——不接受自述（见 docs/architecture-runtime.md 的证据一节）。
+		 * 硬矛盾就驳回并让子代理先修正——不接受自述（见 docs/archive/architecture-runtime.md 的证据一节）。
 		 */
 		complete: async (convId, summary, evidence) => {
 			const owner = ownerOf(convId);

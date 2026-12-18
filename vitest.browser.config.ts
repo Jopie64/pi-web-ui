@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 import { playwright } from "@vitest/browser-playwright";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { CHROME_PATH } from "./tests/lib/chrome.mjs";
+import { CHROME_PATH } from "./tests-archive/lib/chrome.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
@@ -18,8 +18,8 @@ export default defineConfig({
 		__BUILD_ID__: JSON.stringify("vitest-browser"),
 	},
 	test: {
-		include: ["tests/browser/**/*.browser.test.ts"],
-		setupFiles: ["tests/browser/setup-locale.ts"],
+		include: ["tests-archive/browser/**/*.browser.test.ts"],
+		setupFiles: ["tests-archive/browser/setup-locale.ts"],
 		testTimeout: 30_000,
 		hookTimeout: 30_000,
 		browser: {

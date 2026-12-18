@@ -1,7 +1,7 @@
 import type { PluginAgentTool } from "../../contracts/plugin.js";
 import { pluginToolToDefinition } from "../../agent-formatters.js";
 import { normalizeDisabledPluginTools } from "../../settings-normalize.js";
-import { presetAllowsPluginTools } from "../../tool-catalog.js";
+import { presetAllowsPluginTools } from "../../../../../shared/tool-catalog.js";
 
 /**
  * 插件（含 MCP 项目）注册给智能体的工具 → 会话工具表里的一份定义。

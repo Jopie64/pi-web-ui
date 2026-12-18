@@ -1,5 +1,5 @@
-import { CanvasRuntimeError } from "./canvas-runtime-messages.js";
-import type { CanvasEdge, CanvasGraph, CanvasNode } from "../protocol.js";
+import { CanvasRuntimeError } from "../../shared/canvas-runtime-messages.js";
+import type { CanvasEdge, CanvasGraph, CanvasNode } from "../../shared/protocol.js";
 
 export class CanvasExecutionQueue {
 	private active = 0;

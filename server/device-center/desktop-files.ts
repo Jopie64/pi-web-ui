@@ -6,8 +6,8 @@ import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rename, rm, statfs, type FileHandle } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import * as tar from "tar";
-import { clipboardName } from "./desktop-clipboard-protocol.js";
-import { DESKTOP_FILE_LIMITS as limits, fileChunkCrc } from "./desktop-files-protocol.js";
+import { clipboardName } from "../../shared/desktop-clipboard-protocol.js";
+import { DESKTOP_FILE_LIMITS as limits, fileChunkCrc } from "../../shared/desktop-files-protocol.js";
 import { desktopFilePaths, publishDesktopFiles, type PublishedFile } from "./desktop-files-fs.js";
 
 type Entry = {

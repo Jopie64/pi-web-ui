@@ -1,6 +1,6 @@
 import { promises as fsPromises } from "node:fs";
 import { join } from "node:path";
-import type { NativeCliConfig } from "../../protocol.js";
+import type { NativeCliConfig } from "../../../../../shared/protocol.js";
 import { mapSessionsConcurrent } from "../../session-scan.js";
 import { scanSessionListInfo, type SessionListInfo, type SessionListScanState } from "../../session-list-scan.js";
 import { compareText } from "./order.js";

@@ -1,10 +1,10 @@
-import type { ClientMessage, ServerMessage } from "../protocol.js";
+import type { ClientMessage, ServerMessage } from "../../shared/protocol.js";
 import { isSafeGraphId, listCanvasGraphs, loadCanvasGraph, saveCanvasGraph } from "./canvas-store.js";
 import { deleteCustomCard, listCustomCards } from "./canvas-cards.js";
 import type { CanvasOrchestrator } from "./canvas-orchestrator.js";
 import { assertCanvasGraph } from "./canvas-validation.js";
 import { validateDeviceProject } from "../device-center/workspaces.js";
-import { canvasErrorMessage, canvasRuntimeMessage } from "./canvas-runtime-messages.js";
+import { canvasErrorMessage, canvasRuntimeMessage } from "../../shared/canvas-runtime-messages.js";
 
 export function handleCanvasMessage(
 	msg: ClientMessage,

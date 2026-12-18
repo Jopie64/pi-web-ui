@@ -1,7 +1,7 @@
 import type { Express, Request, Response } from "express";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
-import type { QuickAskMessage, QuickAskStreamEvent } from "./protocol.js";
+import type { QuickAskMessage, QuickAskStreamEvent } from "../shared/protocol.js";
 import { isQuickAskModel, normalizeQuickAskSettings, type QuickAskSettings } from "./quick-ask-settings.js";
 import { modelSessionId } from "./model-session.js";
 import {

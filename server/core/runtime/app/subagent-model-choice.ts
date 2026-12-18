@@ -5,7 +5,7 @@
  * 这样思考强度才能按新模型能力收敛。
  */
 import type { SubagentSpawnSpec, SubagentTemplateInfo } from "../domains/subagents/host.js";
-import { isThinkingLevel } from "../thinking-levels.js";
+import { isThinkingLevel } from "../../../../shared/thinking-levels.js";
 import { parseModelId } from "../domains/models/project-memory.js";
 import { applySubagentModelPolicy, normalizeSubagentModelId } from "../subagent-model-policy.js";
 import type { TurnCapableSession } from "../contracts/session.js";

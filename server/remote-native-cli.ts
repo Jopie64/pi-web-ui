@@ -7,7 +7,7 @@ import {
 	claudeSettingsRemotePath,
 	type NativeCliModelConnection,
 } from "./native-cli-model.js";
-import type { NativeCliConfig } from "./protocol.js";
+import type { NativeCliConfig } from "../shared/protocol.js";
 import { shellQuotePosix, type RemoteSshService } from "./remote-ssh-service.js";
 
 export interface RemoteNativeCliAvailability {

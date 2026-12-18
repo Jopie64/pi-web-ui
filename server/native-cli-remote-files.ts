@@ -4,7 +4,7 @@ import { open, realpath, stat } from "node:fs/promises";
 import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 import { formatCliFileTarget, MAX_NATIVE_CLI_PASTE, sanitizeNativeCliPaste } from "./native-cli.js";
 import { isUploadDataTooLong, uploadLimitBytes, type UploadLimits } from "./payload-limits.js";
-import type { PromptAttachment } from "./protocol.js";
+import type { PromptAttachment } from "../shared/protocol.js";
 import { parseRemoteWorkspaceUri, shellQuotePosix, type RemoteSshService } from "./remote-ssh-service.js";
 import { CLIENT_ID_PATTERN, uploadsRoot } from "./uploads.js";
 

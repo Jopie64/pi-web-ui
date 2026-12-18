@@ -1,5 +1,5 @@
 import { inflateRawSync } from "node:zlib";
-import type { PptxSlideImagePayload, PptxSlidePayload } from "./protocol.js";
+import type { PptxSlideImagePayload, PptxSlidePayload } from "../shared/protocol.js";
 
 const OFFICE_EXTS = new Set([".docx", ".xlsx", ".xlsm", ".pptx", ".pptm", ".ppsx", ".potx"]);
 

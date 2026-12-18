@@ -1,4 +1,4 @@
-import type { QueueMode } from "./protocol.js";
+import type { QueueMode } from "../../../shared/protocol.js";
 
 export type BgTaskWakeMode = "failures" | "batch" | "never";
 

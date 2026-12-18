@@ -7,7 +7,7 @@ import { normalizePathKey } from "./client-state.js";
 import { isConversationTool } from "./conversation-tool-names.js";
 import { pick, type ServerLang } from "./i18n.js";
 import { realPathOrNearest } from "./path-boundary.js";
-import type { SandboxInfo } from "./protocol.js";
+import type { SandboxInfo } from "../shared/protocol.js";
 
 export const SANDBOX_IGNORED_DIRS = new Set([
 	"node_modules",

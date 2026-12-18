@@ -8,7 +8,7 @@ import type {
 	DevicePublishObservation,
 	DevicePublishReceipt,
 	DevicePublishStop,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 import { buildPublishCommit, validatePublishIntent } from "./publish-intent.js";
 import {
 	appendPublicationJournal,

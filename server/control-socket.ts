@@ -2,7 +2,7 @@ import { createServer, createConnection, type Server, type Socket } from "node:n
 import { chmodSync, existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineService } from "./engine-service.js";
-import type { UiServiceInfo } from "./protocol.js";
+import type { UiServiceInfo } from "../shared/protocol.js";
 
 const CONTROL_PROBE_TIMEOUT_MS = 300;
 

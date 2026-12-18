@@ -24,7 +24,7 @@
  * - `onSpawn(pid)`：把 pid 交给调用方登记（并发互斥 / 事后核查），`close` 前不销毁。
  */
 import { spawn } from "node:child_process";
-import { launchSpawnOptions, tryResolveCommand, type CommandSpawnOptions } from "./command-spawn.js";
+import { launchSpawnOptions, tryResolveCommand, type CommandSpawnOptions } from "../shared/command-spawn.js";
 import { killPidTree, pidAlive } from "./process-utils.js";
 
 const DEFAULT_MAX_BYTES = 1024 * 1024;

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeJsonAtomic } from "../atomic-file.js";
-import type { CanvasCustomCard, CanvasNodeRole } from "../protocol.js";
+import type { CanvasCustomCard, CanvasNodeRole } from "../../shared/protocol.js";
 import { isSafeGraphId } from "./canvas-store.js";
 import { isCanvasEngineId } from "./canvas-engines.js";
 

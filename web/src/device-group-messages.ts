@@ -72,7 +72,7 @@ export type GroupMessage = {
 	sharedFrom?: { mode: "as_bot" | "as_forward"; sourceRoomId: string; botId: string; messageIds: string[] };
 };
 export type GroupTask = {
-	progress?: import("../../server/protocol").DeviceTaskProgress;
+	progress?: import("../../shared/protocol").DeviceTaskProgress;
 	attemptId?: string;
 	id: string;
 	deviceId: string;

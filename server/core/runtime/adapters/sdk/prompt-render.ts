@@ -1,6 +1,6 @@
 import type { InlineExtension, ToolInfo } from "@earendil-works/pi-coding-agent";
 import type { PromptRenderBinding } from "../../contracts/prompt-render.js";
-import { ALL_AGENT_TOOL_ENTRIES } from "../../tool-catalog.js";
+import { ALL_AGENT_TOOL_ENTRIES } from "../../../../../shared/tool-catalog.js";
 import { isRemoteWorkspaceUri, restoreWorkspaceUriFromSessionDir } from "../../remote-workspace.js";
 
 /**

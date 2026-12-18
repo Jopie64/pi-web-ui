@@ -19,17 +19,12 @@ files:
   - "!bin"
   - "!dist/server"
   - "!dist/packages"
-  # 例外：壳自己要用到的纯工具模块（命令解析、web-build 验收等），由 desktop-shell-closure 单测守卫。
-  # command-spawn 只依赖 native-cli-discovery（不再牵连 engine-cli / global-loader / run-process），
-  # 所以壳包里不再需要那几个内核模块（issue #1115 顺手收窄后的真实闭包）。
-  - dist/server/command-spawn.js
-  - dist/server/native-cli-discovery.js
-  - dist/server/web-build.js
+  # command-spawn / native-cli-discovery / web-build 已上收 dist/shared（dist/shared 整体进包）。
   - "!web/dist"
   - "!themes"
   - "!plugin-sdk"
   - "!plugins/catalog.json"
-  - "!docs/architecture-plugins.md"
+  - "!docs/archive/architecture-plugins.md"
   # >>> shell-deps（由 scripts/gen-shell-deps.mjs 生成，勿手改）
   # 内容 = 壳源码的 import 闭包 + 这些包的传递依赖；改了壳的 import 就重跑生成器。
   - node_modules/argparse/**

@@ -1,6 +1,6 @@
 import { CoreEngineNotReadyError } from "../../contracts/core-engine-errors.js";
 import type { McpOAuthMessage, PluginsPort } from "../../contracts/plugins.js";
-import type { McpScope, UiMcpServer } from "../../protocol.js";
+import type { McpScope, UiMcpServer } from "../../../../../shared/protocol.js";
 
 export interface PluginsHandlersOptions {
 	/** 缺省 = 未接：每个 handler 调到时同步抛 `CoreEngineNotReadyError`。thunk 是防循环装配。 */

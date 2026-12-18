@@ -18,7 +18,7 @@
 
 Office 支持文本/CSV 编辑，以及 DOCX/XLSX/PPTX 的只读内容预览；复杂排版、图片与公式计算不在当前预览范围。二进制文档不会被当作文本覆盖保存。本地文档必须先通过文件选择器打开。
 
-模块边界、权限和构建说明见 [内置浏览器架构](../docs/architecture-browser.md)。
+模块边界、权限和构建说明见 [内置浏览器架构](../docs/archive/architecture-browser.md)。
 
 ## 系统集成（默认浏览器 / 文件关联）
 
@@ -26,7 +26,7 @@ Windows 桌面版可在「设置 → 桌面应用 → 系统集成」把 pi 注�
 
 Windows 不允许程序自己改默认程序：注册只是让 pi 出现在「默认应用 / 打开方式」列表里，仍需用户在系统设置里选一次并确认，设置页的按钮会直接打开「默认应用」。双击关联文件后，PDF 用内置浏览器（Chromium 阅读器）打开，其余交给 Agent 页：有插件接管的由插件渲染，没有的走内置预览；文件在工作区外时，插件会弹一次目录授权。
 
-便携版换目录后启动会自动把注册项刷新到当前 exe。细节见 [系统集成架构](../docs/architecture-system-integration.md)。
+便携版换目录后启动会自动把注册项刷新到当前 exe。细节见 [系统集成架构](../docs/archive/architecture-system-integration.md)。
 
 ## 设备中心集成浏览器
 
@@ -71,7 +71,7 @@ open -a /Applications/keel.app
 | `KEEL_DESKTOP_URL`       | 仅开发模式可将窗口指向已有服务；打包版忽略，见下文联调方式                                            |
 | `KEEL_SDK=bundled`       | 强制使用自带 pi SDK；默认会在检测到机器上更新的 pi 副本时跟随，详情见 [环境变量](../docs/env-vars.md) |
 
-固定端口让 Chromium 的 Origin 保持稳定，有助于保留主题、面板宽度等 localStorage 设置；回落随机端口后，这些按 Origin 保存的界面状态可能不同。桌面 sidecar 固定监听 `127.0.0.1`；需要远程部署请参考[部署文档](../docs/deployment.md)。
+固定端口让 Chromium 的 Origin 保持稳定，有助于保留主题、面板宽度等 localStorage 设置；回落随机端口后，这些按 Origin 保存的界面状态可能不同。桌面 sidecar 固定监听 `127.0.0.1`；需要远程部署请参考[部署文档](../docs/archive/deployment.md)。
 
 - 与 CLI/网页版并用时，默认共享的 `~/.pi/agent` 包含会话记录，避免两个服务同时操作同一对话；要隔离可设置 `PI_CODING_AGENT_DIR`。不要让两个服务同时写同一 WebUI data-dir。
 - `browser_page` 依赖浏览器 page-picker 扩展，在 Electron 窗口中不可用；请在支持该扩展的浏览器中打开服务地址并授权页面。其他浏览器工具有各自的运行条件。
@@ -91,7 +91,7 @@ open -a /Applications/keel.app
 | `npm run desktop:dev` 等未打包运行                                             | 同上，提示用安装包                                    |
 | 设置了 `PI_DESKTOP_UPDATE_MODE=manual`                                         | 强制关闭应用内更新（排查问题时用；`auto` 可强行打开） |
 
-失败会分门别类，而不是一条英文错误：网络不可达 / feed 还没就绪（发布未完成）/ 没有写权限 / 磁盘满 / 系统拒绝签名。前两类可以直接重试，后三类引导去下载页换包（macOS 未签名产物首启需要右键打开）。细节见 [桌面应用内更新](../docs/architecture-desktop-update.md)。
+失败会分门别类，而不是一条英文错误：网络不可达 / feed 还没就绪（发布未完成）/ 没有写权限 / 磁盘满 / 系统拒绝签名。前两类可以直接重试，后三类引导去下载页换包（macOS 未签名产物首启需要右键打开）。细节见 [桌面应用内更新](../docs/archive/architecture-desktop-update.md)。
 
 `npm i -g pi-web-ui@latest` 更新的是全局 npm 包，不会替换桌面应用内部的 `dist/server`，两者在更新面板里是分开的两段。更新失败时，从 Release 下载对应平台的新包安装；先退出应用并备份 WebUI 数据目录及 Agent 目录。便携 ZIP 应按[便携版手动升级步骤](../launcher/README.md#升级与迁移)操作，避免更新后改变便携布局。
 
@@ -181,4 +181,4 @@ Electron 主进程（desktop/main.ts）
 
 Windows CI 已接入 SignPath，但签名步骤允许失败，且当前配置使用 `test-signing`；不能把所有 Release 产物视为已受信任签名。便携目录在签名替换安装器之前组装，也不能从安装器签名推断 ZIP 内应用的签名状态。
 
-本地 electron-builder 可通过 `CSC_LINK` 和 `CSC_KEY_PASSWORD` 提供签名证书。macOS 的 Developer ID 签名和公证需要相应 Apple 凭据与环境，例如 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；是否成功应检查构建输出及实际产物。SignPath 不替代 macOS 签名/公证，自签名证书也不等于获得系统信任。完整发布流程见[发布文档](../docs/release.md)。
+本地 electron-builder 可通过 `CSC_LINK` 和 `CSC_KEY_PASSWORD` 提供签名证书。macOS 的 Developer ID 签名和公证需要相应 Apple 凭据与环境，例如 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；是否成功应检查构建输出及实际产物。SignPath 不替代 macOS 签名/公证，自签名证书也不等于获得系统信任。完整发布流程见[发布文档](../docs/archive/release.md)。

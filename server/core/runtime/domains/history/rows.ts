@@ -1,6 +1,6 @@
 import type { ConversationId } from "../../contracts/ids.js";
 import type { ConversationKind } from "../../kernel/conversation/index.js";
-import { conversationRowKind, type ConversationRowKind } from "../../conversation-rows.js";
+import { conversationRowKind, type ConversationRowKind } from "../../../../../shared/conversation-rows.js";
 import { sameCwd } from "../../orphan-manager.js";
 import type { HistoryEntry } from "./list.js";
 import { compareText } from "./order.js";

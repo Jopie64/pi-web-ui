@@ -9,13 +9,13 @@
  * 这里只转出，面板行与聊天卡片由此不会再各写一份词表。
  */
 import type { BgJobReason } from "../core/runtime/bg-job-row.js";
-import type { BgJobStatus } from "../core/runtime/protocol.js";
+import type { BgJobStatus } from "../../shared/protocol.js";
 
 export type BgTaskStatus = BgJobStatus;
 /** 终态原因的词表单源在投影层（`bg-job-row.ts`）：注册表只负责把它当**事实**落盘。 */
 export type BgTaskReason = BgJobReason;
 
-export { JOB_TASK_PREFIX } from "../core/runtime/protocol.js";
+export { JOB_TASK_PREFIX } from "../../shared/protocol.js";
 
 /** running 之外都是终态；终态才写 `endTime`、才允许被清除。 */
 export function isTerminalStatus(status: BgTaskStatus): boolean {

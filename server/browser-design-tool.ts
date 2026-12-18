@@ -7,7 +7,7 @@ import {
 	type PageCallRequest,
 	type PageCallResult,
 } from "./browser-page-tool.js";
-import { BROWSER_DESIGN_TOOL_NAME } from "./tool-manager.js";
+import { BROWSER_DESIGN_TOOL_NAME } from "../shared/tool-catalog.js";
 /**
  * `kind` 的取值。单源在 `browser/contracts.ts`（渲染层与主进程共用），但 server 的 tsconfig rootDir
  * 不包含 `browser/`，所以这里就地登记一份，由 `tests/unit/browser-design-tool.test.ts` 钉住两边一致。

@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { posix, resolve, win32 } from "node:path";
-import { readNpmShimTargets } from "./command-spawn.js";
+import { readNpmShimTargets } from "../shared/command-spawn.js";
 import { ENGINE_CATALOG, type NativeCliEngineId } from "./engine-catalog.js";
 import { probeGlobalPackage } from "./global-loader.js";
-import { findNativeCliExecutable, type NativeCliDiscoveryOptions } from "./native-cli-discovery.js";
+import { findNativeCliExecutable, type NativeCliDiscoveryOptions } from "../shared/native-cli-discovery.js";
 import { firstLine, runProcess } from "./run-process.js";
 
 export interface CliLaunch {

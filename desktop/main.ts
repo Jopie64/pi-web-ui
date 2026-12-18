@@ -77,8 +77,8 @@ import {
 	type KernelCliResult,
 } from "./kernel-install.js";
 import { readKernelLock } from "../shared/instance-lock.js";
-import { findNativeCliExecutable } from "../server/native-cli-discovery.js";
-import { WEB_BUILD_REPAIR_COMMAND, describeWebBuild, resolveWebBuild } from "../server/web-build.js";
+import { findNativeCliExecutable } from "../shared/native-cli-discovery.js";
+import { WEB_BUILD_REPAIR_COMMAND, describeWebBuild, resolveWebBuild } from "../shared/web-build.js";
 import {
 	fetchLatestVersion,
 	isLegacyGlobalBinConflict,
@@ -771,7 +771,7 @@ function findSystemNode(): string | null {
 	}
 }
 
-// ── 内核：谁是内核、壳要不要自己拉一份（docs/architecture-kernel.md） ───────────────
+// ── 内核：谁是内核、壳要不要自己拉一份（docs/archive/architecture-kernel.md） ───────────────
 
 /** 最近一次算出的内核状态（面板读它，`pi-browser:state` 也带它）。 */
 let kernelState: BrowserKernelState | null = null;

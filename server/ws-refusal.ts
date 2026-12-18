@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "./protocol.js";
+import type { ClientMessage, ServerMessage } from "../shared/protocol.js";
 
 /**
  * 请求型 WS 消息的「唯一回包点」（issue #980）。

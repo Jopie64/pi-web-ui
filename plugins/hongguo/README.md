@@ -14,4 +14,4 @@ node scripts/link-plugins.mjs hongguo
 
 随后在设置里重新加载插件。首次访问自动安装插件独立依赖。MP4 统一转为 H.264 + AAC 兼容格式，旧缓存自动迁移，避免部分客户端出现有声音但黑屏。视频处理及 HEIC 封面需要 FFmpeg，可在插件设置中填写可执行文件路径。
 
-完整安装、接口、缓存、权限、第三方来源和验收说明见 [hongguo 插件文档](../../docs/plugin-hongguo.md)。
+完整安装、接口、缓存、权限、第三方来源和验收说明见 [hongguo 插件文档](../../docs/archive/plugin-hongguo.md)。

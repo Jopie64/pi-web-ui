@@ -1,6 +1,6 @@
 import { WebSocket } from "ws";
 import type { ClipboardBackend } from "./desktop-clipboard-native.js";
-import { CLIPBOARD_LIMITS, parseClipboardOffer, type ClipboardOffer } from "./desktop-clipboard-protocol.js";
+import { CLIPBOARD_LIMITS, parseClipboardOffer, type ClipboardOffer } from "../../shared/desktop-clipboard-protocol.js";
 import {
 	bufferClipboardSource,
 	memoryClipboardSink,

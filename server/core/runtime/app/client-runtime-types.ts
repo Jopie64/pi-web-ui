@@ -1,5 +1,5 @@
 import type { ClientId, ConversationId } from "../contracts/ids.js";
-import type { SessionSummary } from "../protocol.js";
+import type { SessionSummary } from "../../../../shared/protocol.js";
 import type { ModelAdminPort, ModelMemoryPort } from "../contracts/model-admin.js";
 import type { SettingsFramePort } from "../contracts/settings.js";
 import type { SlashCommandsPort } from "../contracts/commands.js";
@@ -18,7 +18,7 @@ import type { PresetTranscriptPort } from "../contracts/presets.js";
 import type { ChatModeState, PresetState } from "../domains/tools/index.js";
 import type { DispatchHandlers } from "../adapters/wire/index.js";
 import type { DispatchSession } from "../engine-service.js";
-import type { WorktreeInfo } from "../protocol.js";
+import type { WorktreeInfo } from "../../../../shared/protocol.js";
 import type { TurnInput } from "../contracts/session.js";
 import type { ComposerDraftsStore } from "../composer-drafts.js";
 import type { Conversation, ConversationInit, ConversationRegistry } from "../kernel/conversation/index.js";
@@ -161,9 +161,9 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	/** 换完模型后的宿主收尾（压缩预留重算、插件通知）：C 类能力一律留在宿主。 */
 	onSessionModelChanged?(conversationId: ConversationId): void;
 	/** 问卷待答队列查询。 */
-	getQueuedQuestions?: () => import("../protocol.js").UiQueuedQuestion[];
+	getQueuedQuestions?: () => import("../../../../shared/protocol.js").UiQueuedQuestion[];
 	hasQuestionOf?: (conversationId: ConversationId) => boolean;
-	elsewhere?: () => readonly import("../protocol.js").ElsewhereRunning[];
+	elsewhere?: () => readonly import("../../../../shared/protocol.js").ElsewhereRunning[];
 	findSessionOwner?: (
 		sessionFile: string,
 	) =>

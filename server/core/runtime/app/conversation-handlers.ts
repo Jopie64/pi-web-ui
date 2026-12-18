@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import type { ConversationId } from "../contracts/ids.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { SnapshotConversationView } from "../contracts/snapshot-view.js";
-import type { SessionSummary } from "../protocol.js";
+import type { SessionSummary } from "../../../../shared/protocol.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import { dismissConversation, renameConversation, renameSession } from "../domains/sessions/index.js";
 import { buildProjectScriptsFrame } from "../project-scripts.js";

@@ -1,7 +1,7 @@
 /**
  * 运行时清单与归档安全（P1）：签名、版本闸门、归档条目白名单、摘要校验。
  *
- * 设计约束（见 docs/architecture-desktop-runtime.md §五 §六 §十）：
+ * 设计约束（见 docs/archive/architecture-desktop-runtime.md §五 §六 §十）：
  * - 信任根是**壳内硬编码的 ed25519 公钥**，私钥只在 CI secret；签名不通过一律拒绝。
  * - 闸门只有"明确放行"与"明确拒绝"，没有"先跑起来再说"。
  * - 纯函数 + `node:crypto`，不 import electron，可直接单测。

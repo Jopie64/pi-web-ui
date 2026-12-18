@@ -1,7 +1,7 @@
-import { desktopFileManager } from "./desktop-file-manager.js";
-import { desktopBrowserFiles } from "./desktop-files-browser.js";
-import { desktopFilesRequest } from "./desktop-files-bridge.js";
-import { fileChunkCrc } from "./desktop-files-protocol.js";
+import { desktopFileManager } from "../../shared/desktop-file-manager.js";
+import { desktopBrowserFiles } from "../../shared/desktop-files-browser.js";
+import { desktopFilesRequest } from "../../shared/desktop-files-bridge.js";
+import { fileChunkCrc } from "../../shared/desktop-files-protocol.js";
 
 export function desktopFilesPageScript() {
 	return `(()=>{const __name=fn=>fn;const request=(${desktopFilesRequest.toString()}),crc=(${fileChunkCrc.toString()}),browser=(${desktopBrowserFiles.toString()}),manager=(${desktopFileManager.toString()});(${desktopFilesPage.toString()})(request,()=>manager({remote:request(path=>new URL('api/device-desktop/files/'+path,document.baseURI).href,false,()=>filesSession),local:['localhost','127.0.0.1','[::1]'].includes(location.hostname)?request(path=>new URL('api/device-desktop/local/files/'+path,document.baseURI).href,true):undefined,crc,browser:()=>browser(crc)}),()=>filesSession);})();`;

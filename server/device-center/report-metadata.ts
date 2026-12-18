@@ -1,4 +1,4 @@
-import type { DeviceTaskReportMetadata } from "../protocol.js";
+import type { DeviceTaskReportMetadata } from "../../shared/protocol.js";
 import type { TaskReportUploadEntry } from "./task-report-outbox.js";
 import { MAX_TASK_FULL_REPORT_BYTES, type TaskReportMeta } from "./task-report.js";
 

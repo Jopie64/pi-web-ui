@@ -1,5 +1,5 @@
 /**
- * 记忆写入配额（`docs/agent-bot-design.md` §7.2）。
+ * 记忆写入配额（`docs/archive/agent-bot-design.md` §7.2）。
  *
  * 规则是**服务端常量**：Bot 既不能用提示词、也不能用工具参数放宽它。
  * 两道上限分开记：

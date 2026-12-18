@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import { openVersionedDoc } from "./core/runtime/versioned-doc.js";
-import type { SavedCustomCli } from "./protocol.js";
+import type { SavedCustomCli } from "../shared/protocol.js";
 
 /**
  * 「我的 CLI」存储：一份版本化单文档 `custom-clis.json`。

@@ -25,7 +25,7 @@ import {
 	normalizeLazyOnDemandList,
 	lazyLoadingDisabledTools,
 	presetShowsSkillCatalog,
-} from "./core/runtime/tool-catalog.js";
+} from "../shared/tool-catalog.js";
 import { LOAD_TOOLS_TOOL_NAME } from "./core/runtime/tool-names.js";
 import {
 	applyToolPromptOverrides,

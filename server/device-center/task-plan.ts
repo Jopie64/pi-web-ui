@@ -1,4 +1,4 @@
-import type { DeviceTaskPlanReadyFrame, PlanStep } from "../protocol.js";
+import type { DeviceTaskPlanReadyFrame, PlanStep } from "../../shared/protocol.js";
 
 export function validateTaskPlan(value: unknown): DeviceTaskPlanReadyFrame["plan"] | undefined {
 	if (!value || typeof value !== "object") return;

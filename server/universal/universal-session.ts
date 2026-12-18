@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolveDefaultDataDir } from "../../shared/data-dir.js";
-import { isDefaultConversationTitle } from "../core/runtime/conversation-rows.js";
+import { isDefaultConversationTitle } from "../../shared/conversation-rows.js";
 import { applySubagentModelPolicy } from "../core/runtime/subagent-model-policy.js";
 import type { DispatchSession, TerminalManagerLike } from "../engine-service.js";
 import { buildSnapshotProduct, SnapshotSinkSet } from "../snapshot-sinks.js";
@@ -40,7 +40,7 @@ import type {
 	PlanStep,
 	AgentEngineCapabilities,
 	QueuedPromptAttachment,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 import type { ComposerDraftValue } from "../core/runtime/composer-drafts.js";
 import { normalizeDraftAttachments } from "../core/runtime/composer-drafts.js";
 import { PlanStore } from "../core/runtime/domains/goals/plan-store.js";
@@ -48,8 +48,7 @@ import { FilesService } from "../files-service.js";
 import { uploadLimitBytes } from "../payload-limits.js";
 import { TerminalManager, makePersistentTerminalTools } from "../terminals.js";
 import { backgroundToolFace } from "../bg-tasks/index.js";
-import { TERMINAL_TOOL_NAMES } from "../tool-manager.js";
-import { unattendedApprovalTimeoutMs } from "../tool-approval.js";
+import { TERMINAL_TOOL_NAMES } from "../../shared/tool-catalog.js";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { createBackgroundPanel, type BackgroundPanel } from "../background-panel.js";
 import { EMPTY_PANEL_TASKS } from "../background-task-service.js";
@@ -57,6 +56,7 @@ import type { BackgroundTaskService } from "../background-task-service.js";
 import { ModelAdminService } from "../model-admin.js";
 import { WebUIContext } from "../webui-context.js";
 import { createUniversalUiBridge, type UniversalUiBridge } from "./session-ui-bridge.js";
+import { ApprovalQueue } from "./approval-queue.js";
 import type {
 	AgentCompactionSummaryChunk,
 	AgentCompactionUpdate,
@@ -116,7 +116,7 @@ import {
 	type ClientSettings,
 	settingsPresetToUi,
 } from "../client-state.js";
-import { messageTextWithQuotes } from "../text-quote.js";
+import { messageTextWithQuotes } from "../../shared/text-quote.js";
 import {
 	readModelsJson,
 	getModelThinkingLevelFromSettings,
@@ -206,10 +206,10 @@ import type { SettleWakeReason } from "../subagent-settle.js";
 import { createSubagentNotices, shouldAutoNotify, type SubagentNotices } from "../subagent-notices.js";
 import { contextUsagePercent, type ContextWindowSource } from "../core/runtime/context-usage-percent.js";
 import { deriveSubagentActivity } from "../core/runtime/subagent-activity.js";
-import { THINKING_LEVELS, clampThinkingLevelToSupported, isThinkingLevel } from "../core/runtime/thinking-levels.js";
+import { THINKING_LEVELS, clampThinkingLevelToSupported, isThinkingLevel } from "../../shared/thinking-levels.js";
 import { delegateNoticeText } from "../core/runtime/delegate-mode.js";
 import { delegateCompletionNotice, dispatchToDelegate } from "./delegate-dispatch.js";
-import { buildHandoffBrief, messageText, renderHandoffPrompt } from "./handoff.js";
+import { buildHandoffBrief, messageText, renderHandoffPrompt } from "../../shared/handoff.js";
 import { planModeNoticeText } from "../core/runtime/plan-mode.js";
 import {
 	recordSubagentHandoff,
@@ -317,23 +317,11 @@ export class UniversalSession implements DispatchSession {
 	 * 前缀缓存靠的仍是「落进转录」这个事实本身。
 	 */
 	private readonly turnContextKeys = new Map<string, string>();
-	/** Engine permission requests awaiting a human answer: approval id -> request info. */
-	private readonly pendingApprovals = new Map<
-		string,
-		{
-			requestId: string;
-			toolName: string;
-			driver?: BaseAgentDriver;
-			conversationId?: string;
-			/** Re-sent to a sink that attaches after a refresh, so the dialog survives the gap. */
-			frame: Extract<ServerMessage, { type: "tool_approval_pending" }>;
-		}
-	>();
+	/** Engine permission requests awaiting a human answer: 审批队列（拒绝/超时/快照投影都归它）。 */
+	private readonly approvals: ApprovalQueue;
 	/** The last browser went away: hold approvals/questions briefly for a reconnect. */
 	private detachGraceTimer: NodeJS.Timeout | null = null;
 	private detachGraceExpired = false;
-	/** Auto-deny timers for approvals nobody may answer (unattended runs). */
-	private readonly approvalTimers = new Map<string, NodeJS.Timeout>();
 	private readonly pendingPageCalls = new Map<
 		string,
 		{ resolve: (res: PageCallResult) => void; timer: NodeJS.Timeout }
@@ -452,6 +440,14 @@ export class UniversalSession implements DispatchSession {
 		this.planStore = opts.planStore ?? new PlanStore();
 		this.stateStore = opts.stateStore;
 		this.driver = opts.driver;
+		this.approvals = new ApprovalQueue({
+			clientId: () => this.clientId,
+			sinkCount: () => this.sinks.size,
+			canWaitForDetachedClient: () => this.canWaitForDetachedClient(),
+			defaultDriver: () => this.driver,
+			send: (msg) => this.send(msg),
+			emitNotice: (level, text, textEn) => this.emitNotice(level, text, textEn),
+		});
 		// Restore the UI-selected permission mode (env stays the fallback when unset).
 		try {
 			const savedMode = this.stateStore?.getSettings(this.clientId)?.claudePermissionMode;
@@ -1066,24 +1062,7 @@ export class UniversalSession implements DispatchSession {
 	 * snapshot (attach, new_chat, switch_session, takeover) restore the dialog by itself.
 	 */
 	private pendingApprovalsForSnapshot(conversationId: string): UiToolApproval[] {
-		const out: UiToolApproval[] = [];
-		for (const entry of this.pendingApprovals.values()) {
-			if (entry.conversationId && entry.conversationId !== conversationId) continue;
-			const frame = entry.frame;
-			out.push({
-				id: frame.id,
-				toolCallId: frame.toolCallId,
-				toolName: frame.toolName,
-				params: frame.params,
-				reason: frame.reason,
-				reasonEn: frame.reasonEn,
-				...(frame.conversationId ? { conversationId: frame.conversationId } : {}),
-				...(frame.conversationTitle ? { conversationTitle: frame.conversationTitle } : {}),
-				...(frame.scopeless ? { scopeless: true } : {}),
-				...(frame.argsEditable ? { argsEditable: true } : {}),
-			});
-		}
-		return out;
+		return this.approvals.pendingForSnapshot(conversationId);
 	}
 
 	sinkCount(): number {
@@ -2537,57 +2516,7 @@ export class UniversalSession implements DispatchSession {
 			conversationId?: string;
 		},
 	): void {
-		const id = `${opts?.idPrefix ?? ""}${requestId}`;
-		const convId = opts?.conversationId;
-		const frame: Extract<ServerMessage, { type: "tool_approval_pending" }> = {
-			type: "tool_approval_pending",
-			id,
-			toolCallId: `tc-${requestId}`,
-			toolName,
-			params,
-			reason: opts?.reason ?? "",
-			reasonEn: opts?.reasonEn ?? "",
-			scopeless: true,
-			argsEditable: driver.supportsApprovalEdit === true,
-			...(opts?.conversationTitle ? { conversationTitle: opts.conversationTitle } : {}),
-			...(convId ? { conversationId: convId } : {}),
-			...(opts?.suggestions ? { suggestions: opts.suggestions } : {}),
-		};
-		if (this.sinks.size === 0 && !this.canWaitForDetachedClient()) {
-			void driver.respondApproval(requestId, "deny", undefined, "no attached client");
-			this.emitNotice(
-				"warning",
-				`无人可答的审批（该会话没有已连接的界面）：已拒绝工具 ${toolName}。`,
-				`Approval nobody can answer (no attached client): tool ${toolName} was denied.`,
-			);
-			return;
-		}
-		this.pendingApprovals.set(id, {
-			requestId,
-			toolName,
-			driver,
-			conversationId: opts?.conversationId,
-			frame,
-		});
-		const timeoutMs = unattendedApprovalTimeoutMs(this.clientId);
-		if (timeoutMs !== null) {
-			const timer = setTimeout(() => {
-				this.approvalTimers.delete(id);
-				const entry = this.pendingApprovals.get(id);
-				if (!entry) return;
-				this.pendingApprovals.delete(id);
-				void (entry.driver ?? driver).respondApproval(entry.requestId, "deny", undefined, "unattended timeout");
-				this.send({ type: "tool_approval_resolved", id });
-				this.emitNotice(
-					"warning",
-					`无人值守审批超时（${Math.round(timeoutMs / 1000)}s）：已拒绝工具 ${toolName}。`,
-					`Unattended approval timed out after ${Math.round(timeoutMs / 1000)}s: tool ${toolName} was denied.`,
-				);
-			}, timeoutMs);
-			timer.unref?.();
-			this.approvalTimers.set(id, timer);
-		}
-		this.send(frame);
+		this.approvals.request(requestId, toolName, params, driver, opts);
 	}
 
 	resolveToolApproval(
@@ -2597,33 +2526,12 @@ export class UniversalSession implements DispatchSession {
 		reason?: string,
 		_scope?: unknown,
 	): boolean {
-		const entry = this.pendingApprovals.get(id);
-		if (!entry) return false;
-		this.pendingApprovals.delete(id);
-		this.clearApprovalTimer(id);
-		// A subagent prompt must be answered on the subagent own driver (its own CLI process).
-		void (entry.driver ?? this.driver).respondApproval(entry.requestId, decision, editedParams, reason);
-		this.send({ type: "tool_approval_resolved", id });
-		return true;
-	}
-
-	private clearApprovalTimer(id: string): void {
-		const timer = this.approvalTimers.get(id);
-		if (!timer) return;
-		clearTimeout(timer);
-		this.approvalTimers.delete(id);
+		return this.approvals.resolve(id, decision, editedParams, reason);
 	}
 
 	/** Deny every outstanding approval (turn aborted/ended) so the engine never hangs. */
 	private denyPendingApprovals(reason: string, conversationId?: string): void {
-		if (this.pendingApprovals.size === 0) return;
-		for (const [id, entry] of this.pendingApprovals) {
-			if (conversationId && entry.conversationId !== conversationId) continue;
-			this.clearApprovalTimer(id);
-			void (entry.driver ?? this.driver).respondApproval(entry.requestId, "deny", undefined, reason);
-			this.send({ type: "tool_approval_resolved", id });
-			this.pendingApprovals.delete(id);
-		}
+		this.approvals.denyPending(reason, conversationId);
 	}
 
 	private async abortConversation(conversationId: string): Promise<void> {
@@ -5328,7 +5236,7 @@ export class UniversalSession implements DispatchSession {
 
 	/**
 	 * 宿主派发子代理的唯一实现（一份规格）。`extra`（受限子代理白名单）**接受但不强制**：那是 pi 宿主侧
-	 * 工具门的输入，ACP 子会话的工具在引擎进程里。待定口径见 `docs/architecture-universal-cordis.md` §八。
+	 * 工具门的输入，ACP 子会话的工具在引擎进程里。待定口径见 `docs/archive/architecture-universal-cordis.md` §八。
 	 */
 	private async spawnHostSubagent(spec: UniversalSubagentSpawnSpec): Promise<{ convId: string }> {
 		const { prompt, type, cwd, templateName, model, parentId, persist = false, title, notifyOnDone } = spec;

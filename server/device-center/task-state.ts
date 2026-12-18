@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import type { HubConversation, HubState, HubTask } from "./store.js";
 
-import type { DeviceTaskEvent, DeviceTaskEventKind, DeviceTaskReportedProgress, DeviceTaskState } from "../protocol.js";
+import type {
+	DeviceTaskEvent,
+	DeviceTaskEventKind,
+	DeviceTaskReportedProgress,
+	DeviceTaskState,
+} from "../../shared/protocol.js";
 
 export type ConversationEventKind = DeviceTaskEventKind;
 export type ConversationEvent = DeviceTaskEvent;

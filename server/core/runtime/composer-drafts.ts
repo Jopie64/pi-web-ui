@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { QueuedPromptAttachment } from "./protocol-attachments.js";
+import type { ComposerDraftValue } from "../../../shared/composer-draft.js";
+import type { QueuedPromptAttachment } from "../../../shared/protocol-attachments.js";
 
 export const DRAFT_TEXT_MAX = 20_000;
 /** 一条草稿最多带多少条附件引用（与队列同口径：只存引用，不存字节）。 */
@@ -26,7 +27,7 @@ export interface ComposerDraft {
 }
 
 /** 对外（快照 / 恢复）的草稿形状：没有 `updatedAt`，`attachments` 恒为数组。 */
-export type ComposerDraftValue = Pick<ComposerDraft, "text" | "attachments" | "ts">;
+export type { ComposerDraftValue };
 
 export function sessionIdFromTranscriptPath(p: string): string | undefined {
 	const base = basename(p);

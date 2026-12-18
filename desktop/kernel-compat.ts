@@ -1,5 +1,5 @@
 /**
- * 壳 ↔ 内核（全局 npm 包）的兼容判定（细则见 `docs/architecture-kernel.md` §9.1.2）。
+ * 壳 ↔ 内核（全局 npm 包）的兼容判定（细则见 `docs/archive/architecture-kernel.md` §9.1.2）。
  *
  * 纯壳包里内核是**另一个产品安装物**（`npm i -g pi-web-ui`），装完之后完全可能出现：
  * 壳是新的、全局包还是旧的（或反过来）。两边不能靠"应该一致"这种默契活着 ——

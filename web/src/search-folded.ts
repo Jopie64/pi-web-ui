@@ -1,4 +1,4 @@
-import { hasToolArgumentsText } from "../../server/core/runtime/tool-args-text.js";
+import { hasToolArgumentsText } from "../../shared/tool-args-text.js";
 
 interface FoldedBlock {
 	type: string;

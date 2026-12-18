@@ -39,3 +39,19 @@ export function runWorkspaceCommand<T>(session: object, run: () => Promise<T> | 
 export function workspaceCommandPending(session: object): boolean {
 	return tails.has(session);
 }
+
+const targetSeqs = new WeakMap<object, number>();
+
+/**
+ * `set_cwd` 入队时领一个序号；轮到执行时序号已不是最新，说明后面还有更新的切换，
+ * 中间这次整段跳过即可（最终态由最后一条决定）。FIFO 保证最后一条一定会执行。
+ */
+export function claimWorkspaceTarget(session: object): number {
+	const seq = (targetSeqs.get(session) ?? 0) + 1;
+	targetSeqs.set(session, seq);
+	return seq;
+}
+
+export function workspaceTargetStale(session: object, seq: number): boolean {
+	return (targetSeqs.get(session) ?? 0) !== seq;
+}

@@ -9,7 +9,7 @@ import {
 	DEFAULT_COMPOSER_COMPLETE_PROMPT,
 	MAX_COMPOSER_COMPLETE_MIN_CHARS,
 	MIN_COMPOSER_COMPLETE_MIN_CHARS,
-} from "../../../../server/core/runtime/composer-complete-settings";
+} from "../../../../shared/composer-complete-settings";
 import { PromptHistoryTab } from "./PromptHistoryTab";
 import { RecapSettings } from "../RecapSettings";
 

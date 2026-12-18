@@ -241,7 +241,7 @@ function printParityWarnings() {
 	}
 	if (process.platform !== "linux") {
 		warns.push(
-			`平台：${process.platform}。Linux 大小写敏感 import、chmod/权限、PTY、/dev/null 语义、长路径等差异本地无法自证；要彻底对齐用容器跑同一档位（见 docs/development.md 的「本地复刻 CI」一节）。`,
+			`平台：${process.platform}。Linux 大小写敏感 import、chmod/权限、PTY、/dev/null 语义、长路径等差异本地无法自证；要彻底对齐用容器跑同一档位（见 docs/archive/development.md 的「本地复刻 CI」一节）。`,
 		);
 	}
 	if (dirty.length > 0) {

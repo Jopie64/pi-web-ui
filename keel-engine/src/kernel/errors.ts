@@ -61,7 +61,7 @@ export function missingServiceError(service: string, detail: MissingServiceDetai
 }
 
 /**
- * 沙盒里**没有 OS 隔离执行载体**时的拒绝（`docs/architecture-sandbox.md`：
+ * 沙盒里**没有 OS 隔离执行载体**时的拒绝（`docs/archive/architecture-sandbox.md`：
  * 「没有操作系统隔离后端时，不允许通过宿主 shell、解释器、任意代码执行副作用」）。
  *
  * 为什么不返回 exitCode≠0：那会被模型当成"命令跑失败了"，于是它可能换个命令再试；

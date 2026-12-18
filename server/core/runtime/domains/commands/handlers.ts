@@ -1,7 +1,7 @@
 import { CoreEngineNotReadyError } from "../../contracts/core-engine-errors.js";
 import type { SlashCommandsPort } from "../../contracts/commands.js";
 import type { TransportPort } from "../../contracts/ports.js";
-import type { CommandDef, ServerMessage } from "../../protocol.js";
+import type { CommandDef, ServerMessage } from "../../../../../shared/protocol.js";
 import { loadCommands, saveCommandsFile, type CommandsPathResolver } from "../../commands-file.js";
 
 export interface CommandHandlersOptions {

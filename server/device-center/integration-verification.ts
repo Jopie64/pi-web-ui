@@ -3,7 +3,7 @@ import type {
 	DeviceIntegration,
 	DeviceIntegrationVerificationFacts,
 	DeviceIntegrationVerificationPlan,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 import { canonicalizeJson } from "./work-contract.js";
 
 function fail(message: string): never {

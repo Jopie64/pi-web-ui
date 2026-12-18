@@ -12,8 +12,8 @@
  *
  * 红线：纯函数，不读环境、不碰 IO、不抛错（认不出来的状态按 `failed` 收场，不假装running）。
  */
-import type { BgJobRow, BgJobStatus } from "./protocol.js";
-import { JOB_TASK_PREFIX } from "./protocol.js";
+import type { BgJobRow, BgJobStatus } from "../../../shared/protocol.js";
+import { JOB_TASK_PREFIX } from "../../../shared/protocol.js";
 
 /** 终态原因：与注册表的 `reason` 词表同源。 */
 export type BgJobReason = "exit" | "timeout" | "idle" | "killed" | "spawn-error";

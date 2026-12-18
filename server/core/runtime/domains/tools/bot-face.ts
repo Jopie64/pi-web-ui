@@ -1,5 +1,5 @@
 import type { BotToolFace } from "../../contracts/bots.js";
-import type { ActiveToolSet } from "../../tool-catalog.js";
+import type { ActiveToolSet } from "../../../../../shared/tool-catalog.js";
 
 /**
  * Bot 执行的工具门禁：老实现 `applyToolGating`（`agentService:10746`）那一支的 **早返回**。

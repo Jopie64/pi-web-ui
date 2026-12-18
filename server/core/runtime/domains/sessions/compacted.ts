@@ -1,6 +1,6 @@
 import type { ConversationId } from "../../contracts/ids.js";
 import type { Conversation, ConversationRegistry } from "../../kernel/conversation/index.js";
-import type { ServerMessage } from "../../protocol.js";
+import type { ServerMessage } from "../../../../../shared/protocol.js";
 import { getCompactedMessages, type SessionManagerLike } from "./compacted-history.js";
 
 export interface CompactedMessagesOptions {

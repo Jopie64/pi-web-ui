@@ -5,7 +5,11 @@
  * 拼中文提示词时用它，不参与前端 i18n。前端视图见
  * `web/src/components/canvas/pstack-skills-data.ts`。
  */
-import { PSTACK_SKILLS_CONTENT, type PstackCategory, type PstackSkillContent } from "./pstack-skills-content.js";
+import {
+	PSTACK_SKILLS_CONTENT,
+	type PstackCategory,
+	type PstackSkillContent,
+} from "../../shared/pstack-skills-content.js";
 
 export type { PstackCategory };
 

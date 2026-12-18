@@ -1,10 +1,10 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { UiMessage } from "../../protocol.js";
+import type { UiMessage } from "../../../shared/protocol.js";
 import { ImportedMessages, argumentsText, cleanImportedUserText } from "../messages.js";
 import { asArray, asRecord, asString, pathKind, readJsonl, summarize, toMillis } from "../jsonl.js";
-import type { ImportSessionMeta, ImportSource } from "../types.js";
+import type { ImportSessionMeta, ImportSource } from "../../../shared/conversation-import-types.js";
 
 /** Codex 的会话根目录（`CODEX_HOME` 与 native CLI 探测口径一致）。 */
 export function codexHome(): string {

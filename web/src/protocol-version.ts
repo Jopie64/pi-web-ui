@@ -5,4 +5,4 @@
  * 改版本号只改服务端一处，避免两侧手写同一个数字后悄悄错位（守卫：
  * `tests/unit/protocol-version-single-source.test.ts`）。
  */
-export { PROTOCOL_VERSION } from "../../server/protocol-version.js";
+export { PROTOCOL_VERSION } from "../../shared/protocol-version.js";

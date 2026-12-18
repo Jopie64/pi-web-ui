@@ -1,4 +1,4 @@
-import type { ServerMessage } from "./protocol.js";
+import type { ServerMessage } from "../shared/protocol.js";
 
 export const TOOL_PARAMETERS_CAP = 64_000;
 export const TOOL_DESCRIPTION_CAP = 8_000;

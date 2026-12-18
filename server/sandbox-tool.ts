@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import type { AgentToolResult, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { pick, type ServerLang } from "./i18n.js";
-import type { SandboxInfo } from "./protocol.js";
+import type { SandboxInfo } from "../shared/protocol.js";
 import type { HostToolAskApproval } from "./core/runtime/contracts/host-tools.js";
 
 export const SANDBOX_TOOL_NAME = "sandbox";

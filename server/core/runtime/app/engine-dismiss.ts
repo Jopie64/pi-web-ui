@@ -1,5 +1,5 @@
 import { isPseudoClientId } from "../client-id-utils.js";
-import type { ServerMessage } from "../protocol.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
 import type { ClientRuntime } from "./client-runtime.js";
 
 export interface DismissDeps {

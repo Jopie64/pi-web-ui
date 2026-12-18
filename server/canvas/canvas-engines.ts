@@ -1,4 +1,4 @@
-import type { CanvasEngineId } from "../protocol.js";
+import type { CanvasEngineId } from "../../shared/protocol.js";
 
 /** 画布可选引擎的唯一运行时清单：`Record<CanvasEngineId, true>` 在协议增删引擎时编译期报错。 */
 const CANVAS_ENGINE_FLAGS: Record<CanvasEngineId, true> = {

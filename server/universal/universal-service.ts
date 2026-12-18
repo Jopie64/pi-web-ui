@@ -8,7 +8,7 @@
 import { DEFAULT_UNIVERSAL_CAPABILITIES } from "../engine-capabilities.js";
 import type { ClientStateStore } from "../client-state.js";
 import type { BackgroundTaskService } from "../background-task-service.js";
-import type { ToolBridgeEngineId } from "../protocol.js";
+import type { ToolBridgeEngineId } from "../../shared/protocol.js";
 import { MockAgentDriver } from "./drivers/mock-driver.js";
 import { EngineSeatService, type DriverFactory } from "./engine-seat-service.js";
 

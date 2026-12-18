@@ -1,4 +1,4 @@
-import { stripTerminalQueryRequests } from "../../server/terminal-query.js";
+import { stripTerminalQueryRequests } from "../../shared/terminal-query.js";
 
 export interface TerminalWriter {
 	write(data: string): void;
@@ -10,6 +10,34 @@ export const MAX_TERM_BUFFER = 2_000_000;
 
 export type TerminalOwnerKind = "client" | "conversation";
 type BufferedOutput = { data: string; reset: boolean };
+
+export type TerminalLinkState = "open" | "reconnecting";
+
+// 初始为「未连接」：首个 ws.onopen 必须触发一次状态变更，终端才能补挂载。
+let linkState: TerminalLinkState = "reconnecting";
+const linkListeners = new Set<(state: TerminalLinkState) => void>();
+
+/** WS 链路的当前状态：终端据此排队输入并在断线时提示「重连中」。 */
+export function terminalLinkState(): TerminalLinkState {
+	return linkState;
+}
+
+export function setTerminalLinkState(state: TerminalLinkState): void {
+	if (linkState === state) return;
+	linkState = state;
+	for (const listener of [...linkListeners]) {
+		try {
+			listener(state);
+		} catch {}
+	}
+}
+
+export function subscribeTerminalLink(listener: (state: TerminalLinkState) => void): () => void {
+	linkListeners.add(listener);
+	return () => {
+		linkListeners.delete(listener);
+	};
+}
 
 export function isClientTerminalStream(message: { type: string; ownerKind?: TerminalOwnerKind }): boolean {
 	return (

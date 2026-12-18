@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { lstat, open, mkdtemp, writeFile, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
-import { CLIPBOARD_LIMITS, clipboardName, type ClipboardKind } from "./desktop-clipboard-protocol.js";
-import type { ClipboardOffer } from "./desktop-clipboard-protocol.js";
+import { CLIPBOARD_LIMITS, clipboardName, type ClipboardKind } from "../../shared/desktop-clipboard-protocol.js";
+import type { ClipboardOffer } from "../../shared/desktop-clipboard-protocol.js";
 import {
 	bufferClipboardSource,
 	fileClipboardSource,

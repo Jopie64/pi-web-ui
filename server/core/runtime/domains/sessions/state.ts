@@ -2,9 +2,9 @@ import type { ClientId } from "../../contracts/ids.js";
 import type { Conversation } from "../../kernel/conversation/index.js";
 import type { ConversationRegistry } from "../../kernel/conversation/index.js";
 import type { TransportPort } from "../../contracts/ports.js";
-import { removeQueuedByIndexOrText } from "../../queue-utils.js";
+import { removeQueuedByIndexOrText } from "../../../../../shared/queue-utils.js";
 import { ComposerDraftsStore } from "../../composer-drafts.js";
-import type { QueuedPromptAttachment } from "../../protocol-attachments.js";
+import type { QueuedPromptAttachment } from "../../../../../shared/protocol-attachments.js";
 
 /** 撤回排队消息要用的会话窄面（实现在 `adapters/sdk/queue-requeue.ts`）。 */
 interface QueueSession {

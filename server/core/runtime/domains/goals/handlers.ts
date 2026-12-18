@@ -10,7 +10,7 @@ import type {
 	GoalWizardOptions,
 } from "../../contracts/goals.js";
 import type { SettingsStorePort } from "../../contracts/settings-store.js";
-import type { GoalStatus, PlanState, PlanStep, ServerMessage } from "../../protocol.js";
+import type { GoalStatus, PlanState, PlanStep, ServerMessage } from "../../../../../shared/protocol.js";
 import type { PlanStore } from "./plan-store.js";
 
 /** 缺省偏好（老实现 `GoalService.prefs` 初值）：`locked` 缺省就是锁住，`maxRounds: 0` = 不限。 */

@@ -17,7 +17,7 @@ import {
 	type ClientStateStore,
 } from "./client-state.js";
 import { normalizeNativeCliInheritModel } from "./engine-catalog.js";
-import type { ToolBridgeEngineId, ToolBridgeSettingsPatch, UiToolPromptOverride } from "./protocol.js";
+import type { ToolBridgeEngineId, ToolBridgeSettingsPatch, UiToolPromptOverride } from "../shared/protocol.js";
 import { mergeQuickAskSettings, type QuickAskSettings } from "./quick-ask-settings.js";
 import { mergeComposerCompleteSettings } from "./composer-complete-settings.js";
 import { mergeSettingsPatch } from "./settings-patch.js";
@@ -28,7 +28,7 @@ import {
 	foldLegacyIntoDisabled,
 	normalizeDisabledAgentTools,
 	normalizeToolOnDemandList,
-} from "./tool-manager.js";
+} from "../shared/tool-catalog.js";
 
 export type SettingsCommitInput = Partial<ClientSettings> &
 	Partial<QuickAskSettings> &

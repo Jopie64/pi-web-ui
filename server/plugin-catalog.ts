@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { isBuiltinModule } from "./builtin-modules.js";
+import { isBuiltinModule } from "../shared/builtin-modules.js";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "./serialized-json-writer.js";
-import type { UiPluginCatalogEntry } from "./protocol.js";
+import type { UiPluginCatalogEntry } from "../shared/protocol.js";
 import { normalizeIconSvg } from "./icon-svg.js";
 import { pick, type ServerLang } from "./i18n.js";
 

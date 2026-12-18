@@ -2,7 +2,7 @@ import { readFileSync, unlinkSync } from "node:fs";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { writeAtomic } from "./atomic-file.js";
-import type { McpScope, UiMcpServer, UiMcpToolInfo } from "./protocol.js";
+import type { McpScope, UiMcpServer, UiMcpToolInfo } from "../shared/protocol.js";
 import {
 	getGlobalMcpPath,
 	getProjectMcpPath,

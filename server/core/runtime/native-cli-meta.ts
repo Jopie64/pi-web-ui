@@ -1,5 +1,5 @@
-import { ENGINE_CATALOG, isNativeCliEngineId } from "./engine-catalog.js";
-import type { NativeCliConfig } from "./protocol.js";
+import { ENGINE_CATALOG, isNativeCliEngineId } from "../../../shared/engine-catalog.js";
+import type { NativeCliConfig } from "../../../shared/protocol.js";
 
 const CONTROL_CHARACTERS = /[\x00-\x1f\x7f-\x9f]/;
 export const NATIVE_CLI_ENTRY = "webui/native-cli";

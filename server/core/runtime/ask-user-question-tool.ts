@@ -1,9 +1,9 @@
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { QuestionAnswer, UiQuestion } from "./protocol.js";
+import type { QuestionAnswer, UiQuestion } from "../../../shared/protocol.js";
 import type { QuestionResult } from "./pending-question.js";
 import { askQuestionsSchema } from "./question-params.js";
-import { ASK_USER_QUESTION_TOOL_NAME } from "../contracts/tool-names.js";
+import { ASK_USER_QUESTION_TOOL_NAME } from "../../../shared/tool-names.js";
 import { isTranscriptCardTool } from "../../../shared/tool-surface.js";
 
 export function makeAskUserQuestionTool(

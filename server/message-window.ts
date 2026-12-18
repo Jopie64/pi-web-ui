@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ServerMessage, UiMessage } from "./protocol.js";
+import type { ServerMessage, UiMessage } from "../shared/protocol.js";
 
 export const DEFAULT_HISTORY_WINDOW = 80;
 export const DEFAULT_HISTORY_CHARS = 500_000;

@@ -4,7 +4,7 @@ import type { PageCallRequest, PageCallResult } from "./browser-page-tool.js";
 import { isSafeGraphId, loadCanvasGraph } from "./canvas/canvas-store.js";
 import { MAX_NATIVE_CLI_PASTE, sanitizeNativeCliPaste } from "./native-cli.js";
 import { uploadLimitBytes, type UploadLimits } from "./payload-limits.js";
-import type { PromptAttachment } from "./protocol.js";
+import type { PromptAttachment } from "../shared/protocol.js";
 import type { QuickAskConversationSnapshot, QuickAskConversationSource } from "./quick-ask-context.js";
 import { CLIENT_ID_PATTERN, saveUpload, uploadsRoot } from "./uploads.js";
 

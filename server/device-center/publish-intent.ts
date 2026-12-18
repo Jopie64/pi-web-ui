@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import type { DevicePublishIntent, DevicePublishIntentFacts, DevicePublicationResult } from "../protocol.js";
+import type { DevicePublishIntent, DevicePublishIntentFacts, DevicePublicationResult } from "../../shared/protocol.js";
 import { canonicalizeJson } from "./work-contract.js";
-import { artifactRefsMatch } from "./delivery-subject.js";
+import { artifactRefsMatch } from "../../shared/delivery-subject.js";
 import { computeVerificationPlanDigest, hasVerifiedIntegration } from "./integration-verification.js";
 
 export const MAX_PUBLISH_INTENT_BYTES = 384 * 1024;

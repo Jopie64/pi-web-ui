@@ -1,5 +1,5 @@
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
-import type { ContextCategory, ContextCategoryUsage } from "./protocol.js";
+import type { ContextCategory, ContextCategoryUsage } from "../shared/protocol.js";
 import type { AgentMessage } from "./serialize.js";
 import { effectiveTemplate, estimatePromptTokens, overrideOf } from "./prompt-composer.js";
 

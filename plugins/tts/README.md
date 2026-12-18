@@ -22,7 +22,7 @@
 
 引擎在插件服务端通过 `host.tts.registerEngine()` 注册，无需打开插件页面。网页「设置 → 声音与语音」、本插件试听面板、QQ 语音设置都从中心读取引擎与音色。`builtin` 系统引擎由宿主提供，插件注册 `doubao-tts` 与 `deepseek-tts`。
 
-AI `tts` 工具支持 `action: "list"` 查询全部引擎，带 `engine` 查询对应音色；合成时可选择系统或其他插件注册的引擎。旧 `doubao` / `deepseek` 参数继续可用。卸载插件会撤销引擎注册并取消进行中的请求。接口与迁移说明见 [`docs/architecture-tts.md`](../../docs/architecture-tts.md)。
+AI `tts` 工具支持 `action: "list"` 查询全部引擎，带 `engine` 查询对应音色；合成时可选择系统或其他插件注册的引擎。旧 `doubao` / `deepseek` 参数继续可用。卸载插件会撤销引擎注册并取消进行中的请求。接口与迁移说明见 [`docs/archive/architecture-tts.md`](../../docs/archive/architecture-tts.md)。
 
 ## 特性亮点
 

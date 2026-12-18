@@ -45,7 +45,7 @@ export interface DraftAttachment {
 	path: string;
 	name: string;
 	mode?: "inline" | "reference" | "lines" | "page" | "conversation" | "quote" | "canvas" | "terminal";
-	quote?: import("../../server/protocol.js").TextQuote;
+	quote?: import("../../shared/protocol.js").TextQuote;
 	/** `mode: "terminal"`：终端标签 id（同一个 tab 多次引用只留一条）。 */
 	terminalId?: string;
 	conversationId?: string;

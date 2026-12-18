@@ -22,7 +22,7 @@ import {
 } from "../domains/tools/index.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import type { ClientSettings } from "../settings-schema.js";
-import { localizedName, PI_AGENT_PRESETS, PI_PERMISSION_OPTIONS } from "../tool-catalog.js";
+import { localizedName, PI_AGENT_PRESETS, PI_PERMISSION_OPTIONS } from "../../../../shared/tool-catalog.js";
 
 /** 会话句柄的来源：`SessionRegistry` 的窄面（`get` 同步、`ensure` 没开就开一个）。 */
 export interface PresetSessionLookup {

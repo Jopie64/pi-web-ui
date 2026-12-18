@@ -355,7 +355,7 @@ function pluginI18nPickTable(tables, tag) {
 /**
  * 插件界面文案：一份 ZH/EN 字典，语言跟随宿主全局设置。
  *
- * 为什么要有它：插件界面语言只有一份事实源（宿主 locale，见 `docs/architecture-plugins.md`
+ * 为什么要有它：插件界面语言只有一份事实源（宿主 locale，见 `docs/archive/architecture-plugins.md`
  * 「插件界面语言」）。每个插件都自己抄一遍「读 `host.locale.current()` + 订阅 `onChange` +
  * 按 tag 选词 + 插值」很容易漏掉订阅或写错回落，切语言后界面就不跟着变了。
  *

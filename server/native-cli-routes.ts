@@ -1,6 +1,6 @@
 import type { Request, Response } from "express";
 import { resolve } from "node:path";
-import type { NativeCliDiscoveryResult } from "./protocol.js";
+import type { NativeCliDiscoveryResult } from "../shared/protocol.js";
 import { ENGINE_CATALOG } from "./engine-catalog.js";
 import { resolveEngineCliLaunch } from "./engine-cli.js";
 import { discoverRemoteNativeClis } from "./remote-native-cli.js";

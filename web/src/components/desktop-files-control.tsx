@@ -2,10 +2,10 @@ import { useEffect, type RefObject } from "react";
 import { appUrl } from "../base-url";
 import { withToken } from "../auth-token";
 import { pageDeviceId } from "../device-access";
-import { desktopFilesBridge, desktopFilesRequest } from "../../../server/device-center/desktop-files-bridge";
-import { desktopFileManager } from "../../../server/device-center/desktop-file-manager";
-import { desktopBrowserFiles } from "../../../server/device-center/desktop-files-browser";
-import { fileChunkCrc } from "../../../server/device-center/desktop-files-protocol";
+import { desktopFilesBridge, desktopFilesRequest } from "../../../shared/desktop-files-bridge";
+import { desktopFileManager } from "../../../shared/desktop-file-manager";
+import { desktopBrowserFiles } from "../../../shared/desktop-files-browser";
+import { fileChunkCrc } from "../../../shared/desktop-files-protocol";
 
 export function DesktopFilesControl({
 	frame,

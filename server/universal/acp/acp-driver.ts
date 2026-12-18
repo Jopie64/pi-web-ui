@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { AgentEngineCapabilities, PromptAttachment, SlashCommandInfo } from "../../protocol.js";
+import type { AgentEngineCapabilities, PromptAttachment, SlashCommandInfo } from "../../../shared/protocol.js";
 import {
 	extractPlanStepsFromMarkdown,
 	normalizeSolPlanToPlanSteps,

@@ -6,7 +6,7 @@
 
 所有语音引擎在服务端通过 `host.tts.registerEngine({ id, label, getVoices, synthesize })` 注册。宿主提供系统 `builtin` 引擎；插件卸载自动撤销注册并取消合成。浏览器不再提供 `ttsProviders.register()`。
 
-调用方使用 `host.tts.listEngines()`、`await host.tts.listVoices(engineId)`、`await host.tts.synthesize({ text, engine, voice, rate, signal })`，取得 `{ buffer, format }` 音频。固定语速引擎声明 `supportsRate: false`。引擎和音色 ID 来自同一个中心目录，QQ、网页播报与 AI 工具共享。完整接口、限制和迁移见 [`docs/architecture-tts.md`](../docs/architecture-tts.md)。
+调用方使用 `host.tts.listEngines()`、`await host.tts.listVoices(engineId)`、`await host.tts.synthesize({ text, engine, voice, rate, signal })`，取得 `{ buffer, format }` 音频。固定语速引擎声明 `supportsRate: false`。引擎和音色 ID 来自同一个中心目录，QQ、网页播报与 AI 工具共享。完整接口、限制和迁移见 [`docs/archive/architecture-tts.md`](../docs/archive/architecture-tts.md)。
 
 ## 脚手架：`pi-web-ui plugin create`
 
@@ -222,4 +222,4 @@ export default definePlugin({
 清理抛错只记一条诊断、不阻断其它清理；`host.effect` 返回的注销函数与反激活都会调
 `dispose`，所以 `dispose` 请写成**幂等**的。
 
-完整契约见 `docs/architecture-plugins.md`。
+完整契约见 `docs/archive/architecture-plugins.md`。

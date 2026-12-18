@@ -2,13 +2,13 @@ import type { SnapshotAgentPresetView } from "../../contracts/presets.js";
 import { DELEGATE_MODE_BLOCKED_TOOL_NAMES } from "../../delegate-mode.js";
 import { PLAN_MODE_BLOCKED_TOOL_NAMES } from "../../plan-mode.js";
 import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "../../settings-schema.js";
-import type { ActiveToolSet } from "../../tool-catalog.js";
+import type { ActiveToolSet } from "../../../../../shared/tool-catalog.js";
 import {
 	applyAgentToolsGating,
 	effectiveDisabledAgentTools,
 	localizedName,
 	PI_AGENT_PRESETS,
-} from "../../tool-catalog.js";
+} from "../../../../../shared/tool-catalog.js";
 
 /** 老实现的三处兜底值（`settings-schema.ts:374-375` 的默认值同口径）。 */
 export const DEFAULT_AGENT_PRESET = "standard";

@@ -7,7 +7,7 @@ import {
 	type InternalMcpEndpoint,
 } from "../universal/driver-base.js";
 import { internalMcpRegistry } from "../universal/internal-mcp.js";
-import type { AgentEngineCapabilities, PromptAttachment, SlashCommandInfo } from "../protocol.js";
+import type { AgentEngineCapabilities, PromptAttachment, SlashCommandInfo } from "../../shared/protocol.js";
 import { openDurableStorage } from "./durable-storage.js";
 import { setupDurableRegistry } from "./durable-tools.js";
 import {

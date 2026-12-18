@@ -6,23 +6,13 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const typesSrc = readFileSync(join(root, "web/src/types.ts"), "utf8");
-const protocolSrc = readFileSync(join(root, "server/core/runtime/protocol.ts"), "utf8");
-const protocolShimSrc = readFileSync(join(root, "server/protocol.ts"), "utf8");
+const protocolSrc = readFileSync(join(root, "shared/protocol.ts"), "utf8");
 
 let failed = false;
 
-if (!/export\s+type\s+\*\s+from\s+"\.\/core\/runtime\/protocol(?:\.js)?"/.test(protocolShimSrc)) {
+if (!/export\s+type\s+\*\s+from\s+"\.\.\/\.\.\/shared\/protocol"/.test(typesSrc)) {
 	console.error(
-		"✗ server/protocol.ts 不再是 server/core/runtime/protocol.ts 的 re-export shim —— 协议必须保留唯一事实源。",
-	);
-	failed = true;
-} else {
-	console.log("✓ server/protocol.ts 是 server/core/runtime/protocol.ts 的 type-only re-export shim");
-}
-
-if (!/export\s+type\s+\*\s+from\s+"\.\.\/\.\.\/server\/protocol"/.test(typesSrc)) {
-	console.error(
-		"✗ web/src/types.ts 不再是 re-export shim —— 协议必须以 server/core/runtime/protocol.ts 为唯一事实源，不要退回手工镜像。",
+		"✗ web/src/types.ts 不再是 re-export shim —— 协议必须以 shared/protocol.ts 为唯一事实源，不要退回手工镜像。",
 	);
 	failed = true;
 } else {
@@ -34,31 +24,31 @@ const runtimeExports = [
 ].map((m) => m[1]);
 if (runtimeExports.length > 0) {
 	console.error(
-		`✗ server/core/runtime/protocol.ts 出现运行时代码导出（${[...new Set(runtimeExports)].join(", ")}）——该文件必须保持纯类型，前端要经 type-only re-export 引用它。`,
+		`✗ shared/protocol.ts 出现运行时代码导出（${[...new Set(runtimeExports)].join(", ")}）——该文件必须保持纯类型，前端要经 type-only re-export 引用它。`,
 	);
 	failed = true;
 } else {
 	console.log("✓ protocol.ts 保持纯类型导出（无运行时代码）");
 }
 
-const serverVerSrc = readFileSync(join(root, "server/protocol-version.ts"), "utf8");
+const serverVerSrc = readFileSync(join(root, "shared/protocol-version.ts"), "utf8");
 const webVerSrc = readFileSync(join(root, "web/src/protocol-version.ts"), "utf8");
 const mServer = serverVerSrc.match(/PROTOCOL_VERSION\s*=\s*(\d+)/);
 // 版本号只写一处：前端必须是 server 的 re-export，不许再写一个数字（写两份时只改一边就悄悄错位）。
 const webReExports =
-	/export\s*\{\s*PROTOCOL_VERSION\s*\}\s*from\s*"\.\.\/\.\.\/server\/protocol-version(?:\.js)?"/.test(webVerSrc);
+	/export\s*\{\s*PROTOCOL_VERSION\s*\}\s*from\s*"\.\.\/\.\.\/shared\/protocol-version(?:\.js)?"/.test(webVerSrc);
 if (!mServer) {
 	console.error(
-		"✗ server/protocol-version.ts 没有 `export const PROTOCOL_VERSION = <数字>`——桌面壳按这个格式现读版本号。",
+		"✗ shared/protocol-version.ts 没有 `export const PROTOCOL_VERSION = <数字>`——桌面壳按这个格式现读版本号。",
 	);
 	failed = true;
 } else if (!webReExports) {
 	console.error(
-		"✗ web/src/protocol-version.ts 不再是 server/protocol-version.ts 的 re-export —— 协议版本必须单源，不许两端各写一份数字。",
+		"✗ web/src/protocol-version.ts 不再是 shared/protocol-version.ts 的 re-export —— 协议版本必须单源，不许两端各写一份数字。",
 	);
 	failed = true;
 } else {
-	console.log(`✓ 协议版本单源 (v${mServer[1]})：前端 re-export server/protocol-version.ts`);
+	console.log(`✓ 协议版本单源 (v${mServer[1]})：前端 re-export shared/protocol-version.ts`);
 }
 
 {
@@ -73,7 +63,7 @@ if (!mServer) {
 			return false;
 		}
 	};
-	// `--follow` 让「协议文件搬家」（packages/keel → server/core/runtime）也算改动：按路径比 diff 的话，
+	// `--follow` 让「协议文件搬家」（server/core/runtime → shared）也算改动：按路径比 diff 的话，
 	// 搬家后旧路径恒被判为改动、新路径看起来从来没动过，这道门禁就失去意义。
 	const touchedSince = (range, file) => {
 		try {
@@ -102,14 +92,14 @@ if (!mServer) {
 	if (!usable || !tag) {
 		console.log("· 跳过协议版本 git 启发式（无可用 tag 或浅检出环境）");
 	} else {
-		const protocolChanged = touchedSince(`${tag}..HEAD`, "server/core/runtime/protocol.ts");
+		const protocolChanged = touchedSince(`${tag}..HEAD`, "shared/protocol.ts");
 		const versionChanged =
-			diffQuiet(tag, "server/protocol-version.ts") || diffQuiet(tag, "web/src/protocol-version.ts");
+			diffQuiet(tag, "shared/protocol-version.ts") || diffQuiet(tag, "web/src/protocol-version.ts");
 		if (!usable) {
 			console.log("· 跳过协议版本 git 启发式（git 判定不可用）");
 		} else if (protocolChanged && !versionChanged) {
 			console.error(
-				`✗ server/core/runtime/protocol.ts 自 ${tag} 起有改动但 PROTOCOL_VERSION 未 bump——新增/变更 wire 字段必须同步 bump PROTOCOL_VERSION。`,
+				`✗ shared/protocol.ts 自 ${tag} 起有改动但 PROTOCOL_VERSION 未 bump——新增/变更 wire 字段必须同步 bump PROTOCOL_VERSION。`,
 			);
 			failed = true;
 		} else {

@@ -4,12 +4,12 @@
  * 画布工程存放在 <dataDir>/canvas/<graphId>.json 中。
  * 提供画布的增删改查、列表摘要、以及内置开箱即用模板。
  */
-import { CanvasRuntimeError, canvasRuntimeMessage } from "./canvas-runtime-messages.js";
+import { CanvasRuntimeError, canvasRuntimeMessage } from "../../shared/canvas-runtime-messages.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { writeJsonAtomic } from "../atomic-file.js";
 import { MATERIAL_LIMITS } from "../material.js";
-import type { CanvasGraph, CanvasGraphSummary } from "../protocol.js";
+import type { CanvasGraph, CanvasGraphSummary } from "../../shared/protocol.js";
 
 export function createDefaultCanvasGraph(id = "default"): CanvasGraph {
 	const now = Date.now();

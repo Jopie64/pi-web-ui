@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { writeJsonAtomic } from "./atomic-file.js";
-import { BUILTIN_MODULE_IDS, isBuiltinModule } from "./builtin-modules.js";
+import { BUILTIN_MODULE_IDS, isBuiltinModule } from "../shared/builtin-modules.js";
 import { isMaterialized, materializePlugin, type MaterializeOutcome } from "./plugin-materialize.js";
 import { pluginCodeDir } from "./plugin-paths.js";
 

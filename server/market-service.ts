@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { safeFetch, validateFetchUrl } from "./net-guard.js";
-import type { RemoteMcpServer, RemoteSkillSummary } from "./protocol.js";
+import type { RemoteMcpServer, RemoteSkillSummary } from "../shared/protocol.js";
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 const CACHE_TTL_MS = 60 * 60 * 1000;

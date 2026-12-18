@@ -1,8 +1,8 @@
-import type { PromptAttachment, AgentEngineCapabilities, SlashCommandInfo } from "../protocol.js";
+import type { PromptAttachment, AgentEngineCapabilities, SlashCommandInfo } from "../../shared/protocol.js";
 import { DEFAULT_UNIVERSAL_CAPABILITIES } from "../engine-capabilities.js";
 import { turnCostOf, type CostBasis, type TurnCostInput, type TurnCostResult } from "./turn-cost.js";
 import type { InternalMcpToolDef } from "./internal-mcp.js";
-import { THINKING_LEVELS } from "../core/runtime/thinking-levels.js";
+import { THINKING_LEVELS } from "../../shared/thinking-levels.js";
 
 export interface AgentCapabilities {
 	supportsTreeFork?: boolean;
@@ -184,7 +184,7 @@ export interface AgentEventSink {
 	onToolEnd(callId: string, result: { output?: string; error?: string }): void;
 
 	onAskUserQuestions?(
-		questions: import("../protocol.js").UiQuestion[],
+		questions: import("../../shared/protocol.js").UiQuestion[],
 		signal: AbortSignal,
 	): Promise<import("../pending-question.js").QuestionResult>;
 
@@ -218,7 +218,7 @@ export interface AgentEventSink {
 	onCompactionSummaryChunk?(chunk: AgentCompactionSummaryChunk): void;
 
 	/** The engine emitted a structured plan update (e.g. ACP `sessionUpdate: "plan"` / `"plan_update"`). */
-	onPlanUpdate?(steps: import("../protocol.js").PlanStep[]): void;
+	onPlanUpdate?(steps: import("../../shared/protocol.js").PlanStep[]): void;
 
 	/** The engine emitted or cleared a markdown plan (e.g. Claude Code `ExitPlanMode` `plan_update`). */
 	onPlanMarkdownUpdate?(markdown: string | null): void;

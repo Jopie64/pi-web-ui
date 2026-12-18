@@ -1,4 +1,4 @@
-import type { DeviceTaskProgress } from "../../server/protocol";
+import type { DeviceTaskProgress } from "../../shared/protocol";
 
 export function openGroupEventStream(
 	url: string,

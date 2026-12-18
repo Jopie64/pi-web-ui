@@ -3,7 +3,11 @@ import { readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { realPathOrNearest } from "../core/runtime/path-boundary.js";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "../serialized-json-writer.js";
-import type { DeviceArtifact, DeviceDeliveryArtifactRef, DeviceIntegrationVerificationPlan } from "../protocol.js";
+import type {
+	DeviceArtifact,
+	DeviceDeliveryArtifactRef,
+	DeviceIntegrationVerificationPlan,
+} from "../../shared/protocol.js";
 import { VerificationStopUnconfirmedError } from "./local-verification.js";
 import { canonicalPath, computeCanonicalRepositoryId, git, verifyRepoRoot } from "../workspace-handle.js";
 import type { LocalBotRegistry } from "./bots.js";
@@ -500,7 +504,7 @@ export function createDeviceRuntime(options: {
 				) {
 					return Promise.reject(new DeviceTaskError("Task wire taskState does not match sealed contextManifest"));
 				}
-				effectiveTaskState = contextManifest.taskState as import("../protocol.js").DeviceTaskState;
+				effectiveTaskState = contextManifest.taskState as import("../../shared/protocol.js").DeviceTaskState;
 			} else {
 				if (task.taskState !== undefined && task.taskState !== null)
 					return Promise.reject(new DeviceTaskError("Task wire taskState does not match sealed contextManifest"));

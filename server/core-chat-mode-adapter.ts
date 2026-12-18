@@ -3,7 +3,7 @@ import type { ChatModeTranscript } from "./core/runtime/adapters/sdk/chat-mode.j
 import type { ChatModeKind } from "./core/runtime/domains/tools/index.js";
 import { delegateNoticeText } from "./core/runtime/delegate-mode.js";
 import { planModeNoticeText } from "./core/runtime/plan-mode.js";
-import type { ServerMessage } from "./protocol.js";
+import type { ServerMessage } from "../shared/protocol.js";
 import {
 	appendModeEntry,
 	modeEntryReceipt,

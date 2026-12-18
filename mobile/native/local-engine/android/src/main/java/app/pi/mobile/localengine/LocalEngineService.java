@@ -45,7 +45,7 @@ public final class LocalEngineService extends Service {
 	/**
 	 * rename 兼容层：App 进程带着 zygote 下发的 seccomp 过滤器，`renameat2` 直接返回 ENOSYS，
 	 * glibc 的 `rename()` 不做回退 —— 不带它，proot 里的 node 所有 rename 全崩（原子写/插件物化/会话落盘）。
-	 * 详见 assets/pi-localengine/rename-compat.cjs 与 docs/mobile-local-engine.md。
+	 * 详见 assets/pi-localengine/rename-compat.cjs 与 docs/archive/mobile-local-engine.md。
 	 */
 	private static final String RENAME_COMPAT_ASSET = "pi-localengine/rename-compat.cjs";
 	private static final String RENAME_COMPAT_GUEST_PATH = "/root/.pi-mobile/rename-compat.cjs";

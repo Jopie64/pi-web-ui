@@ -1,7 +1,7 @@
 import { createQuickAskRuntime } from "./quick-ask.js";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { modelSessionId } from "./model-session.js";
-import type { ThinkingLevel } from "./protocol.js";
+import type { ThinkingLevel } from "../shared/protocol.js";
 import { BotDraftError, normalizeBotDraft, type BotDraft, type BotDraftInput } from "./device-center/bot-drafts.js";
 
 /**

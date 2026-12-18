@@ -1,4 +1,4 @@
-import type { UiEnrichResult } from "./protocol.js";
+import type { UiEnrichResult } from "../shared/protocol.js";
 import { resolveModelReasoningSpec } from "./reasoning-registry.js";
 
 export interface CatalogModel {

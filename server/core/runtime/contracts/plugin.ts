@@ -1,4 +1,4 @@
-import type { PromptAttachment, UiMessage } from "../protocol.js";
+import type { PromptAttachment, UiMessage } from "../../../../shared/protocol.js";
 
 /**
  * 插件侧的窄类型（内核只声明「插件能看到 / 发起什么」，实现归宿主 `server/plugins.ts`）。
@@ -130,7 +130,7 @@ export interface PluginAgentTool {
 
 /** 随手问要读的「哪条对话」（协议里 `QuickAskContextSource` 的 conversation 分支）。 */
 export type QuickAskConversationSource = Extract<
-	import("../protocol.js").QuickAskContextSource,
+	import("../../../../shared/protocol.js").QuickAskContextSource,
 	{ kind: "conversation" }
 >;
 

@@ -23,7 +23,7 @@ import { appSend } from "../app-globals";
 import { hostEntryIcon } from "../host-icon";
 import { Modal } from "./Modal";
 import { PluginSettingsForm } from "./PluginSettingsForm";
-import { excludeBuiltinModules } from "../../../server/builtin-modules";
+import { excludeBuiltinModules } from "../../../shared/builtin-modules";
 
 export type PluginFilterTab = "all" | "configurable" | "enabled" | "disabled";
 

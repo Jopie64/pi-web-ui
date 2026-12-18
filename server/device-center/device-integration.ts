@@ -11,7 +11,7 @@ import type {
 	DeviceDeliveryArtifactRef,
 	DeviceIntegrationVerificationFacts,
 	DeviceIntegrationVerificationPlan,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 import {
 	canonicalPath,
 	computeCanonicalRepositoryId,

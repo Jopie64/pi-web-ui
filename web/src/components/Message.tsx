@@ -1,7 +1,7 @@
 import { Fragment, memo, useMemo, useRef } from "react";
 import { FiChevronUp, FiEdit3, FiImage, FiRefreshCw, FiX } from "react-icons/fi";
 import type { PromptAttachment, TextQuote, ToolStatus, UiMessage } from "../types";
-import { readTextQuote } from "../../../server/text-quote.js";
+import { readTextQuote } from "../../../shared/text-quote.js";
 import { TextQuoteCard } from "./TextQuoteCard";
 import { Markdown, PluginWidgetBlock } from "./Markdown";
 import { BgTaskNotificationCard } from "./BgTaskNotificationCard";

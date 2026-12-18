@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { WebSocket } from "ws";
-import type { ClientMessage, ServerMessage, UiMcpServer } from "./protocol.js";
+import type { ClientMessage, ServerMessage, UiMcpServer } from "../shared/protocol.js";
 import type { DispatchSession } from "./engine-service.js";
 import type { PluginManager } from "./plugins.js";
 import { buildPluginJobArgs, inspectInstallSpec, type PluginInstaller } from "./plugin-installer.js";

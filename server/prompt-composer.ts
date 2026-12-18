@@ -113,7 +113,7 @@ export const BUILTIN_SOUL = [
 export const BUILTIN_SOUL_TEXTS: readonly string[] = [BUILTIN_SOUL];
 
 export function buildPluginDevText(inputs: PromptComposerInputs, lang: ServerLang = "en"): string {
-	const docsPath = inputs.pluginDocs || "docs/architecture-plugins.md";
+	const docsPath = inputs.pluginDocs || "docs/archive/architecture-plugins.md";
 	const sdkPath = inputs.pluginSdk || "plugin-sdk";
 	const targetDir = inputs.pluginsDir || "<dataDir>/plugins";
 	if (lang === "zh") {

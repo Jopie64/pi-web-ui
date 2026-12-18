@@ -1,5 +1,5 @@
 import { getMcpToolServer } from "./mcp-bridge.js";
-import type { UiBridgedToolInfo, UiToolBridgeConfig } from "./protocol.js";
+import type { UiBridgedToolInfo, UiToolBridgeConfig } from "../shared/protocol.js";
 
 export type ToolBridgeCandidateSource = UiBridgedToolInfo["source"] | "mcp";
 

@@ -1,13 +1,12 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "./serialized-json-writer.js";
-import { DEFAULT_APPROVAL_RULES } from "./approval-default-rules.js";
+import { DEFAULT_APPROVAL_RULES } from "../../../shared/approval-default-rules.js";
 import { isInsideRoots } from "./path-boundary.js";
 import { LEGACY_TERMINAL_TOOL_NAMES } from "./tool-names.js";
-import { conversationToolAllowed } from "./conversation-tool-names.js";
 import { ruleCapabilityApplies, ruleToolMatches } from "./approval-rule-scope.js";
 
 export { DEFAULT_APPROVAL_RULES };
-import type { UiApprovalCategory } from "./protocol.js";
+import type { UiApprovalCategory } from "../../../shared/protocol.js";
 
 export const SHELL_COMPOUND_OPERATOR_RE = /(?:[;&|`\n]|\$\()/;
 
@@ -15,32 +14,18 @@ export function hasShellCompoundOperator(command: string): boolean {
 	return SHELL_COMPOUND_OPERATOR_RE.test(command);
 }
 
-export type ApprovalRuleAction = "ask" | "deny" | "allow";
-
-export type ApprovalRuleField = "command" | "path" | "params";
-
-export type ApprovalRuleMatchKind = "regex" | "glob" | "contains" | "prefix" | "outside_workspace";
-
-export interface ApprovalRule {
-	id: string;
-	enabled: boolean;
-	tools: string[];
-	field: ApprovalRuleField;
-	match: ApprovalRuleMatchKind;
-	value: string;
-	action: ApprovalRuleAction;
-	label: string;
-	labelEn?: string;
-	reason?: string;
-	reasonEn?: string;
-	categoryId?: string;
-	builtin?: boolean;
-	/**
-	 * 按能力匹配（与 `tools` 取交集语义）：出现时这条规则只作用于**带这些能力**的调用。
-	 * 调用方拿不到能力（pi 侧 / 未知来源的 MCP 工具）时不命中，仍由 `tools` 名字匹配兜底。
-	 */
-	capabilities?: string[];
-}
+export type {
+	ApprovalRule,
+	ApprovalRuleAction,
+	ApprovalRuleField,
+	ApprovalRuleMatchKind,
+} from "../../../shared/approval-rule-types.js";
+import type {
+	ApprovalRule,
+	ApprovalRuleAction,
+	ApprovalRuleField,
+	ApprovalRuleMatchKind,
+} from "../../../shared/approval-rule-types.js";
 
 export interface RuleEvaluationResult {
 	action: "ask" | "deny" | "allow" | "none";

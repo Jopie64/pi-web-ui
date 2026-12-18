@@ -1,6 +1,6 @@
 import type { ConversationId } from "../../contracts/ids.js";
 import type { TurnCapableSession } from "../../contracts/session.js";
-import type { PlanStep, ServerMessage } from "../../protocol.js";
+import type { PlanStep, ServerMessage } from "../../../../../shared/protocol.js";
 import { Conversation } from "../../kernel/conversation/index.js";
 
 /**

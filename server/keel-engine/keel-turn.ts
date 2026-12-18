@@ -8,7 +8,7 @@
  */
 import type { AgentSession, CoreContentBlock, ModelRef } from "../../keel-engine/src/index.js";
 import type { AgentEventSink, SteerOutcome } from "../universal/driver-base.js";
-import type { PromptAttachment } from "../protocol.js";
+import type { PromptAttachment } from "../../shared/protocol.js";
 import { bridgeSessionToSink } from "./keel-sink-bridge.js";
 
 export function buildUserContent(

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { QuestionAnswer, UiQuestion } from "./protocol.js";
+import type { QuestionAnswer, UiQuestion } from "../../../shared/protocol.js";
 
 export type QuestionResult =
 	| QuestionAnswer[]

@@ -10,7 +10,7 @@
  * 凡属于产品能力（工具、模式门禁）的，一律不许在这里写死。
  */
 import { deriveEngineCapabilities, type EngineCapabilitySurface, type EngineGate } from "../engine-capabilities.js";
-import type { AgentEngineCapabilities } from "../protocol.js";
+import type { AgentEngineCapabilities } from "../../shared/protocol.js";
 
 /**
  * keel 的结构性事实（不随插件树变化）。

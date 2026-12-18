@@ -1,7 +1,7 @@
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { pick, type ServerLang } from "./i18n.js";
-import { COMPACT_CONTEXT_TOOL_NAME } from "./tool-manager.js";
+import { COMPACT_CONTEXT_TOOL_NAME } from "../shared/tool-catalog.js";
 import { appendCompactionInstructions } from "./compaction-instructions.js";
 
 export { COMPACT_CONTEXT_TOOL_NAME };

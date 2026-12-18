@@ -3,4 +3,4 @@
  *
  * 保留本文件只为不打断既有 import；新增代码请直接从契约包引。
  */
-export * from "../../../server/core/contracts/tool-names.js";
+export * from "../../../shared/tool-names.js";

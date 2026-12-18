@@ -12,7 +12,7 @@ import {
 	type SettingsPreset,
 } from "./client-state.js";
 import { pick, type ServerLang } from "./i18n.js";
-import type { ClientMessage, ServerMessage, UiPresetCatalogEntry, UiPresetImportPreview } from "./protocol.js";
+import type { ClientMessage, ServerMessage, UiPresetCatalogEntry, UiPresetImportPreview } from "../shared/protocol.js";
 import { normalizeSoftCapByModel, normalizeSoftCapTokens } from "./soft-cap.js";
 import {
 	ALL_KNOWN_AGENT_TOOL_NAMES,
@@ -20,12 +20,12 @@ import {
 	normalizeDisabledAgentTools,
 	resolveDisabledAgentToolsFromEnabled,
 	resolveEnabledAgentTools,
-} from "./tool-manager.js";
+} from "../shared/tool-catalog.js";
 import { normalizeToolPromptOverrides } from "./tool-prompt-overrides.js";
 import { FetchUrlError, readBeforeAbort, safeFetch, validateFetchUrl, type LookupAllFn } from "./net-guard.js";
-import { PRESET_FIELD_NAMES, normalizePresetFieldSelection } from "./preset-fields.js";
+import { PRESET_FIELD_NAMES, normalizePresetFieldSelection } from "../shared/preset-fields.js";
 import { defaultFetcher } from "./update-check.js";
-import { normalizePresetPlugins } from "./preset-plugin-dependencies.js";
+import { normalizePresetPlugins } from "../shared/preset-plugin-dependencies.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -141,12 +141,12 @@ export interface PresetShareDoc {
 	createdAt: string;
 	appVersion: string;
 	enabledTools?: string[];
-	plugins?: import("./protocol.js").UiPresetPluginDependency[];
+	plugins?: import("../shared/protocol.js").UiPresetPluginDependency[];
 	settings: Record<string, unknown>;
 }
 
 export interface PresetShareMeta {
-	plugins?: import("./protocol.js").UiPresetPluginDependency[];
+	plugins?: import("../shared/protocol.js").UiPresetPluginDependency[];
 	description?: string;
 	author?: string;
 	tags?: string[];
@@ -981,7 +981,7 @@ function buildDocFromPort(
 	const n = (opts.name ?? "").trim();
 	let settings: Record<string, unknown>;
 	let name: string;
-	let savedPlugins: import("./protocol.js").UiPresetPluginDependency[] | undefined;
+	let savedPlugins: import("../shared/protocol.js").UiPresetPluginDependency[] | undefined;
 	if (current) {
 		settings = port.currentSettings();
 		name = n || pick(lang, "当前设置", "Current settings", "presets.share.currentName");

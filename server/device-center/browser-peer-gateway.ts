@@ -5,7 +5,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import { WebSocket } from "ws";
 import { cleanHeaders, RELAY_LIMITS, safePath, WS_MESSAGE_BYTES } from "./relay.js";
-import { desktopDownloadLimit } from "./desktop-files-protocol.js";
+import { desktopDownloadLimit } from "../../shared/desktop-files-protocol.js";
 import type { DeviceLanConnection } from "./device-lan.js";
 
 // Each ordered DataChannel is bridged by the existing helper to one loopback TCP stream.

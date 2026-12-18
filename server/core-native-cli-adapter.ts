@@ -4,10 +4,10 @@ import type {
 	NativeCliPort,
 	NativeCliTarget,
 } from "./core/runtime/contracts/native-cli.js";
-import type { ServerMessage } from "./protocol.js";
+import type { ServerMessage } from "../shared/protocol.js";
 import { detachNativeCliTerminal, stopNativeCliTerminal } from "./native-cli-binding.js";
 import { NativeCliHost, type NativeCliHostTerminals } from "./native-cli-host.js";
-import type { NativeCliConfig } from "./protocol.js";
+import type { NativeCliConfig } from "../shared/protocol.js";
 import { terminatePersistentRemoteNativeCli } from "./remote-cli-persistence.js";
 import type { RemoteSshService } from "./remote-ssh-service.js";
 

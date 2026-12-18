@@ -1,4 +1,4 @@
-import type { ThinkingLevel } from "./protocol.js";
+import type { ThinkingLevel } from "../shared/protocol.js";
 import { isQuickAskModel } from "./quick-ask-settings.js";
 
 export const BOT_DRAFT_PROMPT_MAX = 8000;

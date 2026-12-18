@@ -25,7 +25,7 @@ import {
 	resolveWorkspaceSessionDir,
 	type RemoteSshService,
 } from "./remote-ssh-service.js";
-import type { NativeCliConfig, NativeCliStatus, ServerMessage, TerminalInfo } from "./protocol.js";
+import type { NativeCliConfig, NativeCliStatus, ServerMessage, TerminalInfo } from "../shared/protocol.js";
 
 /**
  * 宿主侧 CLI 运行时（core 引擎的那一份）。

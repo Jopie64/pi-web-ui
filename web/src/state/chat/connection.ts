@@ -18,7 +18,7 @@ import { emitPluginData } from "../../plugin-loader";
 import { ingestPluginLogsData } from "../../plugin-logs";
 import { confirmQuestionAnswer, resendUnconfirmedAnswers, resetUnconfirmedAnswers } from "../../question-answer-relay";
 import { dispatchRemoteSshMessage } from "../../remote-ssh-client";
-import { isClientTerminalStream, makeTerminalBridge } from "../../terminal-bridge";
+import { isClientTerminalStream, makeTerminalBridge, setTerminalLinkState } from "../../terminal-bridge";
 import { receiveToolInfo } from "../../tool-info-state";
 import { receiveToolPrompt } from "../../tool-prompt-state";
 import { emitTuiOverlayRender, resetTuiOverlayRender } from "../../tui-overlay-bridge";
@@ -154,6 +154,7 @@ export function openChatSocket(deps: ConnectionDeps): void {
 	ws.onopen = () => {
 		if (wsRef.current !== ws) return;
 		dispatch({ type: "status", status: "open" });
+		setTerminalLinkState("open");
 		lastBeatRef.current = Date.now();
 		helloSentAt = performance.now();
 		ws.send(
@@ -199,7 +200,8 @@ export function openChatSocket(deps: ConnectionDeps): void {
 	ws.onclose = () => {
 		if (wsRef.current !== ws) return;
 		wsRef.current = null;
-		bridgeRef.current.clear();
+		// 终端缓冲跨重连保留：服务端 PTY 常驻，重连后会重放输出；清空只会让回滚内容凭空消失。
+		setTerminalLinkState("reconnecting");
 		// 连接没了 = 在飞 op 的父 scope 不再可信：当场收尾（以前靠 20 秒兜底，或干脆留着僵尸进度条）。
 		ops.noteConnection(false);
 		if (!aliveRef.current) return;

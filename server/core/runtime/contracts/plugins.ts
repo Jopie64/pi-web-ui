@@ -1,4 +1,4 @@
-import type { ClientMessage, McpScope, UiMcpServer } from "../protocol.js";
+import type { ClientMessage, McpScope, UiMcpServer } from "../../../../shared/protocol.js";
 
 /** MCP 授权流程的四条协议消息（内核不改形状，端口实现直接吃这一条）。 */
 export type McpOAuthMessage = Extract<

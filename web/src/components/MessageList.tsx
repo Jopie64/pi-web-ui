@@ -35,7 +35,7 @@ import { useT } from "../i18n";
 import { isExportableMessage, setExportMessageCatalog, useExportImage } from "../export-image-state";
 import { SaveImageDialog } from "./SaveImageDialog";
 import { SelectionQuoteButton } from "./SelectionQuoteButton";
-import { splitQuotedPrompt } from "../../../server/text-quote.js";
+import { splitQuotedPrompt } from "../../../shared/text-quote.js";
 import { appSend } from "../app-globals";
 import { resolveMessageIdForJump } from "../session-url";
 import { CompactionBanner, QueuedMessage } from "../features/messages/list/MessageListBanners";

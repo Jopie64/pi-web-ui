@@ -1,10 +1,10 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { UiContentBlock, UiMessage } from "../../protocol.js";
+import type { UiContentBlock, UiMessage } from "../../../shared/protocol.js";
 import { ImportedMessages, argumentsText, cleanImportedUserText } from "../messages.js";
 import { asArray, asRecord, asString, pathKind, readJsonl, summarize, toMillis } from "../jsonl.js";
 import { queryReadonly, sqlNumber, sqlString } from "../sqlite.js";
-import type { ImportSessionMeta, ImportSource } from "../types.js";
+import type { ImportSessionMeta, ImportSource } from "../../../shared/conversation-import-types.js";
 
 /**
  * Antigravity 有**两份**本地数据：桌面 App（`~/.gemini/antigravity`）与 CLI（`~/.gemini/antigravity-cli`）。

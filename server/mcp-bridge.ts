@@ -3,10 +3,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { McpExposure } from "@earendil-works/pi-coding-agent";
-import { describeCommandLaunchFailure, type CommandSpawnOptions } from "./command-spawn.js";
+import { describeCommandLaunchFailure, type CommandSpawnOptions } from "../shared/command-spawn.js";
 import { getMcpAccessToken, refreshMcpAccessToken } from "./mcp-oauth.js";
 import type { PluginAgentTool } from "./plugins.js";
-import type { UiMcpToolInfo } from "./protocol.js";
+import type { UiMcpToolInfo } from "../shared/protocol.js";
 import { spawnChildPiped, type SpawnedChild } from "./spawn-child.js";
 
 export function expandEnvVars(val: string): string {

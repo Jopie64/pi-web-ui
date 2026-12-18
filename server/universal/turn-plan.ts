@@ -12,13 +12,13 @@
  */
 import type { BaseAgentDriver } from "./driver-base.js";
 import type { QueuedMessageEntry } from "../queue-utils.js";
-import type { UiContentBlock, UiMessage, UiToolCallBlock } from "../protocol.js";
+import type { UiContentBlock, UiMessage, UiToolCallBlock } from "../../shared/protocol.js";
 import type { UniversalConversation } from "./universal-types.js";
 import type { PluginTurnTimer } from "../core/runtime/plugin-run-timing.js";
-import { formatToolArgumentsText } from "../core/runtime/tool-args-text.js";
+import { formatToolArgumentsText } from "../../shared/tool-args-text.js";
 import { danglingToolResultText, findDanglingToolCalls } from "../core/runtime/dangling-tools.js";
 import { classifyModelError, modelErrorReport } from "../core/runtime/model-error.js";
-import { messageTextWithQuotes } from "../text-quote.js";
+import { messageTextWithQuotes } from "../../shared/text-quote.js";
 
 /** 重建上下文的前缀上限：超过就只留最后一段（宁可丢早期上下文，也不许把首包撑成超时）。 */
 export const MAX_REBUILT_CONTEXT_CHARS = 64_000;

@@ -1,6 +1,6 @@
 import type { DispatchSession } from "../engine-service.js";
 import type { PageCallRequest, PageCallResult } from "../contracts/page.js";
-import type { ServerMessage, UiState } from "../protocol.js";
+import type { ServerMessage, UiState } from "../../../../shared/protocol.js";
 import {
 	buildSnapshotProduct,
 	SnapshotChannel,

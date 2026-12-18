@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { artifactRefsMatch, deliveryReviewMatches } from "../../../server/device-center/delivery-subject";
-import {
-	INTEGRATION_UI_TIMEOUT_MS,
-	VERIFICATION_UI_TIMEOUT_MS,
-} from "../../../server/device-center/verification-limits";
+import { artifactRefsMatch, deliveryReviewMatches } from "../../../shared/delivery-subject";
+import { INTEGRATION_UI_TIMEOUT_MS, VERIFICATION_UI_TIMEOUT_MS } from "../../../shared/verification-limits";
 import { requestJson } from "../api-client";
 import { useT } from "../i18n";
 import type { GroupDevice } from "../device-group-messages";

@@ -59,7 +59,7 @@ export interface UseLazyWindowParams {
 /**
  * 视口懒挂载 + 布局高度单一权威。
  *
- * 不变量（与 `../../../lazy-window.ts` 配套，详见 docs/streaming-stability.md）：
+ * 不变量（与 `../../../lazy-window.ts` 配套，详见 docs/archive/streaming-stability.md）：
  * 1. `heightMetaRef` 是**布局高度唯一真值**；占位高度只经 `getPlaceholderHeight` 取。
  * 2. 显隐判定只走 `visibilityDecision`；IntersectionObserver 只提供「几何变了」事件。
  * 3. 高度变化只在 `applyHeight` 一处补偿 `scrollTop`，且只补偿视口上方的项——

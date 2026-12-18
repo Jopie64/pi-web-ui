@@ -1,4 +1,4 @@
-import type { KernelInstallKind, ServerMessage } from "../server/protocol.js";
+import type { KernelInstallKind, ServerMessage } from "../shared/protocol.js";
 
 /** 安装形态是内核报的（`/api/health` 的 `kernel.installKind`），形状单源在 server/protocol.ts。 */
 export type { KernelInstallKind };
@@ -37,7 +37,7 @@ export interface BrowserState {
 	agentUrl: string;
 	agentReady: boolean;
 	agentError?: string;
-	/** 内核状态：这个地址上跑的是谁、关掉壳之后还在不在（见 docs/architecture-kernel.md）。 */
+	/** 内核状态：这个地址上跑的是谁、关掉壳之后还在不在（见 docs/archive/architecture-kernel.md）。 */
 	kernel?: BrowserKernelState;
 	/**
 	 * 本机没有任何可用内核（纯壳包首次启动就是这样）：覆盖层据此弹「安装内核 / 安装 Node / 重试」。
@@ -188,7 +188,7 @@ export type BrowserShellAction =
 	| "mode"
 	| "splitRatio"
 	| "agent.connect"
-	/** 内核（唯一服务进程）：查状态、一键装为系统服务、重启（见 docs/architecture-kernel.md） */
+	/** 内核（唯一服务进程）：查状态、一键装为系统服务、重启（见 docs/archive/architecture-kernel.md） */
 	| "kernel.status"
 	| "kernel.install"
 	| "kernel.restart"

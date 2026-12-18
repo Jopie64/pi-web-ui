@@ -12,7 +12,7 @@ import type {
 	ServerMessage,
 	SessionSearchResult,
 	SessionSummary,
-} from "./protocol.js";
+} from "../shared/protocol.js";
 
 const CLI_OVERLAY_FRAME_TYPES = new Set<ServerMessage["type"]>([
 	"snapshot",

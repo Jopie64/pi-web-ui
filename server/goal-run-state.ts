@@ -1,6 +1,6 @@
 import type { GoalPrefs } from "./core/runtime/contracts/goals.js";
 import { goalRoundBudget, type GoalRoundCounters } from "./goal-run-rounds.js";
-import type { GoalHistoryEntry, GoalStatus } from "./protocol.js";
+import type { GoalHistoryEntry, GoalStatus } from "../shared/protocol.js";
 
 /**
  * 宿主目标运行态的**唯一形状**：一条运行是什么、子对话是什么角色、状态怎么投影成 `goal_status`。

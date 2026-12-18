@@ -5,7 +5,7 @@ import { isZhLocale } from "./pick-locale";
  *
  * 插件 manifest 的 `name` / `description` 是源语言（中文）文案，`nameEn` / `descriptionEn`
  * 是英文文案。宿主一律按**全局界面语言**在渲染时取值 —— 插件自己不保存语言偏好，
- * 切语言时跟着重新渲染即可（见 docs/architecture-plugins.md「插件界面语言」）。
+ * 切语言时跟着重新渲染即可（见 docs/archive/architecture-plugins.md「插件界面语言」）。
  */
 export interface PluginDisplayInfo {
 	id: string;

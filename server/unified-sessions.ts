@@ -2,7 +2,13 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { writeJsonAtomic } from "./atomic-file.js";
 import { normalizePathKey } from "./client-state.js";
-import type { ConversationSummary, EngineId, ProjectSummary, SessionSearchResult, SessionSummary } from "./protocol.js";
+import type {
+	ConversationSummary,
+	EngineId,
+	ProjectSummary,
+	SessionSearchResult,
+	SessionSummary,
+} from "../shared/protocol.js";
 
 export interface UnifiedSessionEntry extends SessionSummary {
 	engine: EngineId;

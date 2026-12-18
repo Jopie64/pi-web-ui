@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { publishFileExclusiveSync } from "./atomic-file.js";
 import { shellQuotePosix, type RemoteSshService } from "./remote-ssh-service.js";
-import { join, resolve, posix } from "node:path";
+import { join, posix } from "node:path";
 import { resolveDefaultDataDir } from "../shared/data-dir.js";
 
 export function resolveDataDir(): string {

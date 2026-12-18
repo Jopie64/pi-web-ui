@@ -1,4 +1,4 @@
-import type { SamplingOverrides } from "./protocol.js";
+import type { SamplingOverrides } from "../shared/protocol.js";
 
 const conversationSamplingOverrides = new Map<string, SamplingOverrides>();
 

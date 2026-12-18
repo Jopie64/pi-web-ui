@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { open, readdir, stat } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { safeFetch } from "../net-guard.js";
-import type { CanvasRunInput, CanvasTriggerSource } from "../protocol.js";
+import type { CanvasRunInput, CanvasTriggerSource } from "../../shared/protocol.js";
 import type { CanvasTriggerRunner } from "./canvas-triggers.js";
 import { dueCanvasTriggerSources, type CanvasTriggerStore } from "./canvas-trigger-store.js";
 

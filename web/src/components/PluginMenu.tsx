@@ -12,7 +12,7 @@ import { PiPushPinFill, PiPushPinSlash } from "react-icons/pi";
 import { hostEntryIcon } from "../host-icon";
 import { useI18n } from "../i18n";
 import { useFloatingPanel } from "../use-floating-panel";
-import { excludeBuiltinModules } from "../../../server/builtin-modules";
+import { excludeBuiltinModules } from "../../../shared/builtin-modules";
 
 export interface PluginMenuRow {
 	id: string;

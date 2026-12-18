@@ -1,7 +1,7 @@
 import { pickMemoryWriteText } from "./memory/tools.js";
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { BOT_MEMORY_TOOL_NAME } from "./tool-manager.js";
+import { BOT_MEMORY_TOOL_NAME } from "../shared/tool-catalog.js";
 import type { MemoryWriteQuota } from "./device-center/bot-memory-quota.js";
 import {
 	createBotMemory,

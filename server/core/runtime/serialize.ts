@@ -1,10 +1,10 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import type { TextQuote, UiContentBlock, UiImageBlock, UiMessage } from "./protocol.js";
+import type { TextQuote, UiContentBlock, UiImageBlock, UiMessage } from "../../../shared/protocol.js";
 import { classifyModelError, modelErrorReport, type ModelRetryRecord } from "./model-error.js";
-import { splitQuotedPrompt, type QueuedAttachmentMeta } from "./text-quote.js";
+import { splitQuotedPrompt, type QueuedAttachmentMeta } from "../../../shared/text-quote.js";
 import { saveAttachmentSync } from "./attachment-store.js";
 import { stripMarkers } from "./markers/index.js";
-import { formatToolArgumentsText } from "./tool-args-text.js";
+import { formatToolArgumentsText } from "../../../shared/tool-args-text.js";
 
 export type AgentMessage = AgentSession["messages"][number];
 

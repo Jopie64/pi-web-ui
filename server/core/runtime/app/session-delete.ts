@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { ServerMessage } from "../protocol.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import { isRunKind } from "../kernel/conversation/index.js";

@@ -1,9 +1,9 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
-import type { DeviceTaskState, DeviceWorkContractInput } from "../protocol.js";
+import type { DeviceTaskState, DeviceWorkContractInput } from "../../shared/protocol.js";
 import { createWorkContract } from "./work-contract.js";
 import { isValidLockKey } from "./hub-locks.js";
-import { DEVICE_COLLAB_TOOL_NAME } from "../tool-manager.js";
+import { DEVICE_COLLAB_TOOL_NAME } from "../../shared/tool-catalog.js";
 import { EXECUTION_GUIDE_TOPICS, getExecutionGuide, type ExecutionGuideTopic } from "./execution-guides.js";
 
 export const DEVICE_COLLAB_ACTIONS = [

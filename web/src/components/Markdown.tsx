@@ -27,6 +27,7 @@ import { useT } from "../i18n";
 import { PluginFenceBlock } from "./PluginFenceBlock";
 import { MermaidBlock } from "./MermaidBlock";
 import { openFilePreview } from "../file-preview-bridge";
+import { rememberedImageSize, rememberImageSize } from "../image-aspect";
 import { HostIcon } from "../host-icon";
 import { openImageLightbox } from "../image-lightbox-bridge";
 import { appResourceCrossOrigin, appResourceUrl } from "../base-url";
@@ -215,6 +216,7 @@ function MdImage({ node: _node, src, alt, ...rest }: JSX.IntrinsicElements["img"
 		effectiveSrc = resolveWorkspaceFileUrl(rawSrc, cwd);
 	}
 	if (appResourceCrossOrigin(effectiveSrc)) effectiveSrc = appResourceUrl(effectiveSrc);
+	const size = rememberedImageSize(effectiveSrc);
 	return (
 		<button
 			type="button"
@@ -231,7 +233,13 @@ function MdImage({ node: _node, src, alt, ...rest }: JSX.IntrinsicElements["img"
 				crossOrigin={appResourceCrossOrigin(effectiveSrc) ?? rest.crossOrigin}
 				src={effectiveSrc}
 				alt={alt}
+				width={size?.w ?? rest.width}
+				height={size?.h ?? rest.height}
 				loading="lazy"
+				onLoad={(e) => {
+					rememberImageSize(effectiveSrc, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight);
+					rest.onLoad?.(e);
+				}}
 			/>
 		</button>
 	);

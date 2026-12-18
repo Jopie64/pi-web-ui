@@ -1,5 +1,5 @@
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
-import type { ContextCategory, ContextCategoryUsage, UiState } from "../../protocol.js";
+import type { ContextCategory, ContextCategoryUsage, UiState } from "../../../../../shared/protocol.js";
 import { contextUsagePercent } from "../../context-usage-percent.js";
 import { resolveSoftCapOverride } from "../../soft-cap-match.js";
 

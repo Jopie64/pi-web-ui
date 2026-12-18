@@ -1,4 +1,4 @@
-import type { SessionSummary } from "../protocol.js";
+import type { SessionSummary } from "../../shared/protocol.js";
 
 /**
  * universal 引擎的历史行出口（`sessions` 帧）与「已发记账」。

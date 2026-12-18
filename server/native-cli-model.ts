@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { writeAtomicSync } from "./atomic-file.js";
-import type { NativeCliConfig } from "./protocol.js";
+import type { NativeCliConfig } from "../shared/protocol.js";
 import { anthropicBaseUrlFromOpenAi, isLoopbackGatewayUrl, isProtocolSupportedByEngine } from "./model-resolver.js";
 
 export interface NativeCliModelConnection {

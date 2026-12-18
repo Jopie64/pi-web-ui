@@ -1,4 +1,4 @@
-import type { ServerMessage, UiActionSuggestion, UiMarkerInfo } from "./protocol.js";
+import type { ServerMessage, UiActionSuggestion, UiMarkerInfo } from "../shared/protocol.js";
 import type { ClientStateStore, MarkerSettings } from "./client-state.js";
 import { pick, type ServerLang } from "./i18n.js";
 import {

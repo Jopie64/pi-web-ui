@@ -9,7 +9,7 @@ import {
 	type MaterialRef,
 } from "./material.js";
 import { composeGoalMaterials } from "./goal-run-prompts.js";
-import type { ServerMessage } from "./protocol.js";
+import type { ServerMessage } from "../shared/protocol.js";
 
 /**
  * 目标材料的两段纯流程（老实现 `GoalService.applyMaterialBlobs` / `planRoundMaterials`）：

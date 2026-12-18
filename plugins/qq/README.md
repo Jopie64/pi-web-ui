@@ -38,7 +38,7 @@ QQ 工作台 →「机器人凭证与高级设置」→「自动回复语音」�
 - 单聊、群聊及已绑定网页会话的最终回答支持语音；频道、指令回执和进度提示使用文字。长回复朗读开头，同时保留完整文字；语音生成、转码或发送失败时自动回退到完整文字，原因可在高级设置查看。
 - 首次合成 QQ 语音时按需安装 `silk-wasm`；AAC 等压缩音频按需安装 `ffmpeg-static`。系统 WAV 只需 SILK 编码组件。
 
-引擎注册、系统音色、API 与取消规则见 [`docs/architecture-tts.md`](../../docs/architecture-tts.md)。
+引擎注册、系统音色、API 与取消规则见 [`docs/archive/architecture-tts.md`](../../docs/archive/architecture-tts.md)。
 
 ## 配置指南
 

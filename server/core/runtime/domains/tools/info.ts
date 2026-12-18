@@ -6,7 +6,7 @@ import type {
 	ToolInventory,
 	ToolPromptPayload,
 } from "../../contracts/session.js";
-import type { ServerMessage, UiToolPromptOverride } from "../../protocol.js";
+import type { ServerMessage, UiToolPromptOverride } from "../../../../../shared/protocol.js";
 
 export interface ToolInfoHandlersOptions {
 	/** 活动对话的工具库存（会话没开 = `undefined`）：SDK 收口在 `adapters/sdk/tool-inspector`。 */

@@ -21,7 +21,7 @@ import {
 	type DeliveryStatus,
 } from "../conversation-communication.js";
 import type { PendingQuestion, QuestionResult } from "../pending-question.js";
-import type { UiQuestion } from "../protocol.js";
+import type { UiQuestion } from "../../../../shared/protocol.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import { makeCommunicateTool } from "../adapters/tools/communicate.js";
 import type { ClientRuntime } from "./client-runtime.js";

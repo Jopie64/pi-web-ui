@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import type { ModelInfo } from "../../protocol.js";
+import type { ModelInfo } from "../../../../../shared/protocol.js";
 import type {
 	CatalogModel,
 	ModelCatalogRuntime,

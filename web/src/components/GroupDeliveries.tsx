@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { artifactRefsMatch, deliveryReviewMatches } from "../../../server/device-center/delivery-subject";
+import { artifactRefsMatch, deliveryReviewMatches } from "../../../shared/delivery-subject";
 import { requestJson } from "../api-client";
 import { isZhLocale, useI18n, useT } from "../i18n";
 import { randomUuid } from "../uuid";

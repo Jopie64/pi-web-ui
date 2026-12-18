@@ -5,7 +5,7 @@ import {
 	type ExtensionUIDialogOptions,
 } from "@earendil-works/pi-coding-agent";
 import type { Component, OverlayHandle, OverlayOptions } from "@earendil-works/pi-tui";
-import type { ServerMessage } from "./protocol.js";
+import type { ServerMessage } from "../shared/protocol.js";
 import { UiDialogTable } from "./core/runtime/domains/ui-bridge/dialogs.js";
 import { UiOverlayTable } from "./core/runtime/domains/ui-bridge/overlays.js";
 import { VirtualTuiBridge } from "./virtual-tui.js";
@@ -323,7 +323,7 @@ export class WebUIContext {
 	/**
 	 * 同一条对话在本 context 内换了 id（重映射）：条目跟着搬，不重写、不丢。
 	 * 跨客户端的过户（目标 context 是另一份 `WebUIContext`）不走这里 —— 那条路的 UI 搬迁仍是缺口，
-	 * 见 `docs/architecture-runtime.md` 的「widget / status 的归属与寿命」。
+	 * 见 `docs/archive/architecture-runtime.md` 的「widget / status 的归属与寿命」。
 	 */
 	transferConversation(from: string, to: string): void {
 		if (from === to) return;

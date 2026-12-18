@@ -6,7 +6,7 @@ import { DEFAULT_MAX_BYTES } from "@earendil-works/pi-coding-agent";
  * Recovery index appended to every compaction summary.
  *
  * Compaction is one-way: the folded entries leave the model's context for good
- * (`docs/tool-context-budget.md`). The transcript itself is append-only on disk
+ * (`docs/archive/tool-context-budget.md`). The transcript itself is append-only on disk
  * (SDK `docs/session-format.md#CompactionEntry`), so the missing piece is not
  * storage but *addressing*: without an entry id and a line number the model
  * cannot ask for a specific turn again.

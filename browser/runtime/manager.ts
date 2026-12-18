@@ -88,7 +88,7 @@ const ISOLATED_SCRIPT_WORLD = 999;
  *
  * - `transport: "internal"`：网站看到的是“本机平台认证器”（就是它让 `isUVPAA()` 变成 true）。
  * - `hasResidentKey`：可发现凭据（不先输账号也能登，passkey 的标准形态）。
- * - `hasUserVerification/isUserVerified`：用户验证由本地确认（见 `docs/architecture-browser.md`）。
+ * - `hasUserVerification/isUserVerified`：用户验证由本地确认（见 `docs/archive/architecture-browser.md`）。
  */
 const PASSKEY_AUTHENTICATOR = {
 	protocol: "ctap2",
@@ -924,7 +924,7 @@ export class BrowserManager {
 
 	/**
 	 * 给标签挂一个“平台认证器”（CDP 虚拟认证器）：网站看到的 `isUVPAA()` / `passkeyPlatformAuthenticator`
-	 * 就是它。Electron 自己不提供 Windows Hello 那层实现（见 docs/architecture-browser.md），
+	 * 就是它。Electron 自己不提供 Windows Hello 那层实现（见 docs/archive/architecture-browser.md），
 	 * 所以 passkey 的生成/断言全在 Chromium 内部完成，私钥由我们加密保管。
 	 */
 	private installPasskeys(tabId: string, wc: WebContents): void {

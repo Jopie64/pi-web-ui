@@ -1,4 +1,4 @@
-import type { ServerMessage } from "../protocol.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
 import type { SnapshotDeliveryOptions, SnapshotProduct } from "./snapshot-view.js";
 
 export interface TransportPort {

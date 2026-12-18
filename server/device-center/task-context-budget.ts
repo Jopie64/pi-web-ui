@@ -1,4 +1,4 @@
-import type { DeviceTaskState } from "../protocol.js";
+import type { DeviceTaskState } from "../../shared/protocol.js";
 
 export interface TaskContextSelection {
 	budgetBytes: number;

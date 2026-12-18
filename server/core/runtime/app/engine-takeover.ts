@@ -1,5 +1,5 @@
 import type { Conversation } from "../kernel/conversation/index.js";
-import type { ServerMessage } from "../protocol.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { AskUserWaiter } from "../domains/interactions/questions.js";
 
@@ -377,10 +377,10 @@ export function collectQueuedQuestions(
 	runtimes: ReadonlyMap<string, ClientRuntime>,
 	askWaiters: ReadonlyMap<string, AskUserWaiter>,
 	forClientId: string,
-): import("../protocol.js").UiQueuedQuestion[] {
+): import("../../../../shared/protocol.js").UiQueuedQuestion[] {
 	const current = runtimes.get(forClientId);
 	if (!current) return [];
-	const list: import("../protocol.js").UiQueuedQuestion[] = [];
+	const list: import("../../../../shared/protocol.js").UiQueuedQuestion[] = [];
 	for (const [ownerId, waiter] of askWaiters) {
 		const own = ownerId === forClientId;
 		const ownerRuntime = runtimes.get(ownerId);

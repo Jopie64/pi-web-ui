@@ -4,7 +4,7 @@ import { sleep } from "./async-utils.js";
 import { normalizePathKey } from "./client-state.js";
 import { runGitText } from "./git-run.js";
 import { pick, type ServerLang } from "./i18n.js";
-import type { LinkedWorktreeEntry, WorktreeInfo } from "./protocol.js";
+import type { LinkedWorktreeEntry, WorktreeInfo } from "../shared/protocol.js";
 
 export function normalizeWirePath(p: string): string {
 	const resolved = resolve(normalize(p)).replace(/\\/g, "/");

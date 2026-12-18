@@ -5,7 +5,7 @@ import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 import { applyConversationApprovalPolicy, createBlankChatOp, isConvBackgroundActive } from "./dispatch-blank-chat.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
 import type { Conversation } from "../kernel/conversation/index.js";
-import type { PromptAttachment } from "../protocol.js";
+import type { PromptAttachment } from "../../../../shared/protocol.js";
 import { createProviderHandlers } from "../domains/providers/index.js";
 import { createSettingsHandlers } from "../domains/settings/index.js";
 import { createCommandHandlers } from "../domains/commands/index.js";

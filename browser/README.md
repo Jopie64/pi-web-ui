@@ -32,4 +32,4 @@ Two install entry points share one code path: the toolbar extensions panel (`ext
 
 Build with `npm run build:desktop`; start the full application after `npm run build` with `npm run desktop:dev`. The independent renderer interaction check is `node browser/renderer/verify-ui.mjs`. Native desktop regression is `node tests/browser-desktop-smoke.mjs`; it uses isolated temporary data and does not build implicitly.
 
-See [architecture and security boundaries](../docs/architecture-browser.md) and [renderer behavior](renderer/README.md) before changing module boundaries.
+See [architecture and security boundaries](../docs/archive/architecture-browser.md) and [renderer behavior](renderer/README.md) before changing module boundaries.

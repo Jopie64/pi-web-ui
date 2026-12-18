@@ -1,5 +1,10 @@
 import type { ConversationId } from "./ids.js";
-import type { QueuedImageRef, QueuedPromptAttachment, ServerMessage, UiToolPromptOverride } from "../protocol.js";
+import type {
+	QueuedImageRef,
+	QueuedPromptAttachment,
+	ServerMessage,
+	UiToolPromptOverride,
+} from "../../../../shared/protocol.js";
 
 /** SDK image block 的窄面；其它层不直接依赖 SDK 类型。 */
 export interface TurnImageContent {

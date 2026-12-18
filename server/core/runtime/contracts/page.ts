@@ -1,4 +1,4 @@
-import type { ServerMessage } from "../protocol.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
 
 /**
  * 页内操作（浏览器工具与宿主之间唯一的回调面）。

@@ -2,7 +2,7 @@ import { rm, stat } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 import { readFileBufferRetry } from "../atomic-file.js";
 import { isInsideRoots } from "../core/runtime/path-boundary.js";
-import type { CanvasGraph, CanvasMediaRef, CanvasNode } from "../protocol.js";
+import type { CanvasGraph, CanvasMediaRef, CanvasNode } from "../../shared/protocol.js";
 import { sttService } from "../stt-service.js";
 import { ttsService } from "../tts-service.js";
 import {

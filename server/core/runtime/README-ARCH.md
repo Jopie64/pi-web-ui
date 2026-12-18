@@ -78,7 +78,7 @@ W3 之后 `CoreEngine.attach()` 仍默认关闭（`CoreEngineNotReadyError`）�
 ## 源码约定
 
 - tab 缩进、`printWidth 120`、import 带 `.js`、类型用 `import type`。
-- **不写文件头注释**；只给非显然的约束留一句短说明（见 `docs/agent-rules.md` §六）。
+- **不写文件头注释**；只给非显然的约束留一句短说明（见 `docs/archive/agent-rules.md` §六）。
 - 门面（`app/core-engine.ts`）里禁止出现业务分支：每多一个 `if`，编排就回到了上帝对象。
 
 ## 交接清单（下一次接着做）

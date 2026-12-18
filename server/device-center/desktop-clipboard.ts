@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
-import { CLIPBOARD_LIMITS } from "./desktop-clipboard-protocol.js";
+import { CLIPBOARD_LIMITS } from "../../shared/desktop-clipboard-protocol.js";
 import { createNativeClipboard, type ClipboardBackend } from "./desktop-clipboard-native.js";
 
 /** Independent endpoint: clipboard transfers cannot fill the video/input queue. */

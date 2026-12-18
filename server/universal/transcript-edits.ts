@@ -6,7 +6,7 @@
  * （与 pi 侧 `messageDeletionTargets` 同语义）也只该有一份实现。规则与编排住这里，
  * 对话表与引擎会话状态仍归 `UniversalSession`（端口 `TranscriptEditHost`）。
  */
-import type { UiMessage, UiToolCallBlock } from "../protocol.js";
+import type { UiMessage, UiToolCallBlock } from "../../shared/protocol.js";
 import type { UniversalConversation } from "./universal-types.js";
 
 export interface TranscriptEditHost {

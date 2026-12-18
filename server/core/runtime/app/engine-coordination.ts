@@ -3,7 +3,7 @@ import type { ClientRuntime } from "./client-runtime.js";
 import type { FrameSender } from "./core-engine.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { DispatchSession } from "../engine-service.js";
-import type { ServerMessage } from "../protocol.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
 import { findSessionOwner as findElsewhereSessionOwner } from "./engine-elsewhere.js";
 import { normalizePathKey } from "../projects-schema.js";
 import type { TranscriptClaims } from "./transcript-claims.js";

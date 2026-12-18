@@ -1,7 +1,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import type { CommunicationAction, CommunicationArgs, CommunicationResult } from "../../conversation-communication.js";
-import type { QuestionAnswer, UiQuestion } from "../../protocol.js";
+import type { QuestionAnswer, UiQuestion } from "../../../../../shared/protocol.js";
 
 export interface CommunicateToolHost {
 	communicate(action: CommunicationAction, args: CommunicationArgs, signal?: AbortSignal): Promise<CommunicationResult>;

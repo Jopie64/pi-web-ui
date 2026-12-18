@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import type { PlanState, PlanStep } from "../../protocol.js";
+import type { PlanState, PlanStep } from "../../../../../shared/protocol.js";
 import { PLAN_UPDATE_TOOL_NAME } from "../../tool-names.js";
 
 /**

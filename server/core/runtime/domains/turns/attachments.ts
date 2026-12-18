@@ -1,7 +1,7 @@
 import type { AttachmentContext, AttachmentsPort } from "../../contracts/attachments.js";
 import type { TurnImageContent } from "../../contracts/session.js";
-import type { PromptAttachment, QueuedImageRef, QueuedPromptAttachment } from "../../protocol.js";
-import { formatStreamingPrompt } from "../../text-quote.js";
+import type { PromptAttachment, QueuedImageRef, QueuedPromptAttachment } from "../../../../../shared/protocol.js";
+import { formatStreamingPrompt } from "../../../../../shared/text-quote.js";
 
 export interface PrepareUserTurnInput {
 	text: string;

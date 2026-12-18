@@ -1,5 +1,9 @@
 import { pick, type ServerLang } from "../../i18n.js";
-import { filterToolsByPreset, normalizeLazyOnDemandList, partitionLazyTools } from "../../tool-catalog.js";
+import {
+	filterToolsByPreset,
+	normalizeLazyOnDemandList,
+	partitionLazyTools,
+} from "../../../../../shared/tool-catalog.js";
 import { isNeverLazyTool } from "../../tool-names.js";
 
 /**

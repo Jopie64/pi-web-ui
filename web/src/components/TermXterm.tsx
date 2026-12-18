@@ -7,7 +7,7 @@ import { buildTermTheme, THEME_CHANGE_EVENT } from "../theme";
 import { shouldStartTouchScroll, touchWheelDeltaY } from "../term-touch";
 import { useI18n } from "../i18n";
 import { appSend } from "../app-globals";
-import type { TerminalOwnerKind } from "../terminal-bridge";
+import { subscribeTerminalLink, type TerminalOwnerKind } from "../terminal-bridge";
 import { terminalQuoteText, terminalViewportText } from "../terminal-quote";
 import { scaledFontPx, useUiScale } from "../ui-scale";
 
@@ -179,8 +179,53 @@ export function TermXterm({
 			});
 		});
 
-		const onData = term.onData((data) => {
+		// 断链期间的键入先排队、重连后补发：PTY 常驻服务端，半开连接上 ws.send 会静默成功，
+		// 所以只有明确发送失败（socket 已关）时才排队；上限 4KB，超出丢最旧的。
+		let pendingInput = "";
+		let disposed = false;
+		const flushPendingInput = () => {
+			if (!pendingInput) return;
+			const data = pendingInput;
+			pendingInput = "";
 			appSend({ type: "terminal_input", terminalId, conversationId: routeConversationId, ownerKind, data });
+		};
+		const unsubscribeLink = subscribeTerminalLink((state) => {
+			if (state !== "open") return;
+			requestAnimationFrame(() => {
+				if (disposed) return;
+				sendDims();
+				if (ownerKind === "conversation") {
+					const el = containerRef.current;
+					if (el && el.offsetWidth > 0 && el.offsetHeight > 0) {
+						appSend({
+							type: "terminal_attach",
+							terminalId,
+							conversationId: routeConversationId,
+							ownerKind,
+							cols: term.cols,
+							rows: term.rows,
+						});
+					}
+				}
+				flushPendingInput();
+			});
+		});
+
+		// 标签页从后台恢复：浏览器可能丢了渲染缓存或改了尺寸，重绘 + 重测；重连交给链路状态处理。
+		const onWake = () => {
+			if (document.visibilityState === "hidden") return;
+			const el = containerRef.current;
+			if (!el || el.offsetWidth <= 0 || el.offsetHeight <= 0) return;
+			term.refresh(0, Math.max(0, term.rows - 1));
+			sendDims();
+		};
+		document.addEventListener("visibilitychange", onWake);
+		window.addEventListener("pageshow", onWake);
+		window.addEventListener("online", onWake);
+
+		const onData = term.onData((data) => {
+			if (appSend({ type: "terminal_input", terminalId, conversationId: routeConversationId, ownerKind, data })) return;
+			pendingInput = `${pendingInput}${data}`.slice(-4096);
 		});
 
 		const termEl = term.element;
@@ -253,6 +298,11 @@ export function TermXterm({
 		}
 
 		return () => {
+			disposed = true;
+			unsubscribeLink();
+			document.removeEventListener("visibilitychange", onWake);
+			window.removeEventListener("pageshow", onWake);
+			window.removeEventListener("online", onWake);
 			onReadyRef.current?.(null);
 			cancelAnimationFrame(raf);
 			onData.dispose();

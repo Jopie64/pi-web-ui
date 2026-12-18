@@ -144,7 +144,7 @@ export function bindSessionFileWithNotice(
 		bindSessionFile: (id: string, file: string) => string | undefined;
 		get: (id: string) => Conversation | undefined;
 	},
-	transport: { isClosed: () => boolean; send: (msg: import("../protocol.js").ServerMessage) => void },
+	transport: { isClosed: () => boolean; send: (msg: import("../../../../shared/protocol.js").ServerMessage) => void },
 	conv: Conversation,
 	sessionFile: string,
 ): void {

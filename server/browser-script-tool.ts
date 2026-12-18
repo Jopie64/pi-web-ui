@@ -6,7 +6,7 @@ import {
 	type PageCallRequest,
 	type PageCallResult,
 } from "./browser-page-tool.js";
-import { BROWSER_SCRIPT_TOOL_NAME } from "./tool-manager.js";
+import { BROWSER_SCRIPT_TOOL_NAME } from "../shared/tool-catalog.js";
 
 /** 脚本动作：临时（会话内）/ 永久（落盘）共用同一套记录，`persist` 决定生命周期。 */
 export const BROWSER_SCRIPT_ACTIONS = [

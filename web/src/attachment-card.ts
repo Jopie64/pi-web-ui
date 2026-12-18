@@ -1,4 +1,4 @@
-import type { AttachmentCardDetails } from "../../server/core/runtime/contracts/attachment-cards.js";
+import type { AttachmentCardDetails } from "../../shared/attachment-cards.js";
 import type { MessageKey } from "./i18n/catalog";
 import type { Translate } from "./i18n";
 
@@ -135,7 +135,7 @@ export function openablePath(details: AttachmentCardDetails): string | null {
  * 卡头徽标 + 正文能力。
  *
  * `expandable` 的判据是「手里真有可读内容」：行附件与内嵌图片有正文，文件引用没有
- * （文件内容永远不进 prompt，见 `docs/architecture-attachments.md`）。旧版引擎的历史
+ * （文件内容永远不进 prompt，见 `docs/archive/architecture-attachments.md`）。旧版引擎的历史
  * 卡片可能是 `mode: "reference"` + 内嵌图（#1144），所以「手里有图」优先于 mode。
  */
 export function attachmentCardView(details: AttachmentCardDetails, opts: { hasImage: boolean }): AttachmentCardView {

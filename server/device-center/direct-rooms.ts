@@ -5,7 +5,7 @@ import type { Room } from "./store.js";
  * 历史直聊容器（legacy direct room）——**只为兼容存量数据**而保留。
  *
  * 私聊已经不是「只有一个 Bot 的群」：它是**一条普通对话 + 会话级 Bot 绑定**
- * （`bot-chat.ts` → `Conversation.bot`，语义见 `docs/agent-bot-design.md`）。
+ * （`bot-chat.ts` → `Conversation.bot`，语义见 `docs/archive/agent-bot-design.md`）。
  * 因此这里只做两件事：
  *
  * 1. `pruneLegacyDirectRooms`：Hub 载入时把历史 `kind:"direct"` 房间连同其消息/任务清掉；

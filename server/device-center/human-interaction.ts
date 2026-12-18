@@ -7,7 +7,7 @@ import type {
 	DeviceTaskInteractionBinding,
 	DeviceTaskInteraction,
 	DeviceTaskInteractionAnswer,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 export type InteractionBinding = DeviceTaskInteractionBinding;
 export type TaskInteraction = DeviceTaskInteraction;
 export type TaskInteractionAnswer = DeviceTaskInteractionAnswer;

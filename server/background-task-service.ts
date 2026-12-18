@@ -4,7 +4,7 @@ import type { BgTaskWakeMode } from "./core/runtime/settings-schema.js";
 import { jobExitNotice, jobProgressNotice, jobStartNotice, type BgJobNotice } from "./core/runtime/bg-job-notice.js";
 import { ClientJobs, JOB_TASK_PREFIX, backgroundTaskHost, type BgTaskSnapshot } from "./bg-tasks/index.js";
 import { buildProjectScriptsFrame, resolveProjectScripts } from "./project-scripts.js";
-import type { BgJobRow, ClientMessage, ServerMessage } from "./protocol.js";
+import type { BgJobRow, ClientMessage, ServerMessage } from "../shared/protocol.js";
 
 /**
  * 后台 job 在面板里的统一形状（插件行由各引擎的插件 sink 补充）。

@@ -2,7 +2,7 @@ import { statSync, readFileSync } from "node:fs";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { pick, type ServerLang } from "./i18n.js";
-import { SKILL_TOOL_NAME } from "./tool-manager.js";
+import { SKILL_TOOL_NAME } from "../shared/tool-catalog.js";
 import { decodeText } from "./text-sniff.js";
 
 export interface SkillCatalogEntry {

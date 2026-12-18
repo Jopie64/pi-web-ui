@@ -1,7 +1,7 @@
 /**
  * 运行时更新通道（P2）：检查清单 → 下载归档 → 校验 → 解包暂存。
  *
- * 边界（见 docs/architecture-desktop-runtime.md §七）：
+ * 边界（见 docs/archive/architecture-desktop-runtime.md §七）：
  * - **不在本模块碰"切换"**：改指针、重启服务、健康检查、失败回滚都由注入的 `applySwitch` 完成
  *   （那边要碰 Electron 的 `serverProc`，而这里保持纯 Node，可在 vitest 里跑）。
  * - 下载/解包只落在 `<runtimeRoot>/downloads/`，全部校验通过才 rename 进 `<runtimeRoot>/<version>`；

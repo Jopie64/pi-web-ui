@@ -38,7 +38,7 @@ export type EnvSpec = {
 };
 
 const DEFAULT_DOC = "docs/env-vars.md";
-const HUB_DOC = "docs/device-center.md";
+const HUB_DOC = "docs/archive/device-center.md";
 
 export const ENV_SPECS: readonly EnvSpec[] = [
 	// ── 构建 / 打包 ───────────────────────────────────────────────────────────

@@ -35,7 +35,7 @@ import {
 	type ToolExposure,
 	type TurnEvent,
 } from "../../keel-engine/src/index.js";
-import type { PromptAttachment, SlashCommandInfo, UiQuestion, AgentEngineCapabilities } from "../protocol.js";
+import type { PromptAttachment, SlashCommandInfo, UiQuestion, AgentEngineCapabilities } from "../../shared/protocol.js";
 import { isInsideRoots } from "../path-boundary.js";
 import type { InternalMcpToolDef } from "../universal/internal-mcp.js";
 import { ApprovalBridge } from "./keel-approval-bridge.js";

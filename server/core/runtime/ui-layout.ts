@@ -1,4 +1,4 @@
-import type { UiAlign, UiLayoutPrefs, UiSlotId } from "./protocol.js";
+import type { UiAlign, UiLayoutPrefs, UiSlotId } from "../../../shared/protocol.js";
 import { UI_SLOTS } from "./plugin-ui-slots.js";
 
 export function normalizeUiLayout(v: unknown): UiLayoutPrefs {

@@ -1,4 +1,4 @@
-import { CanvasRuntimeError } from "./canvas-runtime-messages.js";
+import { CanvasRuntimeError } from "../../shared/canvas-runtime-messages.js";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";

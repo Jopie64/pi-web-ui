@@ -1,5 +1,5 @@
 import { basename } from "node:path";
-import type { NativeCliConfig } from "../../protocol.js";
+import type { NativeCliConfig } from "../../../../../shared/protocol.js";
 
 /**
  * 会话名（标题）的**唯一判定处**：什么时候算「还是自动名」、自动名长什么样、从输入派生什么。

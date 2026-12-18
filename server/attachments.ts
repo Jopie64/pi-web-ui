@@ -1,13 +1,13 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import type { PromptAttachment, ServerMessage, TerminalInfo } from "./protocol.js";
-import { attachmentCardDetails } from "./core/runtime/contracts/attachment-cards.js";
+import type { PromptAttachment, ServerMessage, TerminalInfo } from "../shared/protocol.js";
+import { attachmentCardDetails } from "../shared/attachment-cards.js";
 import {
 	uploadLimitBytes,
 	isUploadDataTooLong,
 	MAX_INLINE_IMAGE_BYTES,
 	MAX_INLINE_IMAGE_MB,
 } from "./payload-limits.js";
-import { formatTextQuote, readTextQuote } from "./text-quote.js";
+import { formatTextQuote, readTextQuote } from "../shared/text-quote.js";
 import type { ServerLang } from "./i18n.js";
 import { imageMimeOfExt, sniffImageMime } from "./text-sniff.js";
 import { resolveDataDir, saveUpload, uploadsRoot } from "./uploads.js";

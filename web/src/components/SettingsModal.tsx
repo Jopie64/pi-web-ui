@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { FiChevronLeft, FiSearch, FiSettings, FiX } from "react-icons/fi";
-import { excludeBuiltinModules, isBuiltinModule } from "../../../server/builtin-modules";
-import { AGENT_TOOL_CATALOG, filterToolsByPreset } from "../../../server/tool-manager.js";
+import { excludeBuiltinModules, isBuiltinModule } from "../../../shared/builtin-modules";
+import { AGENT_TOOL_CATALOG, filterToolsByPreset } from "../../../shared/tool-catalog.js";
 import { appSend, useAppGlobals, useEngineStatuses } from "../app-globals";
 import { isDesktopShell } from "../desktop";
 import { useI18n, useT } from "../i18n";

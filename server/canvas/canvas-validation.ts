@@ -1,5 +1,5 @@
-import { CanvasRuntimeError, isCanvasMessage } from "./canvas-runtime-messages.js";
-import type { CanvasGraph, CanvasRunInput } from "../protocol.js";
+import { CanvasRuntimeError, isCanvasMessage } from "../../shared/canvas-runtime-messages.js";
+import type { CanvasGraph, CanvasRunInput } from "../../shared/protocol.js";
 import { isSafeGraphId } from "./canvas-store.js";
 import { isCanvasEngineId } from "./canvas-engines.js";
 

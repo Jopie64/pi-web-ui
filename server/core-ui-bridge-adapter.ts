@@ -7,7 +7,7 @@ import type {
 	UiDialogSurface,
 	UiOverlaySurface,
 } from "./core/runtime/contracts/ui-bridge.js";
-import { ENGINE_CATALOG } from "./core/runtime/engine-catalog.js";
+import { ENGINE_CATALOG } from "../shared/engine-catalog.js";
 import { runProcess } from "./run-process.js";
 import { WebUIContext } from "./webui-context.js";
 

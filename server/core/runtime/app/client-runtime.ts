@@ -15,7 +15,7 @@ import type { SessionRegistry } from "./session-registry.js";
 import type { SnapshotConversationView, SnapshotView } from "../contracts/snapshot-view.js";
 import { createDispatchSurfaceAdapter } from "../adapters/wire/index.js";
 import type { DispatchSession } from "../engine-service.js";
-import type { NativeCliConversation, SandboxInfo, WorktreeInfo } from "../protocol.js";
+import type { NativeCliConversation, SandboxInfo, WorktreeInfo } from "../../../../shared/protocol.js";
 import { NativeCliConversations, nativeCliConversationOf } from "../domains/native-cli/index.js";
 import { ComposerDraftsStore } from "../composer-drafts.js";
 import { isCompactionRejection } from "./prompt-parking.js";

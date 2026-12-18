@@ -65,7 +65,7 @@ Session formats, configuration, tools, and available controls vary by engine.
 In a pi-hosted workspace, native CLI conversations can also run local `pi`, `claude`, `codex`, `agy`, `opencode`, or configured `dsh` terminal profiles.
 These are interactive terminal sessions that use each CLI's own installation, login, and permissions; they do not inherit every chat feature.
 
-[Execution modes](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#modes-guide) · [Native CLI details](./docs/architecture-terminal.md#原生-cli-工作台)
+[Execution modes](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#modes-guide) · [Native CLI details](./docs/archive/architecture-terminal.md#原生-cli-工作台)
 
 ## Multi-engine conversations in one place
 
@@ -83,7 +83,7 @@ Bot groups bring device-backed agents into a shared conversation for coordinatio
 Extend the workspace with **Skills, MCP, and plugins**: add tools, reusable instructions, or your own interface contributions.
 Browse the [community plugin directory](https://github.com/xing-shuyin/pi-web-ui-plugins), or start with the [plugin SDK](./plugin-sdk/README.md).
 
-[Device center](./docs/device-center.md) · [Bot groups and collaboration](./docs/device-collaboration.md) · [MCP and browser tools](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#mcp-and-browser)
+[Device center](./docs/archive/device-center.md) · [Bot groups and collaboration](./docs/archive/device-collaboration.md) · [MCP and browser tools](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#mcp-and-browser)
 
 ## Pick your place to work
 
@@ -97,7 +97,7 @@ Browse the [community plugin directory](https://github.com/xing-shuyin/pi-web-ui
 Model credentials are configured separately from the app installation.
 For remote access, use the deployment guide to configure authentication and your network entry point.
 
-[Background service](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#daemon-service) · [Docker installation](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#docker-source-install) · [Deployment guide](./docs/deployment.md) · [CLI and environment](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#cli-and-env)
+[Background service](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#daemon-service) · [Docker installation](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#docker-source-install) · [Deployment guide](./docs/archive/deployment.md) · [CLI and environment](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#cli-and-env)
 
 ## Build with us
 
@@ -111,7 +111,7 @@ npm run dev
 ```
 
 The default development frontend is `http://localhost:5173`.
-See the [development guide](./docs/development.md) for checks, builds, and contribution conventions, or explore the [documentation index](./docs/README.md).
+See the [development guide](./docs/archive/development.md) for checks, builds, and contribution conventions, or explore the [documentation index](./docs/README.md).
 
 ## Community
 

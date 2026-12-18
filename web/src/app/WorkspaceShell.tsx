@@ -25,6 +25,7 @@ import { DeferredMount } from "../components/DeferredMount";
 import { Dialog } from "../components/Dialog";
 import { FooterBar } from "../components/FooterBar";
 import { GoalBar } from "../components/GoalBar";
+import { WorkspaceSwitchSkeleton } from "../components/WorkspaceSwitchSkeleton";
 import { IconEditor } from "../components/IconEditor";
 import { LeftPanel } from "../components/LeftPanel";
 import { MessageList } from "../components/MessageList";
@@ -872,6 +873,13 @@ export function WorkspaceShell({
 																(id) => id !== curConvId && Boolean(chat.cachedStates?.[id]),
 															);
 															const keepIds = [...recentIds.slice(-2), curConvId];
+															// 工作区切换期间旧对话先离场：避免它对切换过程持续重绘/测量，也给用户一个明确的骨架态。
+															const switchingWorkspace =
+																!hasPreview &&
+																chat.transition !== null &&
+																chat.transition.kind === "cwd" &&
+																chat.transition.phase !== "done" &&
+																chat.transition.phase !== "error";
 															const previewConvId = hasPreview
 																? (chat.transition!.previewConversationId ?? chat.transition!.target)
 																: null;
@@ -944,13 +952,17 @@ export function WorkspaceShell({
 																			true,
 																			true,
 																		)}
-																	{keepIds.map((id) => {
-																		const isCurrent = id === curConvId;
-																		const paneState = isCurrent ? chat.state : chat.cachedStates?.[id];
-																		if (!paneState) return null;
-																		const isPaneActive = isCurrent && !hasPreview;
-																		return renderPane(id, paneState, isPaneActive, false);
-																	})}
+																	{switchingWorkspace ? (
+																		<WorkspaceSwitchSkeleton />
+																	) : (
+																		keepIds.map((id) => {
+																			const isCurrent = id === curConvId;
+																			const paneState = isCurrent ? chat.state : chat.cachedStates?.[id];
+																			if (!paneState) return null;
+																			const isPaneActive = isCurrent && !hasPreview;
+																			return renderPane(id, paneState, isPaneActive, false);
+																		})
+																	)}
 																</>
 															);
 														})()}

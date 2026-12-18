@@ -16,10 +16,10 @@
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { UiContentBlock, UiMessage } from "../../protocol.js";
+import type { UiContentBlock, UiMessage } from "../../../shared/protocol.js";
 import { cleanImportedUserText, ImportedMessages, argumentsText } from "../messages.js";
 import { summarize, toMillis } from "../jsonl.js";
-import type { ImportSessionMeta, ImportSource } from "../types.js";
+import type { ImportSessionMeta, ImportSource } from "../../../shared/conversation-import-types.js";
 
 /** pi 的会话 schema 版本；不认识就不导（宁可少一份，也不把半懂的格式塞进对话）。 */
 const SUPPORTED_PI_SCHEMA = 3;

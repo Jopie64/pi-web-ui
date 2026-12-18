@@ -9,7 +9,7 @@ import type {
 	SettingsPatchInput,
 } from "../../contracts/settings.js";
 import type { TransportPort } from "../../contracts/ports.js";
-import type { UiApprovalRule, UiSubagentTemplate } from "../../protocol.js";
+import type { UiApprovalRule, UiSubagentTemplate } from "../../../../../shared/protocol.js";
 
 export interface SettingsHandlersOptions {
 	/** 缺省 = 未接：每个 handler 调到时同步抛 `CoreEngineNotReadyError`。thunk 是防循环装配。 */

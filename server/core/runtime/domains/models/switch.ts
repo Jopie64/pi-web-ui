@@ -2,7 +2,7 @@ import type { ClientId } from "../../contracts/ids.js";
 import type { ModelAdminPort, ModelMemoryPort } from "../../contracts/model-admin.js";
 import type { TransportPort } from "../../contracts/ports.js";
 import type { TurnCapableSession } from "../../contracts/session.js";
-import { isThinkingLevel } from "../../thinking-levels.js";
+import { isThinkingLevel } from "../../../../../shared/thinking-levels.js";
 import { createProjectMemory, MODEL_MEMORY_ENGINE, modelKeyOf, parseModelId } from "./project-memory.js";
 
 export interface ModelSwitcherOptions {

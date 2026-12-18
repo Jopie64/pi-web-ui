@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { isBuiltinModule } from "./builtin-modules.js";
+import { isBuiltinModule } from "../shared/builtin-modules.js";
 import { pluginCodeDir } from "./plugin-paths.js";
 import { pick, type ServerLang } from "./i18n.js";
 import { isValidSource } from "./plugin-catalog.js";
@@ -14,7 +14,7 @@ import {
 	type InstallInspect,
 } from "./plugin-install-spec.js";
 import { spawnChild, type SpawnedChild } from "./spawn-child.js";
-import type { ServerMessage } from "./protocol.js";
+import type { ServerMessage } from "../shared/protocol.js";
 
 const ID_RE = /^[A-Za-z0-9_-]+$/;
 

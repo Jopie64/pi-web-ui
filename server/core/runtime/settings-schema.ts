@@ -1,9 +1,9 @@
-import type { NativeCliInheritModel } from "./engine-catalog.js";
+import type { NativeCliInheritModel } from "../../../shared/engine-catalog.js";
 import {
 	DEFAULT_COMPOSER_COMPLETE_MIN_CHARS,
 	DEFAULT_COMPOSER_COMPLETE_PROMPT,
 	type ComposerCompleteSettings,
-} from "./composer-complete-settings.js";
+} from "../../../shared/composer-complete-settings.js";
 import type { QuickAskSettings } from "./quick-ask-settings.js";
 import type {
 	QueueMode,
@@ -13,7 +13,7 @@ import type {
 	UiPresetPluginDependency,
 	UiToolBridgeConfig,
 	UiToolPromptOverride,
-} from "./protocol.js";
+} from "../../../shared/protocol.js";
 import {
 	DEFAULT_BG_TASK_WAKE_MODE,
 	DEFAULT_CODEMODE_INLINE_BUDGET,

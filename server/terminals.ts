@@ -5,12 +5,12 @@ import { resolveWindowsBash } from "./windows-bash.js";
 import { chmodSync, existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import "./patch-node-pty.js";
 import { spawn, type IPty } from "node-pty";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import type { CommandDef, NativeCliConfig, ServerMessage, TerminalInfo } from "./protocol.js";
+import type { CommandDef, NativeCliConfig, ServerMessage, TerminalInfo } from "../shared/protocol.js";
 import {
 	MAX_NATIVE_CLI_PASTE,
 	resolveNativeCliLaunch,
@@ -27,7 +27,7 @@ import {
 import { resolveRemoteNativeCliLaunch } from "./remote-native-cli.js";
 import { BASH_DESCRIPTION, BASH_PARAMETERS, BASH_PROMPT_GUIDELINES, BASH_PROMPT_SNIPPET } from "./tool-prompts.js";
 import { withDefaultBashTimeout } from "./bash-timeout.js";
-import { splitConptyDa1, stripTerminalQueryRequests, isTerminalQueryResponse } from "./terminal-query.js";
+import { splitConptyDa1, stripTerminalQueryRequests, isTerminalQueryResponse } from "../shared/terminal-query.js";
 import { pick, type ServerLang } from "./i18n.js";
 import { applyHeadTail } from "./core/runtime/adapters/tools/bash-output.js";
 import {
@@ -35,7 +35,7 @@ import {
 	saveCommandsFile as keelSaveCommandsFile,
 } from "./core/runtime/commands-file.js";
 import { isInsideRoots, realPathOrNearest } from "./core/runtime/path-boundary.js";
-import { Scope } from "./core/runtime/scope.js";
+import { Scope } from "../shared/scope.js";
 import { armDelay } from "./plugin-schedule.js";
 import {
 	getGlobalRemoteSshService,
@@ -717,7 +717,7 @@ export function parseTerminalLineStream(previousPending: string, inputChunk: str
 	};
 }
 
-export { TERMINAL_QUERY_RESPONSE_RE, isTerminalQueryResponse } from "./terminal-query.js";
+export { TERMINAL_QUERY_RESPONSE_RE, isTerminalQueryResponse } from "../shared/terminal-query.js";
 
 export class TerminalManager {
 	private terms = new Map<string, TermEntry>();
@@ -2569,7 +2569,7 @@ function backgroundResult(
 	};
 }
 
-export { TERMINAL_TOOL_NAMES } from "./tool-manager.js";
+export { TERMINAL_TOOL_NAMES } from "../shared/tool-catalog.js";
 
 export interface TerminalSafetyCheckResult {
 	blocked?: boolean;

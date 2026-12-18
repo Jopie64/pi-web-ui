@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { UiMessage } from "../protocol.js";
+import type { UiMessage } from "../../shared/protocol.js";
 import type { UniversalConversation } from "../universal/universal-types.js";
 import { UniversalSessionStore } from "../universal/session-store.js";
 import { normalizePathKey } from "../core/runtime/projects-schema.js";
@@ -10,10 +10,15 @@ import { codexImportSource } from "./engines/codex.js";
 import { dshImportSource } from "./engines/dsh.js";
 import { opencodeImportSource } from "./engines/opencode.js";
 import { piImportSource } from "./engines/pi.js";
-import { IMPORT_ENGINES, type ImportEngineId, type ImportSessionMeta, type ImportSource } from "./types.js";
+import {
+	IMPORT_ENGINES,
+	type ImportEngineId,
+	type ImportSessionMeta,
+	type ImportSource,
+} from "../../shared/conversation-import-types.js";
 
-export { IMPORT_ENGINES, isImportEngineId } from "./types.js";
-export type { ImportEngineId, ImportSessionMeta, ImportSource } from "./types.js";
+export { IMPORT_ENGINES, isImportEngineId } from "../../shared/conversation-import-types.js";
+export type { ImportEngineId, ImportSessionMeta, ImportSource } from "../../shared/conversation-import-types.js";
 
 /** 每次扫描/导入的候选上限：外部引擎目录可能很大，一次请求只做有界的一份。 */
 export const MAX_SCAN_SESSIONS = 200;

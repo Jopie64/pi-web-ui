@@ -1,7 +1,7 @@
 import { isUnattendedClientId } from "../client-id-utils.js";
 import type { AskUserWaiter } from "../domains/interactions/questions.js";
 import type { ApprovalWaiter } from "../domains/interactions/wire.js";
-import type { ServerMessage, UiPendingQuestion, UiToolApproval } from "../protocol.js";
+import type { ServerMessage, UiPendingQuestion, UiToolApproval } from "../../../../shared/protocol.js";
 import type { ClientRuntime } from "./client-runtime.js";
 
 export interface GlobalInteractionsDeps {

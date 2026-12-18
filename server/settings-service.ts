@@ -25,7 +25,7 @@ import type {
 	UiSubagentTemplate,
 	UiToolPromptOverride,
 	UiVisionBridgeModel,
-} from "./protocol.js";
+} from "../shared/protocol.js";
 import {
 	extensionKey,
 	isInternalExtension,
@@ -49,7 +49,7 @@ import {
 	type PromptMode,
 } from "./client-state.js";
 import { normalizeAutoCompactionInstructions, normalizeSoftCapByModel, normalizeSoftCapTokens } from "./soft-cap.js";
-import { narrowPresetToGroups } from "./preset-fields.js";
+import { narrowPresetToGroups } from "../shared/preset-fields.js";
 import { findVisionModels, SYSTEM_PROMPT } from "./vision-bridge.js";
 import { COMMITMSG_SYSTEM_PROMPT } from "./scm-commitmsg.js";
 import { PLAN_MODE_SYSTEM_PROMPT } from "./plan-mode.js";
@@ -62,7 +62,7 @@ import {
 	foldLegacyIntoDisabled,
 	normalizeDisabledAgentTools,
 	normalizeToolOnDemandList,
-} from "./tool-manager.js";
+} from "../shared/tool-catalog.js";
 import { mergeSettingsPatch } from "./settings-patch.js";
 import { commitSettingsPatch, type SettingsCommitInput } from "./settings-commit.js";
 import { resolveServerLang, type ServerLang } from "./i18n.js";
@@ -78,7 +78,7 @@ import {
 
 export interface MarkerStateForSettings {
 	disabledMarkers: string[];
-	markers: import("./protocol.js").UiMarkerInfo[];
+	markers: import("../shared/protocol.js").UiMarkerInfo[];
 }
 
 /** Directory entry files whose own name says nothing about the extension. */
@@ -151,7 +151,7 @@ export interface SettingsHost {
 	onGoalModeDisabled?: () => void;
 	onSessionsFilterChanged?: () => void;
 	getMcpServers?: () => {
-		servers: import("./protocol.js").UiMcpServer[];
+		servers: import("../shared/protocol.js").UiMcpServer[];
 		globalPath: string;
 		projectPath: string;
 	};
@@ -622,7 +622,7 @@ export class SettingsService {
 					? this.host.getMarkerState()
 					: {
 							disabledMarkers: [] as string[],
-							markers: [] as import("./protocol.js").UiMarkerInfo[],
+							markers: [] as import("../shared/protocol.js").UiMarkerInfo[],
 						}),
 				subagentTemplates: this.subagentTemplateViews(),
 				subagentDefaultTemplates: DEFAULT_TEMPLATES.map((t) => t.name),

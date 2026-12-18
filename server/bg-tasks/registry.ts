@@ -50,7 +50,7 @@ const TAIL_DEFAULT = 40;
 /** 心跳节拍：超时 / 空闲看门狗 / 进度提醒 / 收尾看门狗共用这一次 tick。 */
 const TICK_MS = 1000;
 /**
- * 进程退出后等 stdio 收尾的上限（与前台执行的「输出收尾 1 秒上限」同口径，见 docs/architecture-terminal.md）。
+ * 进程退出后等 stdio 收尾的上限（与前台执行的「输出收尾 1 秒上限」同口径，见 docs/archive/architecture-terminal.md）。
  *
  * `close` 要等**子进程退出 + 三根 pipe 全关**才来；命令自己后台化时（`cmd &`）孙进程继承了 stdout，
  * 这条 pipe 可能永远不关 —— 拿 `close` 当唯一收场判据就会「进程早没了，任务永远 running」。

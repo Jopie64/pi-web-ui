@@ -18,7 +18,7 @@ export async function startDeviceHub(env: NodeJS.ProcessEnv = process.env) {
 	const legacyOrigins = JSON.parse(env.PI_DEVICE_HUB_LEGACY_ORIGINS || "[]") as string[];
 	const deviceDomain = env.PI_DEVICE_HUB_DEVICE_DOMAIN || undefined;
 	const pathAccess = env.PI_DEVICE_HUB_PATH_ACCESS !== "0";
-	if (!publicUrl) throw new Error("Set PI_DEVICE_HUB_PUBLIC_URL; see docs/device-center.md");
+	if (!publicUrl) throw new Error("Set PI_DEVICE_HUB_PUBLIC_URL; see docs/archive/device-center.md");
 	const port = Number(env.PI_DEVICE_HUB_PORT ?? 8790);
 	if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid hub port");
 	const dataDir = resolve(env.PI_DEVICE_HUB_DATA_DIR ?? join(homedir(), ".pi-device-hub"));

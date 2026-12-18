@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { legacyHubHosts } from "./hub-origins.js";
 import express from "express";
 import { validInteractionAnswer, validInteractionProjection } from "./human-interaction.js";
-import type { DeviceTaskInteraction } from "../protocol.js";
+import type { DeviceTaskInteraction } from "../../shared/protocol.js";
 import { createGroupEvents } from "./group-events.js";
 import { createTaskJournalManager } from "./task-journal.js";
 import { createTaskReportStore, MAX_TASK_FULL_REPORT_BYTES } from "./task-report.js";
@@ -12,7 +12,7 @@ import { isReportableTaskStatus } from "./task-status.js";
 import { buildDeterministicTaskSummary, queryTaskReportChunk, type TaskReportEvidence } from "./task-state.js";
 import { addDelivery, addReview, deliveryHistory, deliverySummary } from "./hub-deliveries.js";
 import { assertNoApplyingIntegration, deriveArtifactSubject } from "./delivery-authority.js";
-import { artifactRefsMatch } from "./delivery-subject.js";
+import { artifactRefsMatch } from "../../shared/delivery-subject.js";
 import {
 	hubPrepareIntegration,
 	hubVerifyIntegration,
@@ -71,7 +71,7 @@ import type {
 	DeviceExecutionMode,
 	DeviceWorkContract,
 	ContextManifest,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 type DeliveryTask = HubTask & {
 	context?: GroupTaskContext;
 	taskState?: DeviceTaskState;
@@ -118,7 +118,7 @@ import {
 	taskStartStalled,
 	type TaskSettlementEffects,
 } from "./task-settlement.js";
-import type { DeviceTaskEventFrame } from "../protocol.js";
+import type { DeviceTaskEventFrame } from "../../shared/protocol.js";
 import { RELAY_LIMITS } from "./relay.js";
 import { createHubMobileApp, acceptMobileNotification, type NativeCapabilityRequest } from "./hub-mobile.js";
 import { createMobilePushService } from "../mobile-push.js";
@@ -140,7 +140,7 @@ export interface LocalTaskExecutor {
 	steerTask?(deviceId: string, taskId: string, attemptId: string, text: string): Promise<{ steered: boolean }>;
 	answerInteraction?(
 		deviceId: string,
-		answer: import("../protocol.js").DeviceTaskInteractionAnswer,
+		answer: import("../../shared/protocol.js").DeviceTaskInteractionAnswer,
 	): boolean | Promise<boolean>;
 	/** 卸载时收尾（停租约心跳等）。 */
 	close?(): void;
@@ -155,7 +155,7 @@ export interface HubRelay {
 	) => Promise<unknown>;
 	answerInteraction?: (
 		deviceId: string,
-		answer: import("../protocol.js").DeviceTaskInteractionAnswer,
+		answer: import("../../shared/protocol.js").DeviceTaskInteractionAnswer,
 	) => boolean | Promise<boolean>;
 	cancelTask?: (deviceId: string, taskId: string, attemptId: string) => Promise<{ stopped: boolean }>;
 	steerTask?: (deviceId: string, taskId: string, attemptId: string, text: string) => Promise<{ steered: boolean }>;
@@ -3769,7 +3769,7 @@ export async function createDeviceHub(options: DeviceHubOptions) {
 			(event.error !== undefined && (typeof event.error !== "string" || event.error.length > 4096))
 		)
 			fail(400, "Invalid task outcome");
-		let reportMetadata: import("../protocol.js").DeviceTaskReportMetadata | undefined;
+		let reportMetadata: import("../../shared/protocol.js").DeviceTaskReportMetadata | undefined;
 		try {
 			if (event.reportMetadata !== undefined) reportMetadata = parseReportMetadata(event.reportMetadata);
 		} catch {
@@ -4140,7 +4140,7 @@ export async function createDeviceHub(options: DeviceHubOptions) {
 
 	async function acceptTaskToolLifecycle(
 		deviceId: string,
-		frame: import("../protocol.js").DeviceTaskToolLifecycleFrame,
+		frame: import("../../shared/protocol.js").DeviceTaskToolLifecycleFrame,
 	): Promise<void> {
 		const state = store.snapshot();
 		const device = state.devices.find((d) => d.id === deviceId);
@@ -4194,7 +4194,7 @@ export async function createDeviceHub(options: DeviceHubOptions) {
 
 	async function acceptTaskPlanReady(
 		deviceId: string,
-		frame: import("../protocol.js").DeviceTaskPlanReadyFrame,
+		frame: import("../../shared/protocol.js").DeviceTaskPlanReadyFrame,
 	): Promise<boolean> {
 		if (
 			!frame ||

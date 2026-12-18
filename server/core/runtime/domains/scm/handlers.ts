@@ -1,6 +1,6 @@
 import type { TransportPort } from "../../contracts/ports.js";
 import { SCM_COMMITMSG_UNWIRED, type ScmCommitMessagePort, type ScmCommitMessageResult } from "../../contracts/scm.js";
-import type { ServerMessage } from "../../protocol.js";
+import type { ServerMessage } from "../../../../../shared/protocol.js";
 
 export interface ScmHandlersOptions {
 	/** 缺省 = 未接：回一帧 `ok: false`（文案 `SCM_COMMITMSG_UNWIRED`），不抛。 */

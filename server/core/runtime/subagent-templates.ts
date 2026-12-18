@@ -5,9 +5,9 @@ import { isTraditionalLocale, type ServerLang } from "./i18n.js";
 import { BUILTIN_TEMPLATES_HANT } from "./subagent-templates-hant.js";
 import type { SubagentSecurityMode } from "./subagent-security-gate.js";
 
-import { THINKING_LEVELS } from "./thinking-levels.js";
+import { THINKING_LEVELS } from "../../../shared/thinking-levels.js";
 
-export { THINKING_LEVELS, type ThinkingLevel } from "./thinking-levels.js";
+export { THINKING_LEVELS, type ThinkingLevel } from "../../../shared/thinking-levels.js";
 
 export interface SubagentTemplate {
 	name: string;

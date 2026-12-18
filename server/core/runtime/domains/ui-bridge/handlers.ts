@@ -7,8 +7,8 @@ import type {
 	UiPhoneCallRequest,
 	UiPageCallRequest,
 } from "../../contracts/ui-bridge.js";
-import type { ServerMessage } from "../../protocol.js";
-import { ENGINE_CATALOG } from "../../engine-catalog.js";
+import type { ServerMessage } from "../../../../../shared/protocol.js";
+import { ENGINE_CATALOG } from "../../../../../shared/engine-catalog.js";
 import { PendingCallTable } from "./pending-calls.js";
 import { normalizePageCallTimeoutMs, normalizePhoneBridgeTimeoutMs } from "./timeout.js";
 

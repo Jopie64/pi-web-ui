@@ -5,7 +5,7 @@ import {
 	type TaskWorkspaceCapability,
 } from "./task-workspace.js";
 import { isAbsolute, resolve } from "node:path";
-import type { ClientMessage } from "../protocol.js";
+import type { ClientMessage } from "../../shared/protocol.js";
 import type { LocalBot } from "./bots.js";
 import { getBotExecutionInstructions } from "./execution-instructions.js";
 import { buildBotMemoryInjection, createBotMemory } from "./bot-memory.js";

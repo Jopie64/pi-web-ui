@@ -1,5 +1,5 @@
 import type { ToolInfoPort, ToolInfoRaw } from "./core/runtime/contracts/session.js";
-import type { UiToolPromptOverride } from "./protocol.js";
+import type { UiToolPromptOverride } from "../shared/protocol.js";
 import { effectiveToolPrompt, toolPromptOverrideOf } from "./tool-prompt-overrides.js";
 import { normalizeToolInfo } from "./tool-info.js";
 

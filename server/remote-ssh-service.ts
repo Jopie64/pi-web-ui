@@ -25,7 +25,7 @@ import type {
 	RemoteSshProfileSummary,
 	RemoteSshSystemInfo,
 	RemoteSshToolsInfo,
-} from "./protocol.js";
+} from "../shared/protocol.js";
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 25_000;

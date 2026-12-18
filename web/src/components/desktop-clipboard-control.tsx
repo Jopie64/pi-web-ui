@@ -4,12 +4,12 @@ import { appWsUrl } from "../base-url";
 import { withToken } from "../auth-token";
 import { pageDeviceId } from "../device-access";
 import { createClipboardBridge } from "../desktop-clipboard-bridge";
-import type { ClipboardMode } from "../../../server/device-center/desktop-clipboard-protocol";
+import type { ClipboardMode } from "../../../shared/desktop-clipboard-protocol";
 import { isZhLocale, useI18n, useT } from "../i18n";
-import { manualClipboardControls, manualClipboardCss } from "../../../server/device-center/desktop-clipboard-manual";
-import { clipboardDialog, clipboardDialogCss } from "../../../server/device-center/desktop-clipboard-dialog";
-import { desktopPreferences } from "../../../server/device-center/desktop-preferences";
-import { clipboardStatus } from "../../../server/device-center/desktop-clipboard-status";
+import { manualClipboardControls, manualClipboardCss } from "../../../shared/desktop-clipboard-manual";
+import { clipboardDialog, clipboardDialogCss } from "../../../shared/desktop-clipboard-dialog";
+import { desktopPreferences } from "../../../shared/desktop-preferences";
+import { clipboardStatus } from "../../../shared/desktop-clipboard-status";
 
 export function DesktopClipboardControl({
 	frame,

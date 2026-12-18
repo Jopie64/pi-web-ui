@@ -12,6 +12,7 @@ import { ToolCallBlock, type ToolView } from "../../../components/ToolCallBlock"
 import { useT } from "../../../i18n";
 import { useTurnStreaming } from "../../../turn-streaming";
 import { openImageLightbox } from "../../../image-lightbox-bridge";
+import { rememberedImageSize, rememberImageSize } from "../../../image-aspect";
 import { resolvePresentArgs } from "../../../present-items";
 import type { ToolStatus, UiContentBlock, UiMessage } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
@@ -267,16 +268,20 @@ export function Block({
 	const image = asImage(block);
 	if (image && image.dataUrl) {
 		const src = image.dataUrl.startsWith("/") ? appResourceUrl(image.dataUrl) : image.dataUrl;
+		const size = rememberedImageSize(src);
 		return (
 			<div className="msg-image">
 				<img
 					crossOrigin={appResourceCrossOrigin(src)}
 					src={src}
+					width={size?.w}
+					height={size?.h}
 					loading="lazy"
 					decoding="async"
 					alt="attachment"
 					className="msg-image-clickable"
 					title={t("toolImageZoom")}
+					onLoad={(e) => rememberImageSize(src, e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)}
 					onClick={() => openImageLightbox({ src, alt: "attachment" })}
 				/>
 			</div>

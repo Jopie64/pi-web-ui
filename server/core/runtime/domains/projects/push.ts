@@ -1,5 +1,5 @@
 import { normalizePathKey, RECENT_PROJECTS_MAX } from "../../projects-schema.js";
-import type { ProjectSummary, ServerMessage } from "../../protocol.js";
+import type { ProjectSummary, ServerMessage } from "../../../../../shared/protocol.js";
 import type { TransportPort } from "../../contracts/ports.js";
 
 export interface ProjectEntry {

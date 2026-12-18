@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
-import type { NativeCliConfig, NativeCliStatus } from "./protocol.js";
+import type { NativeCliConfig, NativeCliStatus } from "../shared/protocol.js";
 import { normalizePathKey } from "./client-state.js";
 
 export const NATIVE_CLI_STATE_ENTRY = "webui/native-cli-state";

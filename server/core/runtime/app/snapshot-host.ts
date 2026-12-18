@@ -8,7 +8,7 @@
  * 生命周期：一个 `SnapshotHost` 跟着**一个客户端运行时**走，运行时 dispose 就一起没了
  * （不能挂到模块级：同一个 `send` 在引擎热切换时会被复用）。
  */
-import type { ServerMessage } from "../protocol.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
 import type { SnapshotDeliveryOptions } from "../contracts/snapshot-view.js";
 import { SnapshotSinkSet, type SnapshotProduct } from "../domains/snapshots/index.js";
 

@@ -13,8 +13,8 @@ import type {
 	DeviceDelivery,
 	DeviceIntegration,
 	DeviceReview,
-} from "../protocol.js";
-export type { BlackboardSection } from "../protocol.js";
+} from "../../shared/protocol.js";
+export type { BlackboardSection } from "../../shared/protocol.js";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { assertDirectRoom, DirectRoomInvariantError, isDirectRoom } from "./direct-rooms.js";
 import {
@@ -93,7 +93,7 @@ export interface ConversationMessage {
 	createdAt: number;
 }
 export interface HubTask {
-	reportMetadata?: import("../protocol.js").DeviceTaskReportMetadata;
+	reportMetadata?: import("../../shared/protocol.js").DeviceTaskReportMetadata;
 	cancelRequested?: boolean;
 	stopConfirmed?: boolean;
 	sourceConversationId?: string;
@@ -136,7 +136,7 @@ export interface HubTask {
 	planOnly?: boolean;
 	plan?: import("./group-plan-guard.js").GroupTaskPlanRecord;
 	resourceLocks?: string[];
-	blockReason?: import("../protocol.js").DeviceTaskBlockReason;
+	blockReason?: import("../../shared/protocol.js").DeviceTaskBlockReason;
 	blockReasonDetail?: string;
 	/** 排队说明（如"前面还有 N 个任务"），与 blockReason 一起展示给用户。 */
 	queuedReason?: string;
@@ -145,10 +145,10 @@ export interface HubTask {
 	outcomeFingerprint?: string;
 	outcomeCanonicalFingerprint?: string;
 	terminalAcceptedLeaseGeneration?: number;
-	executionMode?: import("../protocol.js").DeviceExecutionMode;
-	contract?: import("../protocol.js").DeviceWorkContract;
-	contextManifest?: import("../protocol.js").ContextManifest;
-	artifact?: import("../protocol.js").DeviceArtifact;
+	executionMode?: import("../../shared/protocol.js").DeviceExecutionMode;
+	contract?: import("../../shared/protocol.js").DeviceWorkContract;
+	contextManifest?: import("../../shared/protocol.js").ContextManifest;
+	artifact?: import("../../shared/protocol.js").DeviceArtifact;
 	executionCompleted?: boolean;
 	artifactProduced?: boolean;
 }

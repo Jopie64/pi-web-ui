@@ -1,5 +1,5 @@
 /**
- * 运行时加载路径（P0，只读）：双层模型里"壳 + 运行时"的下半截，见 docs/architecture-desktop-runtime.md。
+ * 运行时加载路径（P0，只读）：双层模型里"壳 + 运行时"的下半截，见 docs/archive/architecture-desktop-runtime.md。
  *
  * 这里只回答一个问题：**这次启动该跑哪份 `dist/server/index.js`**。
  * 所有写盘动作（下载、解包、切换指针、失败计数）都在 P2，本模块一行不写，

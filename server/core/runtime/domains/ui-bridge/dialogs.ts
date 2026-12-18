@@ -1,4 +1,4 @@
-import type { ServerMessage } from "../../protocol.js";
+import type { ServerMessage } from "../../../../../shared/protocol.js";
 import type { UiDialogKind, UiDialogOpenOptions, UiDialogSurface, UiDialogValue } from "../../contracts/ui-bridge.js";
 
 export interface UiDialogTableOptions {

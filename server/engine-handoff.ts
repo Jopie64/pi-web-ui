@@ -1,5 +1,5 @@
 import type { DispatchSession } from "./engine-service.js";
-import type { EngineId, UiMessage } from "./protocol.js";
+import type { EngineId, UiMessage } from "../shared/protocol.js";
 
 export interface HandoffSource {
 	convId: string;

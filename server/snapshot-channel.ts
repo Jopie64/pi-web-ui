@@ -1,5 +1,5 @@
 /**
- * 出帧闸的**文档入口**（`docs/agent-rules.md` 红线点名的那条路径）。
+ * 出帧闸的**文档入口**（`docs/archive/agent-rules.md` 红线点名的那条路径）。
  *
  * 实体在 **`server/core/runtime/domains/snapshots/channel.ts`**：闸必须能被两个引擎共用，
  * 而 pi 引擎的宿主（`CoreEngine`）在内核里——闸留在 `server/` 就只能是「通用引擎专用」，

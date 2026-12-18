@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { type RoomActiveLock, type RoomLockInfo, type RoomLockWaiter } from "../protocol.js";
+import { type RoomActiveLock, type RoomLockInfo, type RoomLockWaiter } from "../../shared/protocol.js";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "../serialized-json-writer.js";
 
 export const RESOURCE_LOCK_KEY_PATTERN = /^[a-zA-Z0-9_.:/-]+$/;

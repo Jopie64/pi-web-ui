@@ -12,7 +12,7 @@ import {
 	readNativeCliBinding,
 	type NativeCliBinding,
 } from "./native-cli-state.js";
-import type { NativeCliConfig, NativeCliStatus } from "./protocol.js";
+import type { NativeCliConfig, NativeCliStatus } from "../shared/protocol.js";
 
 /** 会话文件里那份绑定的读取口（`SessionManager` 的窄面；远端 CLI 起会话前可能还没有）。 */
 export type NativeCliBindingSource = Pick<SessionManager, "getEntries">;

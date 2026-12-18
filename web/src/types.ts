@@ -1,6 +1,6 @@
-export type * from "../../server/protocol";
+export type * from "../../shared/protocol";
 
-import type { FileEntry } from "../../server/protocol";
+import type { FileEntry } from "../../shared/protocol";
 export type { FileEntry };
 
 export type ConnStatus = "connecting" | "open" | "closed";

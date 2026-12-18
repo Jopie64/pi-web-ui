@@ -1,8 +1,13 @@
 import type { SessionListScanState } from "../../session-list-scan.js";
-import type { ConversationSummary, ElsewhereRunning, ServerMessage, SessionSummary } from "../../protocol.js";
+import type {
+	ConversationSummary,
+	ElsewhereRunning,
+	ServerMessage,
+	SessionSummary,
+} from "../../../../../shared/protocol.js";
 import type { ConversationKind } from "../../kernel/conversation/index.js";
-import type { NativeCliConversation } from "../../protocol.js";
-import { conversationRowKind } from "../../conversation-rows.js";
+import type { NativeCliConversation } from "../../../../../shared/protocol.js";
+import { conversationRowKind } from "../../../../../shared/conversation-rows.js";
 import { DEFAULT_CONV_TITLE } from "../../agent-formatters.js";
 import type { TransportPort } from "../../contracts/ports.js";
 import { scanHistory, type HistoryEntry } from "./list.js";

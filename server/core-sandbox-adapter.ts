@@ -1,5 +1,5 @@
 import type { SandboxLocated, SandboxPort } from "./core/runtime/contracts/sandbox.js";
-import type { ServerMessage } from "./core/runtime/protocol.js";
+import type { ServerMessage } from "../shared/protocol.js";
 import type { ServerLang } from "./core/runtime/i18n.js";
 import { SandboxManager } from "./sandbox-data.js";
 

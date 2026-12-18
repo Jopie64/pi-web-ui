@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Express, Request, Response } from "express";
-import type { CanvasRunInput } from "../protocol.js";
+import type { CanvasRunInput } from "../../shared/protocol.js";
 import { secureCompareTokens } from "../device-center/hub-webhooks.js";
 import { canvasTriggerTokenHash } from "./canvas-trigger-store.js";
 import type { CanvasTriggerRunner } from "./canvas-triggers.js";

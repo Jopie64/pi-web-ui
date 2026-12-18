@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "no
 import { dirname } from "node:path";
 import type { SessionManager } from "@earendil-works/pi-coding-agent";
 import { basename, isAbsolute, posix, relative, resolve, sep } from "node:path";
-import type { NativeCliConfig, PromptAttachment, ServerMessage } from "./protocol.js";
+import type { NativeCliConfig, PromptAttachment, ServerMessage } from "../shared/protocol.js";
 import { isUploadDataTooLong, uploadLimitBytes, type UploadLimits } from "./payload-limits.js";
 import { CLIENT_ID_PATTERN, saveUpload, uploadsRoot } from "./uploads.js";
-import type { NativeCliDiscoveryOptions } from "./native-cli-discovery.js";
+import type { NativeCliDiscoveryOptions } from "../shared/native-cli-discovery.js";
 import { ENGINE_CATALOG } from "./engine-catalog.js";
 import { nativeCliModelLaunch, withClaudeSettingsEnv, type NativeCliModelConnection } from "./native-cli-model.js";
 import { resolveCliExecutableLaunch, resolveEngineCliLaunch } from "./engine-cli.js";

@@ -4,7 +4,7 @@ import { FilesService } from "./files-service.js";
 
 export interface CoreFilesSinks {
 	/** 一帧发给本客户端。 */
-	emit(msg: import("./protocol.js").ServerMessage): void;
+	emit(msg: import("../shared/protocol.js").ServerMessage): void;
 	isDisposed(): boolean;
 	/** 本对话的工作目录（`FilesService` 的线径根）。 */
 	getCwd(): string;

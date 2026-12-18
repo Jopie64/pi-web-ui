@@ -1,5 +1,5 @@
 import os from "node:os";
-import type { UiHostMetrics } from "./protocol.js";
+import type { UiHostMetrics } from "../shared/protocol.js";
 
 export interface HostResourceSnapshot {
 	cpuIdle: number;

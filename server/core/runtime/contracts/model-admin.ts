@@ -1,5 +1,5 @@
 import type { ServerLang } from "../i18n.js";
-import type { ServerMessage, UiModelConfigEntry, UiProviderConfig } from "../protocol.js";
+import type { ServerMessage, UiModelConfigEntry, UiProviderConfig } from "../../../../shared/protocol.js";
 
 /**
  * 项目/全局模型记忆（宿主设置存储的模型窄面）。

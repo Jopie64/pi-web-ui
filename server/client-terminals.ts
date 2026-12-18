@@ -1,5 +1,5 @@
 import type { ServerLang } from "./i18n.js";
-import type { ClientMessage, ServerMessage, TerminalInfo } from "./protocol.js";
+import type { ClientMessage, ServerMessage, TerminalInfo } from "../shared/protocol.js";
 import { TerminalManager } from "./terminals.js";
 import { handleTerminalMessage } from "./dispatch-domain-handlers.js";
 import type { NativeCliPasteContext } from "./native-cli.js";

@@ -1,13 +1,13 @@
-import { manualClipboardCss } from "./desktop-clipboard-manual.js";
-import { clipboardDialogCss } from "./desktop-clipboard-dialog.js";
+import { manualClipboardCss } from "../../shared/desktop-clipboard-manual.js";
+import { clipboardDialogCss } from "../../shared/desktop-clipboard-dialog.js";
 import { desktopErrorScript } from "./desktop-errors.js";
-import { desktopThemeScript } from "./desktop-theme.js";
+import { desktopThemeScript } from "../../shared/desktop-theme.js";
 import { desktopClipboardPageScript } from "./desktop-clipboard-page.js";
 import { desktopFilesPageScript } from "./desktop-files-page.js";
 
 import { desktopKeyboard } from "./desktop-keyboard.js";
 import { desktopResolution, desktopViewportEdge } from "./desktop-resolution.js";
-import { desktopPreferencesPageScript } from "./desktop-preferences.js";
+import { desktopPreferencesPageScript } from "../../shared/desktop-preferences.js";
 
 export function desktopPage(): string {
 	return `<!doctype html>

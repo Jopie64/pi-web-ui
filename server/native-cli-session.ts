@@ -13,7 +13,7 @@ import {
 	nativeCliHookDispatcher,
 	nativeCliHookSpoolDir,
 } from "./native-cli-hooks.js";
-import type { NativeCliConfig } from "./protocol.js";
+import type { NativeCliConfig } from "../shared/protocol.js";
 import type { RemoteSshService } from "./remote-ssh-service.js";
 import {
 	NATIVE_CLI_EVENT_BYTES,

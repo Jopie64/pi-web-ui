@@ -15,7 +15,7 @@ import type { Conversation } from "../kernel/conversation/index.js";
 import type { SettingsStorePort } from "../contracts/settings-store.js";
 import type { ServerLang } from "../i18n.js";
 import type { ClientSettings } from "../settings-schema.js";
-import type { ActiveToolSet } from "../tool-catalog.js";
+import type { ActiveToolSet } from "../../../../shared/tool-catalog.js";
 
 /**
  * 按需加载的三件宿主动作，全部收在这一个文件里（`load_tools` / JIT / 门控重放）：

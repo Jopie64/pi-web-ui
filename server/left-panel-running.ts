@@ -1,4 +1,4 @@
-import type { PluginPanelGroup, PluginPanelItem } from "./protocol.js";
+import type { PluginPanelGroup, PluginPanelItem } from "../shared/protocol.js";
 
 export const PANEL_ITEM_CAP = 50;
 export const PANEL_TTL_DEFAULT_MS = 60_000;

@@ -3,7 +3,7 @@ import type { ConversationId } from "../../contracts/ids.js";
 import type { ClockPort, TransportPort } from "../../contracts/ports.js";
 import type { MessageEditSession } from "../../contracts/turns.js";
 import type { Conversation, ConversationRegistry } from "../../kernel/conversation/index.js";
-import type { PromptAttachment } from "../../protocol.js";
+import type { PromptAttachment } from "../../../../../shared/protocol.js";
 import {
 	discardedScheduleCalls,
 	findTurnBaseEntryId,

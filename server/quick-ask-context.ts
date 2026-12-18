@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open, opendir, realpath, lstat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
-import type { QuickAskAttachment, QuickAskContextRequest, QuickAskContextSource } from "./protocol.js";
+import type { QuickAskAttachment, QuickAskContextRequest, QuickAskContextSource } from "../shared/protocol.js";
 import { isAbsoluteWirePath, wireToAbs, workspacePath } from "./files-service.js";
 import { isSameOrSubpath } from "./sandbox-service.js";
 import { isRemoteWorkspaceUri } from "./remote-ssh-service.js";

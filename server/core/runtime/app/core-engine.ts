@@ -6,7 +6,7 @@ import {
 	findScheduledConversationFile,
 	releaseScheduledConversation,
 } from "./shared-conversation.js";
-import type { ElsewhereRunning, ServerMessage } from "../protocol.js";
+import type { ElsewhereRunning, ServerMessage } from "../../../../shared/protocol.js";
 import { toServiceInfo, launchOrigin } from "../launch-origin.js";
 import type { ModelAdminPort } from "../contracts/model-admin.js";
 import type { SettingsStorePort } from "../contracts/settings-store.js";
@@ -32,7 +32,7 @@ import type {
 import type { AskUserWaiter, createApprovalWaiter } from "../domains/interactions/index.js";
 type ApprovalWaiter = ReturnType<typeof createApprovalWaiter>;
 import { DEFAULT_PI_CAPABILITIES } from "../engine-capabilities.js";
-import type { AgentEngineCapabilities } from "../protocol.js";
+import type { AgentEngineCapabilities } from "../../../../shared/protocol.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import { SubagentRegistry } from "../domains/subagents/registry.js";
 import { ClientRuntime } from "./client-runtime.js";

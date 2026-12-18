@@ -1,5 +1,5 @@
-import type { ClientMessage } from "../protocol.js";
-import type { PlanStep } from "../protocol.js";
+import type { ClientMessage } from "../../../../shared/protocol.js";
+import type { PlanStep } from "../../../../shared/protocol.js";
 import type { ClientState } from "../projects-schema.js";
 
 /**

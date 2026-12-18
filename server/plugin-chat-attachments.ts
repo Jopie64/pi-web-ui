@@ -1,4 +1,4 @@
-import type { PromptAttachment } from "./protocol.js";
+import type { PromptAttachment } from "../shared/protocol.js";
 
 const MAX_COUNT = 8;
 const MAX_ITEM_BYTES = 10 * 1024 * 1024;

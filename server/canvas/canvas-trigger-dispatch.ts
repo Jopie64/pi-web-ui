@@ -1,5 +1,5 @@
-import type { ClientMessage, ServerMessage } from "../protocol.js";
-import { canvasErrorMessage } from "./canvas-runtime-messages.js";
+import type { ClientMessage, ServerMessage } from "../../shared/protocol.js";
+import { canvasErrorMessage } from "../../shared/canvas-runtime-messages.js";
 import type { CanvasTriggerRunner } from "./canvas-triggers.js";
 import { toCanvasTriggerView, type CanvasTriggerStore } from "./canvas-trigger-store.js";
 

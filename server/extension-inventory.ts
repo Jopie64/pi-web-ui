@@ -8,8 +8,8 @@
 // 健康探测为只读：直接用 listMcpServers 已有 status/error/tools，不新建连接、不 reload；
 // 可选 probeMcp 亦只读（失败只记 entry.error，不抛）。
 
-import type { UiExtensionInventoryHealth, UiMcpServer } from "./protocol.js";
-import type { UiExtensionInventoryEntry, UiExtensionInventorySource } from "./protocol.js";
+import type { UiExtensionInventoryHealth, UiMcpServer } from "../shared/protocol.js";
+import type { UiExtensionInventoryEntry, UiExtensionInventorySource } from "../shared/protocol.js";
 
 export type { UiExtensionInventoryEntry, UiExtensionInventorySource, UiExtensionInventoryHealth };
 

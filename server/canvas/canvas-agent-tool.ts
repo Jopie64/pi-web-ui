@@ -6,11 +6,11 @@
  * 运行与调试通过注入的 CanvasOrchestrator；编辑走版本检查与严格校验，成功后广播。
  * 运行失败广播明确错误，状态与证据由调度器统一持久化。
  */
-import { canvasErrorMessage } from "./canvas-runtime-messages.js";
+import { canvasErrorMessage } from "../../shared/canvas-runtime-messages.js";
 import { Type } from "typebox";
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { pick, type ServerLang } from "../i18n.js";
-import { CANVAS_TOOL_NAME } from "../tool-manager.js";
+import { CANVAS_TOOL_NAME } from "../../shared/tool-catalog.js";
 import {
 	deleteCanvasGraph,
 	listCanvasGraphs,
@@ -26,7 +26,7 @@ import type {
 	CanvasNodeRole,
 	CanvasRunInput,
 	ServerMessage,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 import { assertCanvasGraph } from "./canvas-validation.js";
 import { isCanvasEngineId } from "./canvas-engines.js";
 

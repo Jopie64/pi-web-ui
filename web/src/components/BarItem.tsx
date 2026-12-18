@@ -25,7 +25,7 @@ import {
 	LuMonitorSmartphone,
 	LuWorkflow,
 } from "react-icons/lu";
-import { BROWSER_PAGE_TOOL_NAME } from "../../../server/tool-manager.js";
+import { BROWSER_PAGE_TOOL_NAME } from "../../../shared/tool-catalog.js";
 import { appSend } from "../app-globals";
 import { useBgTasks } from "../bg-task-state";
 import { focusComposer } from "../composer-bridge";

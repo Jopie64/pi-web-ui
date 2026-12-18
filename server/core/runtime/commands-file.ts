@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
-import type { CommandDef } from "./protocol.js";
+import type { CommandDef } from "../../../shared/protocol.js";
 
 /** `.pi/commands.json` 的形状（两种历史写法都认：裸数组 / `{ commands }`）。 */
 export interface CommandsFile {

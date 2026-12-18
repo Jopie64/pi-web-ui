@@ -1,6 +1,6 @@
 ; pi-web-ui NSIS 自定义安装逻辑（electron-builder `nsis.include` 单源引入）。
 ;
-; 背景（见 docs/architecture-desktop-update.md §十二）：
+; 背景（见 docs/archive/architecture-desktop-update.md §十二）：
 ; 覆盖安装卡住，锁文件的从来不是主 exe 本身（股票逻辑按镜像名能关掉它），而是三类“自家人”：
 ; ① node-pty 解压在 app.asar.unpacked 下的 console helper（winpty-agent.exe / OpenConsole.exe，
 ;    异镜像）：主进程被强杀（will-quit 来不及跑）后成孤儿，继续抱着 unpacked 原生模块；

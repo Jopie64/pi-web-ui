@@ -8,7 +8,7 @@ import type {
 	CanvasTriggerRuntime,
 	CanvasTriggerSource,
 	CanvasTriggerView,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 import { isSafeGraphId } from "./canvas-store.js";
 
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;

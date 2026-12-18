@@ -1,4 +1,4 @@
-import type { ServerMessage, UiMessage, UiState } from "../../protocol.js";
+import type { ServerMessage, UiMessage, UiState } from "../../../../../shared/protocol.js";
 
 /** 一帧的内容投影：指纹（比相等用）+ 消息身份序列（下一帧的增量基线）。 */
 export interface SnapshotFrameContent {

@@ -5,7 +5,7 @@ import type {
 	DeviceTaskClaim,
 	DeviceTaskLeaseRenew,
 	DeviceTaskResultRejectReasonCode,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "../serialized-json-writer.js";
 import { parseReportMetadata } from "./report-metadata.js";
 import { TASK_REPORT_BYTES } from "./task-report.js";
@@ -21,7 +21,7 @@ import { validateDeviceArtifact } from "./work-contract.js";
 export { computeOutcomeFingerprint, normalizeTaskOutcome, type NormalizedOutcome };
 
 export interface TaskOutboxEntry {
-	reportMetadata?: import("../protocol.js").DeviceTaskReportMetadata;
+	reportMetadata?: import("../../shared/protocol.js").DeviceTaskReportMetadata;
 	id: string;
 	taskId: string;
 	attemptId: string;
@@ -788,7 +788,7 @@ export class TaskRecoveryManager {
 			status: "completed" | "failed" | "interrupted";
 			report?: string;
 			error?: unknown;
-			reportMetadata?: import("../protocol.js").DeviceTaskReportMetadata;
+			reportMetadata?: import("../../shared/protocol.js").DeviceTaskReportMetadata;
 			artifact?: DeviceArtifact;
 			executionCompleted?: boolean;
 			artifactProduced?: boolean;

@@ -2,7 +2,7 @@ import type { BackgroundPort } from "./core/runtime/contracts/background.js";
 import { createBackgroundPanel } from "./background-panel.js";
 import type { BackgroundPanelTasks } from "./background-task-service.js";
 import { JOB_TASK_PREFIX, backgroundToolFace, toJobInfo, type BackgroundJobsPort } from "./bg-tasks/index.js";
-import type { BgServer, ServerMessage } from "./protocol.js";
+import type { BgServer, ServerMessage } from "../shared/protocol.js";
 
 /** 宿主实现 `BackgroundPort` 时要拼的几块现成东西：本客户端的帧出口 + 老实现里现取的那几个值。 */
 export interface CoreBackgroundSinks {

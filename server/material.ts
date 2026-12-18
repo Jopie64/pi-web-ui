@@ -5,7 +5,7 @@ import { saveAttachment } from "./attachment-store.js";
 /**
  * 材料规格层（Material Spec）—— ⚠ 这是**服务端内部实现**，不是 AI 面概念。
  *
- * 设计前提（docs/proposals/material-spec-unified.md）：
+ * 设计前提（design/2026-11-23-material-spec-unified.md）：
  * - 规格（目标 / 定时任务 / 画布节点）只存**路径字符串** `materials?: string[]`；
  * - AI 只看到「几行路径」，永远不需要知道这里有任何结构；
  * - 「能不能读到」由本模块负责：归一 → 清单 → 投递策略 → 跨 cwd 复制。

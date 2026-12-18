@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { DeviceArtifact, DeviceTaskReportMetadata } from "../protocol.js";
+import type { DeviceArtifact, DeviceTaskReportMetadata } from "../../shared/protocol.js";
 import { parseReportMetadata } from "./report-metadata.js";
 import { deviceTaskFailure } from "./task-error.js";
 import { boundTaskReport } from "./task-report.js";

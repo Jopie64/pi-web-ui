@@ -1,7 +1,7 @@
 import { CoreEngineNotReadyError } from "../../contracts/core-engine-errors.js";
 import type { ModelAdminPort, ProjectKeyPins } from "../../contracts/model-admin.js";
 import type { ServerLang } from "../../i18n.js";
-import type { UiModelConfigEntry, UiProviderConfig } from "../../protocol.js";
+import type { UiModelConfigEntry, UiProviderConfig } from "../../../../../shared/protocol.js";
 
 export interface ProviderHandlersOptions {
 	/** 缺省 = 未接：每个 handler 调到时同步抛 `CoreEngineNotReadyError`（与注册表口径一致）。 */

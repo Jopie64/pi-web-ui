@@ -11,7 +11,7 @@
  * 这里把判定收成纯函数，组合根只负责把「活着的引擎实例」成对交进来。
  */
 import type { EngineService } from "./engine-service.js";
-import type { EngineId } from "./protocol.js";
+import type { EngineId } from "../shared/protocol.js";
 
 /** 一个活着的引擎实例：身份与实例成对出现（唯一来源 = 组合根的 `engineHolders()`）。 */
 export interface EngineHolder {

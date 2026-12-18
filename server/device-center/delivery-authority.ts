@@ -1,6 +1,6 @@
-import type { DeviceDelivery, DeviceDeliveryArtifactRef, DeviceIntegration } from "../protocol.js";
+import type { DeviceDelivery, DeviceDeliveryArtifactRef, DeviceIntegration } from "../../shared/protocol.js";
 import type { HubState, HubTask } from "./store.js";
-import { artifactRefsMatch } from "./delivery-subject.js";
+import { artifactRefsMatch } from "../../shared/delivery-subject.js";
 import { validateCodeArtifactOutcome, validateContextManifest, validateWorkContract } from "./work-contract.js";
 
 function conflict(message: string): never {

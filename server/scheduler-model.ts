@@ -49,7 +49,7 @@ export interface SchedulerTaskInput {
 	/** IANA 时区（如 "Asia/Shanghai" / "UTC"），仅对 cron 生效；缺省使用系统本地时区。 */
 	timezone?: string;
 	prompt?: string;
-	/** 材料指针（路径字符串，相对 `cwd` 解释）；见 docs/proposals/material-spec-contract.md */
+	/** 材料指针（路径字符串，相对 `cwd` 解释）；见 design/2026-11-23-material-spec-contract.md */
 	materials?: string[];
 	enabled?: boolean;
 	model?: string;

@@ -1,7 +1,7 @@
 import type { NativeCliPort, NativeCliTarget } from "../../contracts/native-cli.js";
 import { CoreEngineNotReadyError } from "../../contracts/core-engine-errors.js";
 import type { Conversation, ConversationInit, ConversationRegistry } from "../../kernel/conversation/index.js";
-import type { NativeCliConfig, NativeCliConversation, ServerMessage } from "../../protocol.js";
+import type { NativeCliConfig, NativeCliConversation, ServerMessage } from "../../../../../shared/protocol.js";
 import { validateNativeCliConfig } from "../../native-cli-meta.js";
 import { defaultNativeCliTitle, deriveNativeCliTitleFromInput, isDefaultNativeCliTitle } from "./title.js";
 import { NativeCliConversations, type NativeCliBinding } from "./state.js";

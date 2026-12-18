@@ -1,4 +1,4 @@
-import type { DeviceTaskEventFrame, DeviceTaskProgress, DeviceTaskToolLifecycleFrame } from "../protocol.js";
+import type { DeviceTaskEventFrame, DeviceTaskProgress, DeviceTaskToolLifecycleFrame } from "../../shared/protocol.js";
 import type { DeviceTaskCallbacks, DeviceExecutorTask } from "./executor.js";
 import type { HubTaskEvent } from "./hub.js";
 import { reportUploadMetadata } from "./report-metadata.js";
@@ -29,7 +29,7 @@ export interface LocalTaskHub {
 	acceptTaskToolLifecycle(deviceId: string, frame: DeviceTaskToolLifecycleFrame): Promise<void>;
 	acceptInteractions(deviceId: string, event: unknown): void;
 	acceptTaskPlanReady(deviceId: string, frame: unknown): Promise<boolean>;
-	renewTaskLease(deviceId: string, renew: import("../protocol.js").DeviceTaskLeaseRenew): Promise<unknown>;
+	renewTaskLease(deviceId: string, renew: import("../../shared/protocol.js").DeviceTaskLeaseRenew): Promise<unknown>;
 }
 
 export interface LocalTaskRuntime {
@@ -79,7 +79,10 @@ export interface LocalTaskBridge {
 	onTask(deviceId: string, task: DeviceExecutorTask & { roomId: string }): Promise<boolean>;
 	cancelTask(deviceId: string, taskId: string, attemptId: string): Promise<{ stopped: boolean }>;
 	steerTask(deviceId: string, taskId: string, attemptId: string, text: string): Promise<{ steered: boolean }>;
-	answerInteraction(deviceId: string, answer: import("../protocol.js").DeviceTaskInteractionAnswer): Promise<boolean>;
+	answerInteraction(
+		deviceId: string,
+		answer: import("../../shared/protocol.js").DeviceTaskInteractionAnswer,
+	): Promise<boolean>;
 	/** 该 deviceId 是否由本桥接手。 */
 	owns(deviceId: string): boolean;
 	/** 在飞任务数（诊断 / 测试用）。 */

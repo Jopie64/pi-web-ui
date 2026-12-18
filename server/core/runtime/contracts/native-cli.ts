@@ -1,4 +1,4 @@
-import type { NativeCliConfig, NativeCliStatus } from "../protocol.js";
+import type { NativeCliConfig, NativeCliStatus } from "../../../../shared/protocol.js";
 
 /**
  * 一条 CLI 对话的内核账（身份 + 配置），交给宿主时必须整套带上：

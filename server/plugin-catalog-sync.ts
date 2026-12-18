@@ -4,7 +4,7 @@ import { pick, type ServerLang } from "./i18n.js";
 import { normalizeSyncPayload, writeCustomCatalog, writeCommunityCatalog } from "./plugin-catalog.js";
 import { workspacePath } from "./files-service.js";
 import type { PluginInstaller } from "./plugin-installer.js";
-import type { UiPluginCatalogEntry } from "./protocol.js";
+import type { UiPluginCatalogEntry } from "../shared/protocol.js";
 
 export interface CatalogSyncOptions {
 	install?: boolean;

@@ -1,7 +1,7 @@
 import type { BackgroundPort } from "../../contracts/background.js";
 import { CoreEngineNotReadyError } from "../../contracts/core-engine-errors.js";
-import type { ServerMessage } from "../../protocol.js";
-import { BG_TASK_NOTIFICATION_TYPE } from "../../protocol-background.js";
+import type { ServerMessage } from "../../../../../shared/protocol.js";
+import { BG_TASK_NOTIFICATION_TYPE } from "../../../../../shared/protocol-background.js";
 import type { NoteStructured } from "../../contracts/session.js";
 import { abortBashCommand } from "./abort-bash.js";
 import type { BashKills } from "./bash-kills.js";

@@ -1,7 +1,7 @@
 import { isAbsolute, resolve } from "node:path";
 import { DefaultPackageManager, getAgentDir, loadSkills, SettingsManager } from "@earendil-works/pi-coding-agent";
-import type { ModelInfo } from "../protocol.js";
-import { ALL_AGENT_TOOL_ENTRIES, BOT_MEMORY_TOOL_NAME, isToolSupportedOnPlatform } from "../tool-manager.js";
+import type { ModelInfo } from "../../shared/protocol.js";
+import { ALL_AGENT_TOOL_ENTRIES, BOT_MEMORY_TOOL_NAME, isToolSupportedOnPlatform } from "../../shared/tool-catalog.js";
 import { discoverDiskSkills, mergeSkillCollections } from "../skill-discovery.js";
 import { listAllMcpServers } from "../mcp-manager.js";
 import { getMcpToolServer, type McpBridge } from "../mcp-bridge.js";

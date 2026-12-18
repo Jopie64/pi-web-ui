@@ -7,7 +7,7 @@ import {
 	type MutableRefObject,
 	type SetStateAction,
 } from "react";
-import { splitQuotedPrompt } from "../../../server/text-quote.js";
+import { splitQuotedPrompt } from "../../../shared/text-quote.js";
 import { MAX_INLINE_IMAGE_BYTES } from "../../../shared/payload-limits.js";
 import { useAppField, type AppSendContext } from "../app-globals";
 import {

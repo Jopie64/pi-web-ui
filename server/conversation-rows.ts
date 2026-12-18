@@ -1,1 +1,1 @@
-export * from "./core/runtime/conversation-rows.js";
+export * from "../shared/conversation-rows.js";

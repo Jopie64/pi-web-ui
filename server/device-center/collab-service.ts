@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { DeviceDeliveryRequest, DeviceReviewRequest } from "../protocol.js";
+import type { DeviceDeliveryRequest, DeviceReviewRequest } from "../../shared/protocol.js";
 import { resolve } from "node:path";
 import { realPathOrNearest } from "../core/runtime/path-boundary.js";
 import type { DeviceCollabContext, DeviceCollabExecutionContext, DeviceCollabService } from "./collab-tool.js";

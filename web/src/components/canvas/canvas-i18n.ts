@@ -1,5 +1,5 @@
 import { zh, type Translate } from "../../i18n";
-import { isCanvasMessage } from "../../../../server/canvas/canvas-runtime-messages.js";
+import { isCanvasMessage } from "../../../../shared/canvas-runtime-messages.js";
 
 /** Translate only structured system messages; user and model text stays verbatim. */
 export function formatCanvasMessage(message: unknown, fallback: string | undefined, t: Translate): string {

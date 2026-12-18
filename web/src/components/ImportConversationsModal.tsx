@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FiAlertTriangle, FiCheck, FiRefreshCw } from "react-icons/fi";
-import { ENGINE_CATALOG } from "../../../server/core/runtime/engine-catalog";
+import { ENGINE_CATALOG } from "../../../shared/engine-catalog";
 import { requestJson } from "../api-client";
 import { useT } from "../i18n";
 import { EngineGlyph } from "../features/sidebar/components/RowWidgets";
@@ -8,7 +8,7 @@ import { Modal } from "./Modal";
 import "../import-conversations.css";
 
 // 单源：可导入引擎清单住在服务端（`server/conversation-import/types.ts`），UI 不再各抄一份。
-import { IMPORT_ENGINES, type ImportEngineId } from "../../../server/conversation-import/types.js";
+import { IMPORT_ENGINES, type ImportEngineId } from "../../../shared/conversation-import-types.js";
 
 const IMPORT_ENGINE_IDS: readonly ImportEngineId[] = IMPORT_ENGINES;
 

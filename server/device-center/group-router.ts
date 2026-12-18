@@ -1,4 +1,4 @@
-import type { DeviceWorkContract } from "../protocol.js";
+import type { DeviceWorkContract } from "../../shared/protocol.js";
 import { assertValidWorkContract } from "./work-contract.js";
 import type { HubState, Room } from "./store.js";
 import {

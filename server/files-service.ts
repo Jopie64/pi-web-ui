@@ -5,7 +5,7 @@ import { isUploadDataTooLong, uploadLimitBytes } from "./payload-limits.js";
 import { writeUploadExclusiveSync, writeRemoteUploadExclusive } from "./uploads.js";
 import { homedir } from "node:os";
 import { basename, resolve, relative, sep, isAbsolute, posix } from "node:path";
-import type { ServerMessage, FileEntry, FileSearchResult } from "./protocol.js";
+import type { ServerMessage, FileEntry, FileSearchResult } from "../shared/protocol.js";
 import { pick, type ServerLang } from "./i18n.js";
 import { previewKind, looksLikeText, decodeText, hexDump, countLines } from "./text-sniff.js";
 import { extractOfficeText, isOfficeFile, OFFICE_MAX_FILE_BYTES } from "./office-parse.js";

@@ -133,7 +133,7 @@ if (missing.length > 0) {
 	console.error(`\n✗ ${tag} 还缺：${missing.join("、")}`);
 	if (missing.some((m) => m.includes("APK"))) {
 		console.error("  补手机包：npm run release:local -- " + tag + " --skip-desktop --reuse-runtime");
-		console.error("  （服务端代码有改动就去掉 --reuse-runtime 重建运行时；详见 docs/release.md 8.6）");
+		console.error("  （服务端代码有改动就去掉 --reuse-runtime 重建运行时；详见 docs/archive/release.md 8.6）");
 	}
 	process.exit(1);
 }

@@ -1,5 +1,5 @@
 /**
- * 内核的「装 node / 升级全局包」能力（`docs/architecture-kernel.md` §9.2、§10）。
+ * 内核的「装 node / 升级全局包」能力（`docs/archive/architecture-kernel.md` §9.2、§10）。
  *
  * 这里只做三件事，判断全在纯函数里、执行全走 `command-spawn`（不开 shell）：
  * 1. 版本比对（当前装的 vs 注册表最新）
@@ -13,7 +13,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
-import { launchSpawnOptions, resolveCommandLaunch } from "../server/command-spawn.js";
+import { launchSpawnOptions, resolveCommandLaunch } from "../shared/command-spawn.js";
 
 /** 全局包里的 package.json 路径。 */
 export function globalPackageManifestPath(globalRoot: string): string {

@@ -1,4 +1,4 @@
-import type { PromptAttachment, UiQuestion } from "../../protocol.js";
+import type { PromptAttachment, UiQuestion } from "../../../shared/protocol.js";
 import type { QuestionResult } from "../../pending-question.js";
 import type { AgentEventSink, AgentTurnUsage } from "../driver-base.js";
 import { decodeInlineImage, describeCliAttachment } from "../universal-attachments.js";

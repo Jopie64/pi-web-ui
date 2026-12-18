@@ -3,7 +3,7 @@ import { copyFile, chmod, lstat, mkdir, readdir, readFile, rename, rm, rmdir } f
 import { createHash, randomUUID } from "node:crypto";
 import { dirname, join, resolve, basename, parse } from "node:path";
 import { homedir } from "node:os";
-import type { SandboxInfo } from "./protocol.js";
+import type { SandboxInfo } from "../shared/protocol.js";
 import { writeAtomic } from "./atomic-file.js";
 import { SANDBOX_IGNORED_DIRS, isSameOrSubpath } from "./sandbox-service.js";
 

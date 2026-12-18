@@ -8,7 +8,7 @@ import { Type } from "typebox";
 import { pick, type ServerLang } from "./i18n.js";
 import { runProcess } from "./run-process.js";
 import { spawnChildPiped, type SpawnedChild } from "./spawn-child.js";
-import { EVAL_TOOL_NAME } from "./tool-manager.js";
+import { EVAL_TOOL_NAME } from "../shared/tool-catalog.js";
 
 export { EVAL_TOOL_NAME };
 

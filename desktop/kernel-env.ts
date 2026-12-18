@@ -1,5 +1,5 @@
 /**
- * 内核运行环境的探测（细则见 `docs/architecture-kernel.md` §9）。
+ * 内核运行环境的探测（细则见 `docs/archive/architecture-kernel.md` §9）。
  *
  * 只回答"要让它关掉客户端也继续跑，还缺什么"：
  * - 本机 node 在哪、什么版本（决定能不能用全局 npm 包当内核）

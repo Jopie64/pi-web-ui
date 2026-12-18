@@ -11,7 +11,7 @@ import type {
 	UiSlotId,
 } from "./types";
 import { LP_SECTION_ENTRY_ID } from "./left-sections";
-import { excludeBuiltinModules } from "../../server/builtin-modules";
+import { excludeBuiltinModules } from "../../shared/builtin-modules";
 import { isZhLocale } from "./pick-locale";
 
 export type {
@@ -1997,7 +1997,7 @@ export function buildUiSlots(
 				diag({
 					pluginId: plugin.id,
 					entryId: item.id,
-					message: `item "${plugin.id}:${item.id}" declares unknown slot "${String(item.slot)}" — dropped (valid slots: see docs/architecture-plugins.md)`,
+					message: `item "${plugin.id}:${item.id}" declares unknown slot "${String(item.slot)}" — dropped (valid slots: see docs/archive/architecture-plugins.md)`,
 				});
 				continue;
 			}

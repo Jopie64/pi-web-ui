@@ -1,5 +1,5 @@
 /**
- * 内核身份的单一推导点（细则见 `docs/architecture-kernel.md`）。
+ * 内核身份的单一推导点（细则见 `docs/archive/architecture-kernel.md`）。
  *
  * "内核" = 唯一的 pi-web-ui 服务进程；桌面壳 / 浏览器 / 手机都只是它的客户端。
  * 本模块只做**纯推导**（不读环境、不写文件、不含时钟以外的副作用），方便单测与多点复用：
@@ -9,7 +9,7 @@
  * 为什么必须有单源：客户端要判断"关掉桌面壳之后这个内核还在不在、归谁托管、版本对不对"，
  * 而这些事实只有内核自己知道；让客户端各算一遍必然分叉（历史上就是两套数据目录 + 两套更新链）。
  */
-import type { KernelInstallKind, KernelPublicInfo, ServiceSupervisor } from "./protocol.js";
+import type { KernelInstallKind, KernelPublicInfo, ServiceSupervisor } from "../shared/protocol.js";
 
 /**
  * 从包根路径推导安装形态。只认结构事实，不看环境变量：

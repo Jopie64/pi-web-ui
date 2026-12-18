@@ -6,7 +6,7 @@
  */
 import type { ClientRuntime } from "./client-runtime.js";
 import type { SubagentRegistry, SubagentSettleState } from "../domains/subagents/registry.js";
-import { shouldAutoNotify, type SubagentNoticeItem } from "../subagent-notices.js";
+import { shouldAutoNotify, type SubagentNoticeItem } from "../../../../shared/subagent-notices.js";
 import {
 	toLedgerEvidence,
 	type LedgerRunRecord,

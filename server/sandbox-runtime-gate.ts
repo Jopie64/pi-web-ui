@@ -1,4 +1,4 @@
-import type { SandboxInfo } from "./protocol.js";
+import type { SandboxInfo } from "../shared/protocol.js";
 import { evaluateSandboxJail } from "./sandbox-service.js";
 
 const HOST_CAPABILITIES = new Set(["read", "write", "edit", "patch", "present_files", "sandbox"]);

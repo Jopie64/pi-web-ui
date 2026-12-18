@@ -1,9 +1,9 @@
 import { resolve } from "node:path";
-import type { ElsewhereRunning, ServerMessage } from "../protocol.js";
+import type { ElsewhereRunning, ServerMessage } from "../../../../shared/protocol.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { FrameSender } from "./core-engine.js";
 import { isOrphanAdoptionExcludedClientId, isPseudoClientId, isUnattendedClientId } from "../client-id-utils.js";
-import { isDefaultConversationTitle } from "../conversation-rows.js";
+import { isDefaultConversationTitle } from "../../../../shared/conversation-rows.js";
 import { conversationHasContent } from "./conversation-content.js";
 import { findMostRecentSessionFileFast } from "../session-parser.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";

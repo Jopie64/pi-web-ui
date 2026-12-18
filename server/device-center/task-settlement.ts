@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DeviceTaskEventFrame, DeviceTaskResultRejectReasonCode } from "../protocol.js";
+import type { DeviceTaskEventFrame, DeviceTaskResultRejectReasonCode } from "../../shared/protocol.js";
 import type { HubState, HubTask } from "./store.js";
 import { isTerminal } from "./store.js";
 import { groupTaskContext, type GroupTaskContext } from "./group-context.js";

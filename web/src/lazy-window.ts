@@ -1,7 +1,7 @@
 /**
  * 对话列表的「布局几何」纯函数单源。
  *
- * 三条不变量（docs/streaming-stability.md）：显隐判定只有一份规则、占位高度只来自高度缓存、
+ * 三条不变量（docs/archive/streaming-stability.md）：显隐判定只有一份规则、占位高度只来自高度缓存、
  * 高度一旦测过就是布局真值。**这里不碰 DOM**：读取几何与施加 `scrollTop` 补偿都在
  * `use-lazy-window.ts` 一处完成——所以本文件可被单测穷举。
  */

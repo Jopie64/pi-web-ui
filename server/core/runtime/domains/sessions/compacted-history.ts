@@ -1,4 +1,4 @@
-import type { UiMessage } from "../../protocol.js";
+import type { UiMessage } from "../../../../../shared/protocol.js";
 import { findEntryByUiId, serializeMessage, type AgentMessage, type UiIdEntryLike } from "../../serialize.js";
 
 export interface SessionEntryLike extends UiIdEntryLike {

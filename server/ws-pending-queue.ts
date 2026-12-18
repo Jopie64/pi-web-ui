@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import type { ClientMessage } from "./protocol.js";
+import type { ClientMessage } from "../shared/protocol.js";
 import { WS_MAX_PAYLOAD_BYTES } from "./payload-limits.js";
 
 export const MAX_PENDING_WS_MESSAGES = 256;

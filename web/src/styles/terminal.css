@@ -279,6 +279,10 @@
 .term-tab-dot.exit {
 	background: var(--text-faint);
 }
+.term-tab-dot.link {
+	background: var(--yellow, #d9a441);
+	box-shadow: 0 0 5px var(--yellow, #d9a441);
+}
 
 .term-tab-title {
 	flex: 1;

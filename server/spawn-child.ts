@@ -31,7 +31,7 @@ import {
 	tryResolveCommand,
 	type CommandLaunch,
 	type CommandSpawnOptions,
-} from "./command-spawn.js";
+} from "../shared/command-spawn.js";
 import { killPidTree, pidAlive } from "./process-utils.js";
 
 export interface SpawnChildOptions {

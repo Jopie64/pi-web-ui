@@ -4,7 +4,7 @@ import type { WorkspacePort } from "../../contracts/files.js";
 import type { TransportPort } from "../../contracts/ports.js";
 import type { WorktreePort } from "../../contracts/worktree.js";
 import type { ServerLang } from "../../i18n.js";
-import type { WorktreeInfo } from "../../protocol.js";
+import type { WorktreeInfo } from "../../../../../shared/protocol.js";
 
 export interface WorktreeHandlersOptions {
 	/** 缺省 = 未接：每个 handler 调到时同步抛 `CoreEngineNotReadyError`（thunk 是防循环装配）。 */

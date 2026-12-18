@@ -1,1 +1,1 @@
-export * from "./core/runtime/composer-complete-settings.js";
+export * from "../shared/composer-complete-settings.js";

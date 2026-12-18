@@ -1,4 +1,9 @@
-import type { ServerMessage, UiApprovalPolicyState, UiToolPromptOverride, BgServer } from "../protocol.js";
+import type {
+	ServerMessage,
+	UiApprovalPolicyState,
+	UiToolPromptOverride,
+	BgServer,
+} from "../../../../shared/protocol.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { BackgroundPort } from "../contracts/background.js";

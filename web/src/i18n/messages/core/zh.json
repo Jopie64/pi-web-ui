@@ -1376,6 +1376,7 @@
 	"termDockRight": "停靠右侧",
 	"termDockDragTip": "拖动终端面板到左侧、右侧或底部",
 	"termTabDragTip": "拖动调整终端标签顺序",
+	"termLinkReconnecting": "连接已断开，正在重连；键入内容会先排队。",
 	"termCloseRunningConfirm": "终端“{name}”仍在运行，确定关闭吗？",
 	"noTerminal": "暂无终端",
 	"exited": "（已退出{code}）",

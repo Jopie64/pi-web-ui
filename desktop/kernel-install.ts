@@ -1,5 +1,5 @@
 /**
- * 从桌面壳「一键把当前内核装成系统服务」（细则见 `docs/architecture-kernel.md`）。
+ * 从桌面壳「一键把当前内核装成系统服务」（细则见 `docs/archive/architecture-kernel.md`）。
  *
  * 分工照抄仓库里已经跑通的同类实现 `server/device-center/hub-setup.ts`：
  * 渲染层只按按钮 → 主进程 spawn 本包 CLI（**不经 shell**）→ 拿结构化回执/退出码 → 面板刷新状态。

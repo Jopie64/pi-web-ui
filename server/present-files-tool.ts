@@ -11,7 +11,7 @@ import {
 	restoreWorkspaceUriFromSessionDir,
 } from "./remote-ssh-service.js";
 import { decodeText, isAudioFile, looksLikeText, previewKind } from "./text-sniff.js";
-import { PRESENT_FILES_TOOL_NAME } from "./tool-manager.js";
+import { PRESENT_FILES_TOOL_NAME } from "../shared/tool-catalog.js";
 import { isTranscriptCardTool } from "../shared/tool-surface.js";
 
 export { PRESENT_FILES_TOOL_NAME };

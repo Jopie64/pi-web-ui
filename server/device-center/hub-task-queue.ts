@@ -5,7 +5,7 @@ import type { DeviceHubStore, HubState, HubTask, Room } from "./store.js";
 /**
  * Hub 侧的「派发顺序」仲裁，单独成模块以便与设备侧的「执行并发」区分清楚。
  *
- * 两层职责（见 docs/device-collaboration.md「调度分层」）：
+ * 两层职责（见 docs/archive/device-collaboration.md「调度分层」）：
  * - 这里决定哪个 queued 任务先下发到设备：每 Bot 一个执行位、优先级 + FIFO、ETA；
  * - 设备侧 `DeviceTaskScheduler` 决定本地哪些任务真的并发跑：槽位、工作区锁、群公平。
  *

@@ -1,5 +1,5 @@
 import type { ServerLang } from "../../i18n.js";
-import type { ServerMessage } from "../../protocol.js";
+import type { ServerMessage } from "../../../../../shared/protocol.js";
 import type { TerminalManagerLike } from "../../engine-service.js";
 import type { TransportPort } from "../../contracts/ports.js";
 

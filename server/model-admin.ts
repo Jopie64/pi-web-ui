@@ -10,11 +10,11 @@ import type {
 	UiProviderConfig,
 	UiThinkingLevelMap,
 	ProviderKeyInfo,
-} from "./protocol.js";
+} from "../shared/protocol.js";
 import { enrichBatch, type EnrichLang } from "./model-enrich.js";
 import { resolveModelReasoningSpec } from "./reasoning-registry.js";
 import { pick, type ServerLang } from "./i18n.js";
-import { THINKING_LEVELS, type ThinkingLevel } from "./core/runtime/thinking-levels.js";
+import { THINKING_LEVELS, type ThinkingLevel } from "../shared/thinking-levels.js";
 import { ProviderOAuthFlowManager } from "./provider-oauth-flow.js";
 
 export interface ModelAdminHost {

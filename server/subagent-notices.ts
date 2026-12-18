@@ -1,1 +1,1 @@
-export * from "./core/runtime/subagent-notices.js";
+export * from "../shared/subagent-notices.js";

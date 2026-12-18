@@ -12,7 +12,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { AgentEventSink, AgentSubagentInfo, AgentSubagentSink, BaseAgentDriver } from "./driver-base.js";
-import type { UiContentBlock, UiMessage, UiTextBlock } from "../protocol.js";
+import type { UiContentBlock, UiMessage, UiTextBlock } from "../../shared/protocol.js";
 import type { UniversalConversation, UniversalConversationStats } from "./universal-types.js";
 import { CONVERSATION_TOOL_NAME, type SubagentState } from "../subagents.js";
 import { pick } from "../i18n.js";

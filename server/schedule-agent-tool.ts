@@ -1,7 +1,7 @@
 import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { pick, type ServerLang } from "./i18n.js";
-import { SCHEDULE_TOOL_NAME } from "./tool-manager.js";
+import { SCHEDULE_TOOL_NAME } from "../shared/tool-catalog.js";
 import {
 	computeNextFire,
 	describeIntervalMs,

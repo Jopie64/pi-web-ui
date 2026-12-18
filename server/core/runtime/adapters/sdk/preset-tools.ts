@@ -1,6 +1,6 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { TurnCapableSession } from "../../contracts/session.js";
-import type { ActiveToolSet } from "../../tool-catalog.js";
+import type { ActiveToolSet } from "../../../../../shared/tool-catalog.js";
 
 /**
  * 切换 agent 预设要的两件 SDK 事情，都只长在会话上，所以收在这一个适配器里：

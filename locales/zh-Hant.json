@@ -1380,6 +1380,7 @@
 		"termDockRight": "停靠右側",
 		"termDockDragTip": "拖動終端面板到左側、右側或底部",
 		"termTabDragTip": "拖動調整終端標籤順序",
+		"termLinkReconnecting": "連接已斷開，正在重連；鍵入內容會先排隊。",
 		"termCloseRunningConfirm": "終端「{name}」仍在運行，確定關閉嗎？",
 		"noTerminal": "暫無終端",
 		"exited": "（已退出{code}）",

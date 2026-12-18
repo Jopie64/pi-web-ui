@@ -11,7 +11,7 @@ import {
 	FiShoppingBag,
 	FiX,
 } from "react-icons/fi";
-import { presetShowsSkillCatalog } from "../../../../server/tool-manager.js";
+import { presetShowsSkillCatalog } from "../../../../shared/tool-catalog.js";
 import { appSend } from "../../app-globals";
 import { copyText } from "../../clipboard";
 import { isZhLocale, useI18n, useT } from "../../i18n";

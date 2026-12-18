@@ -1,4 +1,4 @@
-import type { UiToolPromptOverride } from "./protocol.js";
+import type { UiToolPromptOverride } from "../shared/protocol.js";
 
 export type ToolPromptOverrideMap = Record<string, UiToolPromptOverride>;
 

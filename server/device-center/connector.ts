@@ -1,7 +1,7 @@
 import http, { type ClientRequest } from "node:http";
 import { sleep } from "../async-utils.js";
-import { desktopDownloadLimit } from "./desktop-files-protocol.js";
-import type { DeviceTaskActivity, DeviceTaskClaim } from "../protocol.js";
+import { desktopDownloadLimit } from "../../shared/desktop-files-protocol.js";
+import type { DeviceTaskActivity, DeviceTaskClaim } from "../../shared/protocol.js";
 import { projectTaskActivity } from "./task-progress.js";
 import https from "node:https";
 import { WebSocket } from "ws";
@@ -41,7 +41,7 @@ export interface DeviceConnectorOptions {
 		callbacks?: import("./executor.js").DeviceTaskCallbacks,
 	) => unknown | Promise<unknown>;
 	onSteer?: (taskId: string, text: string) => boolean | Promise<boolean>;
-	onInteractionAnswer?: (answer: import("../protocol.js").DeviceTaskInteractionAnswer) => boolean;
+	onInteractionAnswer?: (answer: import("../../shared/protocol.js").DeviceTaskInteractionAnswer) => boolean;
 	onDisconnect?: () => void;
 	onConnect?: () => void | Promise<void>;
 	onCommand?: (action: DeviceCommand, payload: unknown, signal: AbortSignal) => Promise<unknown>;
@@ -605,7 +605,7 @@ export function createDeviceConnector(options: DeviceConnectorOptions) {
 											botId: task.botId,
 											attemptId: task.attemptId,
 											plan,
-										} satisfies import("../protocol.js").DeviceTaskPlanReadyFrame);
+										} satisfies import("../../shared/protocol.js").DeviceTaskPlanReadyFrame);
 									});
 								},
 								onFullReport(taskId: string, attemptId: string, fullReport: string) {

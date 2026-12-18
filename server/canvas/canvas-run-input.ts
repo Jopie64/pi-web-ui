@@ -1,4 +1,4 @@
-import type { CanvasRunInput } from "../protocol.js";
+import type { CanvasRunInput } from "../../shared/protocol.js";
 
 export function formatCanvasRunInput(input: CanvasRunInput | undefined): string {
 	if (!input) return "";

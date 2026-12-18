@@ -1,5 +1,5 @@
 import { WebUIContext } from "../webui-context.js";
-import type { ServerMessage } from "../protocol.js";
+import type { ServerMessage } from "../../shared/protocol.js";
 
 /**
  * 通用引擎（claude / codex / opencode / dsh / agy）席位的**桌面部**：一份 `WebUIContext` + 会话级门面。

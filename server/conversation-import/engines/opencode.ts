@@ -1,10 +1,10 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { UiContentBlock, UiMessage } from "../../protocol.js";
+import type { UiContentBlock, UiMessage } from "../../../shared/protocol.js";
 import { ImportedMessages, argumentsText, cleanImportedUserText } from "../messages.js";
 import { asRecord, asString, pathKind, summarize } from "../jsonl.js";
 import { queryReadonly, sqlNumber, sqlString } from "../sqlite.js";
-import type { ImportSessionMeta, ImportSource } from "../types.js";
+import type { ImportSessionMeta, ImportSource } from "../../../shared/conversation-import-types.js";
 
 /** OpenCode 的数据根（XDG：`~/.local/share/opencode`），会话存在 `opencode.db` 里。 */
 export function opencodeDbPath(): string {

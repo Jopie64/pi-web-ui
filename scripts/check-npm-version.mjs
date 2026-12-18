@@ -1,7 +1,7 @@
 // scripts/check-npm-version.mjs
 // npm 版本自检：仓库里的版本号是否真的发到 registry 了（issue #949）。
 //
-// 存在的原因：发布流程里「发 npm」（docs/release.md 第 8 步）是唯一必须本地带 OTP 手动跑的一步，
+// 存在的原因：发布流程里「发 npm」（docs/archive/release.md 第 8 步）是唯一必须本地带 OTP 手动跑的一步，
 // 而 tag 一推就自动出 Release 说明、桌面包、浏览器扩展，手机包另有 release:check 盯着 ——
 // 于是「tag 打完了、Release 资产也齐、唯独 npm 落后两个版本」这种漂移全绿通过，没人发现，
 // 直到用户 `npm i -g pi-web-ui` 拿到几周前的包。
@@ -75,5 +75,5 @@ console.error("\n  刚发完的话：granular token 的发布会被 registry 降
 console.error("  十几分钟内这里都 404（0.127.1 实测 ~23 分钟落库）——不是发失败，别重试（409）。");
 console.error("  要立刻可见就去 https://packages.npmjs.com 批准这次 staged（或给 OTP 重发）：");
 console.error("    NPM_OTP=<验证码> npm run release:npm");
-console.error("  细节见 docs/release.md 第 8 步与「staged 发布」那条。");
+console.error("  细节见 docs/archive/release.md 第 8 步与「staged 发布」那条。");
 process.exit(1);

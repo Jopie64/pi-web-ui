@@ -3,10 +3,10 @@ import type { ClientId } from "../contracts/ids.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { SandboxPort } from "../contracts/sandbox.js";
 import type { SettingsStorePort } from "../contracts/settings-store.js";
-import type { ServerMessage, SessionSearchResult } from "../protocol.js";
+import type { ServerMessage, SessionSearchResult } from "../../../../shared/protocol.js";
 import type { SessionListScanState } from "../session-list-scan.js";
 import { searchSessions } from "../session-search.js";
-import { PI_AGENT_PRESETS, PI_PERMISSION_OPTIONS } from "../tool-catalog.js";
+import { PI_AGENT_PRESETS, PI_PERMISSION_OPTIONS } from "../../../../shared/tool-catalog.js";
 import { DEFAULT_PERMISSION_PRESET } from "../domains/tools/index.js";
 import {
 	applySessionListLimit,

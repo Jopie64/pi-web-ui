@@ -70,7 +70,7 @@ export type MessageClusterItem =
 			message: UiMessage;
 			/**
 			 * 超长消息按块切分后的区间：每一个区间是独立的**渲染单元**。
-			 * 块序在本仓库是 append-only（docs/streaming-stability.md），所以区间起点就是稳定身份。
+			 * 块序在本仓库是 append-only（docs/archive/streaming-stability.md），所以区间起点就是稳定身份。
 			 */
 			range?: BlockRange;
 			/** 切出来的片自己带估算高度（内容决定，可复现）。 */

@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { DeviceDelivery, DeviceIntegration, DeviceReview, DeviceIntegrationResumeRequest } from "../protocol.js";
+import type {
+	DeviceDelivery,
+	DeviceIntegration,
+	DeviceReview,
+	DeviceIntegrationResumeRequest,
+} from "../../shared/protocol.js";
 import { sealPublishIntent, validatePublishIntent, validatePublicationResult } from "./publish-intent.js";
 import { getAcceptedDeliveryForIntegration } from "./hub-deliveries.js";
 import {
@@ -8,7 +13,7 @@ import {
 	hasOpenPublication,
 	isLegacyPublicationUnknown,
 } from "./delivery-authority.js";
-import { artifactRefsMatch, deliveryReviewMatches } from "./delivery-subject.js";
+import { artifactRefsMatch, deliveryReviewMatches } from "../../shared/delivery-subject.js";
 import {
 	computeVerificationDigest,
 	freezeVerificationPlan,

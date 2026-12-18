@@ -1,5 +1,5 @@
 import type { DispatchSession } from "./engine-service.js";
-import type { EngineId } from "./protocol.js";
+import type { EngineId } from "../shared/protocol.js";
 import type { UnifiedSessionIndex } from "./unified-sessions.js";
 
 export interface LifecycleDeleteOptions {

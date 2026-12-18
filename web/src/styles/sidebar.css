@@ -1562,6 +1562,43 @@ svg.status-spinner-right {
 	transition: opacity 150ms ease;
 }
 
+.workspace-switch-skeleton {
+	gap: 18px;
+	padding: 28px 20px;
+	pointer-events: none;
+}
+.workspace-switch-row {
+	display: flex;
+	flex-direction: column;
+	gap: 9px;
+	width: min(100%, 720px);
+	margin: 0 auto;
+	padding: 14px 16px;
+	border: 1px solid var(--border);
+	border-radius: 12px;
+	background: var(--bg-elev2);
+}
+.workspace-switch-row.user {
+	width: min(72%, 520px);
+	margin-right: calc((100% - min(100%, 720px)) / 2);
+	align-self: flex-end;
+}
+.workspace-switch-line {
+	height: 10px;
+	border-radius: 6px;
+	background: linear-gradient(90deg, var(--bg-elev) 25%, var(--bg-elev3) 50%, var(--bg-elev) 75%);
+	background-size: 200% 100%;
+	animation: workspace-switch-shimmer 1.2s ease-in-out infinite;
+}
+@keyframes workspace-switch-shimmer {
+	from {
+		background-position: 200% 0;
+	}
+	to {
+		background-position: -200% 0;
+	}
+}
+
 .project-icon {
 	width: 14px;
 	height: 14px;

@@ -5,7 +5,7 @@ import type {
 	ServerMessage,
 	TerminalInfo,
 	TextQuote,
-} from "../protocol.js";
+} from "../../../../shared/protocol.js";
 import type { TurnImageContent } from "./session.js";
 import type { ClientSettings } from "../settings-schema.js";
 

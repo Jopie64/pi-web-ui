@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { readTextQuote } from "../../../../server/text-quote.js";
+import { readTextQuote } from "../../../../shared/text-quote.js";
 import { appSend, useAppField, useEngineCapabilities } from "../../app-globals";
 import { appResourceUrl } from "../../base-url";
 import { useT } from "../../i18n";

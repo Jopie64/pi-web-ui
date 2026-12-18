@@ -1,8 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { runProcess } from "./run-process.js";
-import type { EngineStatus } from "./protocol.js";
+import type { EngineStatus } from "../shared/protocol.js";
 import { probeClaudeCode } from "./universal/drivers/claude-catalog.js";
 import { probeCodex } from "./universal/drivers/codex-catalog.js";
 import { probeAgy } from "./universal/drivers/agy-catalog.js";
@@ -18,7 +17,6 @@ import {
 } from "./update-check.js";
 import { probeGlobalPackage } from "./global-loader.js";
 import { ENGINE_CATALOG, type BuiltinEngineId } from "./engine-catalog.js";
-import { probeEngineCliVersion } from "./engine-cli.js";
 
 export interface EnginePackageMeta {
 	id: string;

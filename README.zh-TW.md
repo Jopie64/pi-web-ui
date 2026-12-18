@@ -65,7 +65,7 @@ keel upgrade --version 0.129.0
 在 pi 宿主工作區中，也可以建立原生 CLI 對話，執行本機 `pi`、`claude`、`codex`、`agy`、`opencode` 或已配置的 `dsh` 終端 profile。
 這類對話是互動式終端會話，使用 CLI 自身的安裝、登入與權限配置；並非所有聊天功能都適用。
 
-[執行模式](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#modes-guide) · [原生 CLI 說明](./docs/architecture-terminal.md#原生-cli-工作台)
+[執行模式](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#modes-guide) · [原生 CLI 說明](./docs/archive/architecture-terminal.md#原生-cli-工作台)
 
 ## 在同一個工作區切換多個引擎
 
@@ -83,7 +83,7 @@ Bot 群組把裝置上的代理帶入共享對話，用於協調與任務派發�
 透過 **Skills、MCP 與外掛**擴充工作區：增加工具、複用指令，或加入自己的介面能力。
 可以瀏覽[社群外掛目錄](https://github.com/xing-shuyin/pi-web-ui-plugins)，也可以從 [外掛 SDK](./plugin-sdk/README.md) 開始。
 
-[裝置中心](./docs/device-center.md) · [Bot 群組與協作](./docs/device-collaboration.md) · [MCP 與瀏覽器工具](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#mcp-and-browser)
+[裝置中心](./docs/archive/device-center.md) · [Bot 群組與協作](./docs/archive/device-collaboration.md) · [MCP 與瀏覽器工具](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#mcp-and-browser)
 
 ## 在合適的地方打開
 
@@ -97,7 +97,7 @@ Bot 群組把裝置上的代理帶入共享對話，用於協調與任務派發�
 安裝應用後，仍需單獨配置模型憑證。
 遠端存取的鑑權與網路入口設定，請依部署文件完成。
 
-[背景服務](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#daemon-service) · [Docker 安裝](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#docker-source-install) · [部署指南](./docs/deployment.md) · [CLI 與環境變數](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#cli-and-env)
+[背景服務](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#daemon-service) · [Docker 安裝](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#docker-source-install) · [部署指南](./docs/archive/deployment.md) · [CLI 與環境變數](https://xing-shuyin.github.io/pi-web-ui-site/docs.html#cli-and-env)
 
 ## 一起開發
 
@@ -111,7 +111,7 @@ npm run dev
 ```
 
 預設開發前端位址是 `http://localhost:5173`。
-檢查、建置與貢獻約定見[開發指南](./docs/development.md)，其他主題見[文件索引](./docs/README.md)。
+檢查、建置與貢獻約定見[開發指南](./docs/archive/development.md)，其他主題見[文件索引](./docs/README.md)。
 
 ## 交流與回饋
 

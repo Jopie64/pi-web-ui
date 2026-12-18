@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "./serialized-json-writer.js";
-import type { PlanState, PlanStep, PlanStepStatus } from "./protocol.js";
+import type { PlanState, PlanStep, PlanStepStatus } from "../shared/protocol.js";
 
 const VALID_STATUSES = new Set<PlanStepStatus>(["pending", "in_progress", "done", "failed"]);
 

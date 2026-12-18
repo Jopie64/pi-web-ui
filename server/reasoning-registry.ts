@@ -1,4 +1,4 @@
-import type { UiThinkingLevelMap } from "./protocol.js";
+import type { UiThinkingLevelMap } from "../shared/protocol.js";
 
 export type ReasoningType = "budget" | "effort" | "fixed";
 

@@ -6,7 +6,7 @@
  * 运行时只负责**取料**（宿主投影、stats、nativeCli、plan），合成规则全在这里。
  */
 import type { SnapshotConversationView } from "../contracts/snapshot-view.js";
-import type { NativeCliConversation, PlanState } from "../protocol.js";
+import type { NativeCliConversation, PlanState } from "../../../../shared/protocol.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import { isDraftEphemeral } from "../kernel/conversation/index.js";
 

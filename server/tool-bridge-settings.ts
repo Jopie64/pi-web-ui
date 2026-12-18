@@ -1,7 +1,7 @@
-import { isNativeCliEngineId } from "./core/runtime/engine-catalog.js";
-import { defaultDisabledAgentTools, normalizeDisabledAgentTools } from "./core/runtime/tool-catalog.js";
+import { isNativeCliEngineId } from "../shared/engine-catalog.js";
+import { defaultDisabledAgentTools, normalizeDisabledAgentTools } from "../shared/tool-catalog.js";
 import { normalizeDisabledPluginTools } from "./core/runtime/settings-normalize.js";
-import type { ToolBridgeEngineId, ToolBridgeSettingsPatch, UiToolBridgeConfig } from "./protocol.js";
+import type { ToolBridgeEngineId, ToolBridgeSettingsPatch, UiToolBridgeConfig } from "../shared/protocol.js";
 import type { ClientSettings } from "./core/runtime/settings-schema.js";
 
 export const TOOL_BRIDGE_ENGINES: readonly ToolBridgeEngineId[] = [

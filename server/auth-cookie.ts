@@ -5,7 +5,7 @@
  */
 export const TOKEN_COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
-type TlsProbe = {
+export type TlsProbe = {
 	socket?: unknown;
 	secure?: boolean;
 	headers?: Record<string, string | string[] | undefined>;

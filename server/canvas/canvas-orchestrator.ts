@@ -12,7 +12,7 @@ import type {
 	CanvasRunInput,
 	ServerMessage,
 	UiMessage,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 import { existsSync as fsExistsSync, mkdirSync as fsMkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join as pathJoin } from "node:path";
 import {
@@ -40,7 +40,7 @@ import {
 	validateCanvasTopology,
 } from "./canvas-scheduler.js";
 
-import { CanvasRuntimeError, canvasErrorMessage, canvasRuntimeMessage } from "./canvas-runtime-messages.js";
+import { CanvasRuntimeError, canvasErrorMessage, canvasRuntimeMessage } from "../../shared/canvas-runtime-messages.js";
 import { assertCanvasRunInput } from "./canvas-validation.js";
 import { describeCanvasMedia } from "./canvas-media.js";
 import { formatCanvasRunInput } from "./canvas-run-input.js";

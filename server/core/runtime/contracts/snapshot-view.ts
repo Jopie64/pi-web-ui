@@ -8,7 +8,7 @@ import type {
 	UiState,
 	UiToolApproval,
 	WorktreeInfo,
-} from "../protocol.js";
+} from "../../../../shared/protocol.js";
 import type { SnapshotAgentPresetView } from "./presets.js";
 
 /**
@@ -105,12 +105,12 @@ export interface SnapshotConversationView {
 	delegateConvId?: string | null;
 	draft?: import("../composer-drafts.js").ComposerDraftValue | null;
 	pendingApprovals?: UiToolApproval[];
-	pendingQuestion?: import("../protocol.js").UiPendingQuestion | null;
+	pendingQuestion?: import("../../../../shared/protocol.js").UiPendingQuestion | null;
 	/**
 	 * 建议操作按钮（`[[action:suggest:…]]` 的产物）。与 `plan` 同一个道理：快照整体替换客户端
 	 * `state`，不带就等于把按钮抹掉——所以每次出帧都要投影这一项。
 	 */
-	actionSuggestions?: import("../protocol.js").UiActionSuggestion[] | null;
+	actionSuggestions?: import("../../../../shared/protocol.js").UiActionSuggestion[] | null;
 	/**
 	 * 正在压缩上下文（#1042）：`compaction_start..compaction_end` 之间非空。
 	 * 出帧时只在非空才写键（旧帧形状不变）。
@@ -119,7 +119,7 @@ export interface SnapshotConversationView {
 	/** 回合计时（#1054）：运行中只有 `startedAt`，收尾后补 `finishedAt`。 */
 	turnTiming?: { startedAt: number; finishedAt?: number } | null;
 	bot?: { id: string; name: string } | null;
-	nativeCli?: import("../protocol.js").NativeCliConversation;
+	nativeCli?: import("../../../../shared/protocol.js").NativeCliConversation;
 }
 
 export interface SnapshotView {

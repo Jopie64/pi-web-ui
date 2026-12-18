@@ -2,7 +2,7 @@ import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { resolveCliExecutableLaunch, type CliLaunch } from "../../engine-cli.js";
 import { probeGlobalPackage } from "../../global-loader.js";
-import { findNativeCliExecutable, type NativeCliDiscoveryOptions } from "../../native-cli-discovery.js";
+import { findNativeCliExecutable, type NativeCliDiscoveryOptions } from "../../../shared/native-cli-discovery.js";
 import { firstLine, runProcess } from "../../run-process.js";
 
 export interface AcpAdapterResolveOptions extends Omit<NativeCliDiscoveryOptions, "autoDetect"> {

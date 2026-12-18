@@ -53,7 +53,7 @@ export async function dispatchToDelegate(host: DelegateDispatchHost, text: strin
 				title,
 				cwd: conv.meta.cwd,
 				// 执行对话是**普通对话**（落盘、进历史、可续聊），不是一次性子代理：
-				// 文档口径见 `docs/architecture-runtime.md` 的「自动路由」，与目标执行体同构。
+				// 文档口径见 `docs/archive/architecture-runtime.md` 的「自动路由」，与目标执行体同构。
 				persist: true,
 			});
 			execId = child.id;

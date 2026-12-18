@@ -1,4 +1,4 @@
-import type { NativeCliConfig, NativeCliStatus } from "./protocol.js";
+import type { NativeCliConfig, NativeCliStatus } from "../shared/protocol.js";
 
 export interface NativeCliSessionRef {
 	key: string;

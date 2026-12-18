@@ -1,7 +1,7 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
-import type { ServerMessage, SlashCommandInfo } from "./protocol.js";
+import type { ServerMessage, SlashCommandInfo } from "../shared/protocol.js";
 import type { PluginCommandDef } from "./plugins.js";
-import { THINKING_LEVELS } from "./core/runtime/thinking-levels.js";
+import { THINKING_LEVELS } from "../shared/thinking-levels.js";
 
 export interface SlashHost {
 	emit: (msg: ServerMessage) => void;

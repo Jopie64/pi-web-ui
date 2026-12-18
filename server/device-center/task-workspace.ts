@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { ContextManifest, DeviceArtifact, DeviceWorkContract } from "../protocol.js";
+import type { ContextManifest, DeviceArtifact, DeviceWorkContract } from "../../shared/protocol.js";
 import {
 	applyBinaryPatch,
 	canonicalPath,

@@ -8,7 +8,7 @@
  * 边界：不发起请求、不等待用户；管道（sink / 超时）由驱动负责。
  */
 import type { AskUserQuestionItem } from "../../keel-engine/src/index.js";
-import type { QuestionAnswer, UiQuestion } from "../protocol.js";
+import type { QuestionAnswer, UiQuestion } from "../../shared/protocol.js";
 import type { QuestionResult } from "../pending-question.js";
 
 export const CANCELLED = { answers: {}, cancelled: true } as const;

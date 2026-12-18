@@ -1,4 +1,4 @@
-import type { UiMessage } from "../protocol.js";
+import type { UiMessage } from "../../shared/protocol.js";
 import type { SubagentState } from "../subagents.js";
 import type { SubagentTemplate } from "../subagent-templates.js";
 import type { ContextWindowSource } from "../core/runtime/context-usage-percent.js";

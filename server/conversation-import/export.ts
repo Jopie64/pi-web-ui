@@ -6,7 +6,7 @@
  *
  * 边界：纯函数，不读盘、不认识引擎；工具调用与结果**文本化**（可读优先，不追求逐字节还原）。
  */
-import type { UiMessage } from "../protocol.js";
+import type { UiMessage } from "../../shared/protocol.js";
 
 export interface ExportableConversation {
 	readonly title: string;

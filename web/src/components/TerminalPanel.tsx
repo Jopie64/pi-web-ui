@@ -31,7 +31,7 @@ import { TermXterm, type TermContextRequest } from "./TermXterm";
 import { TerminalContextMenu, type TerminalMenuEntry } from "./TerminalContextMenu";
 import { useT } from "../i18n";
 import { appSend } from "../app-globals";
-import type { TerminalOwnerKind } from "../terminal-bridge";
+import { subscribeTerminalLink, terminalLinkState, type TerminalOwnerKind } from "../terminal-bridge";
 import { buildTerminalQuote } from "../terminal-quote";
 import { composeToComposer, focusComposer } from "../composer-bridge";
 import { saveTerminalDockPrefs, useTerminalDock, type TerminalDockSide } from "../terminal-dock";
@@ -144,6 +144,8 @@ export function TerminalPanel({
 	);
 	const chat = { ...allChat, terminals: shellTerminals };
 	const t = useT();
+	const [linkDown, setLinkDown] = useState(terminalLinkState() !== "open");
+	useEffect(() => subscribeTerminalLink((state) => setLinkDown(state !== "open")), []);
 	const terminalDock = useTerminalDock();
 	const activeId = terminalDock.activeTerminal ?? null;
 	const setActiveId = useCallback((key: string | null) => {
@@ -471,7 +473,10 @@ export function TerminalPanel({
 					dismissRailOnNarrow();
 				}}
 			>
-				<span className={`term-tab-dot ${tab.running ? "run" : "exit"}`} />
+				<span
+					className={`term-tab-dot ${!tab.running ? "exit" : linkDown ? "link" : "run"}`}
+					title={linkDown && tab.running ? t("termLinkReconnecting") : undefined}
+				/>
 				<span className="term-tab-title">
 					{renamingTab === terminalTabKey(tab) ? (
 						<input

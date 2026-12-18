@@ -1,4 +1,8 @@
-import { ALL_AGENT_TOOL_ENTRIES, effectiveDisabledAgentTools, isToolSupportedOnPlatform } from "../../tool-catalog.js";
+import {
+	ALL_AGENT_TOOL_ENTRIES,
+	effectiveDisabledAgentTools,
+	isToolSupportedOnPlatform,
+} from "../../../../../shared/tool-catalog.js";
 import { resolveActiveToolNames } from "./gating.js";
 
 export interface ToolLoadoutInput {

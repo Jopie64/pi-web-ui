@@ -3,7 +3,7 @@ import { relative, sep } from "node:path";
 import { Type } from "typebox";
 import { pick, type ServerLang } from "./i18n.js";
 import { isInsideRoots } from "./path-boundary.js";
-import { CLAIM_FILES_TOOL_NAME } from "./tool-manager.js";
+import { CLAIM_FILES_TOOL_NAME } from "../shared/tool-catalog.js";
 import { CLAIM_TTL_MS, matchClaims, resolveClaimPath, type Claim, type ClaimStore } from "./claim-store.js";
 import type { TouchedFile } from "./conversation-touches.js";
 

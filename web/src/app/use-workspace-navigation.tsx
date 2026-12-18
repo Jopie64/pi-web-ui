@@ -18,8 +18,10 @@ import { focusComposer } from "../composer-bridge";
 import { useT } from "../i18n";
 import { requestNativeCliChat } from "../new-chat-request";
 import { useEscapeKey } from "../shortcut-stack";
+import { lockAxis } from "../swipe-drawer";
 import { matchTerminalShortcut, saveTerminalDockPrefs, useTerminalDock, type TerminalDockSide } from "../terminal-dock";
 import { cycleTerminalTab, groupTerminalTabs, orderTerminalTabs, terminalTabKey } from "../terminal-tabs";
+import { cycleItem, isHorizontallyScrollable, workspaceSwipeDelta } from "../workspace-swipe";
 import type { ClientMessage, CommandDef, NativeCliConfig, UiPluginInfo } from "../types";
 import type { buildUiSlots, UiSlotEntry } from "../ui-slots";
 import type { ChatState, Notice, useChat } from "../use-chat";
@@ -357,6 +359,85 @@ export function useWorkspaceNavigation({
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
 	}, [setGlobalSearchOpen]);
+
+	// 工作区循环切换（#1208）：快捷键与横滑共用一条路径，顺序与侧栏项目列表一致。
+	const cycleWorkspace = useCallback(
+		(delta: number) => {
+			if (sharedReadOnly) return;
+			const projects = chat.projects ?? [];
+			if (projects.length < 2) return;
+			const index = projects.findIndex((p) => p.path === cwd);
+			const project = cycleItem(projects, index, delta);
+			if (!project || project.path === cwd) return;
+			send({ type: "set_cwd", path: project.path });
+		},
+		[chat.projects, cwd, send, sharedReadOnly],
+	);
+
+	useEffect(() => {
+		const onKey = (e: KeyboardEvent) => {
+			if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+			const prev = e.code === "BracketLeft" || e.key === "[";
+			const next = e.code === "BracketRight" || e.key === "]";
+			if (!prev && !next) return;
+			const target = e.target;
+			if (
+				target instanceof Element &&
+				target.closest("input, textarea, [contenteditable='true'], .xterm-helper-textarea")
+			)
+				return;
+			e.preventDefault();
+			cycleWorkspace(prev ? -1 : 1);
+		};
+		window.addEventListener("keydown", onKey);
+		return () => window.removeEventListener("keydown", onKey);
+	}, [cycleWorkspace]);
+
+	// 移动端横滑切换工作区：只在对话正文上起手，纵向滚动与可横滚内容一律让路。
+	useEffect(() => {
+		let start: { x: number; y: number; at: number; id: number } | null = null;
+		let horizontal = false;
+		const onPointerDown = (e: PointerEvent) => {
+			if (e.pointerType !== "touch" || !e.isPrimary) return;
+			const target = e.target;
+			if (!(target instanceof Element) || !target.closest("[data-chat-transcript]")) return;
+			if (target.closest("input, textarea, [contenteditable='true'], .xterm-helper-textarea")) return;
+			if (isHorizontallyScrollable(target)) return;
+			start = { x: e.clientX, y: e.clientY, at: performance.now(), id: e.pointerId };
+			horizontal = false;
+		};
+		const onPointerMove = (e: PointerEvent) => {
+			if (!start || e.pointerId !== start.id) return;
+			const axis = lockAxis(e.clientX - start.x, e.clientY - start.y);
+			if (axis === "vertical") start = null;
+			else if (axis === "horizontal") horizontal = true;
+		};
+		const onPointerUp = (e: PointerEvent) => {
+			if (!start || e.pointerId !== start.id) return;
+			const from = start;
+			start = null;
+			if (!horizontal) return;
+			const delta = workspaceSwipeDelta({
+				dx: e.clientX - from.x,
+				dy: e.clientY - from.y,
+				durationMs: performance.now() - from.at,
+			});
+			if (delta !== 0) cycleWorkspace(delta);
+		};
+		const onPointerCancel = () => {
+			start = null;
+		};
+		window.addEventListener("pointerdown", onPointerDown, { passive: true });
+		window.addEventListener("pointermove", onPointerMove, { passive: true });
+		window.addEventListener("pointerup", onPointerUp, { passive: true });
+		window.addEventListener("pointercancel", onPointerCancel, { passive: true });
+		return () => {
+			window.removeEventListener("pointerdown", onPointerDown);
+			window.removeEventListener("pointermove", onPointerMove);
+			window.removeEventListener("pointerup", onPointerUp);
+			window.removeEventListener("pointercancel", onPointerCancel);
+		};
+	}, [cycleWorkspace]);
 
 	const [zenMode, setZenMode] = useState<boolean>(() => {
 		try {

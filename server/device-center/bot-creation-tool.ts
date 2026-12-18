@@ -1,6 +1,6 @@
 import { defineTool } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { AGENT_BOT_TOOL_NAME } from "../tool-manager.js";
+import { AGENT_BOT_TOOL_NAME } from "../../shared/tool-catalog.js";
 import { isTranscriptCardTool } from "../../shared/tool-surface.js";
 import type { BotDraft } from "./bot-drafts.js";
 

@@ -269,7 +269,7 @@ export class DesktopBrowserHost {
 	private agentGeneration = 0;
 	private agentError: string | undefined;
 	/**
-	 * 内核状态与运维动作（`docs/architecture-kernel.md`）：壳只负责展示与转发，
+	 * 内核状态与运维动作（`docs/archive/architecture-kernel.md`）：壳只负责展示与转发，
 	 * 判定/安装逻辑全在 `desktop/kernel-mode.ts` / `kernel-install.ts`，主进程注入。
 	 */
 	private kernelState: BrowserKernelState | undefined;
@@ -569,7 +569,7 @@ export class DesktopBrowserHost {
 	/**
 	 * passkey 的本地确认：弹一个无边框小窗（“正在验证本机凭据…” → “已通过”），到时自动通过。
 	 *
-	 * Electron 没有可用的平台生物识别（见 docs/architecture-browser.md），所以这里**不假装**做了生物识别：
+	 * Electron 没有可用的平台生物识别（见 docs/archive/architecture-browser.md），所以这里**不假装**做了生物识别：
 	 * 文案明说是本地确认。弹窗本身出不来也不拦路——直接放行，passkey 照常用。
 	 */
 	private async confirmPasskey(_origin: string): Promise<boolean> {

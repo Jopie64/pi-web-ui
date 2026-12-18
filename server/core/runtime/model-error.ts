@@ -11,8 +11,9 @@
  */
 import { pick, type ServerLang } from "./i18n.js";
 import { isStallError } from "./subagent-stall.js";
+import type { ModelErrorKind, ModelErrorReport, ModelRetrySummary } from "../../../shared/model-error-types.js";
 
-export type ModelErrorKind = "gateway" | "auth" | "quota" | "model" | "stall" | "unknown";
+export type { ModelErrorKind, ModelErrorReport, ModelRetrySummary };
 
 export interface ModelErrorInfo {
 	/** 分类：网关/代理、鉴权、配额、模型侧拒绝、认不出。 */
@@ -27,23 +28,9 @@ export interface ModelErrorInfo {
 
 export const MODEL_ERROR_SUMMARY_CAP = 200;
 
-/** 自动重试次数（对齐 SDK `auto_retry_start/end` 的 attempt / maxAttempts）。 */
-export interface ModelRetrySummary {
-	attempt: number;
-	maxAttempts: number;
-}
-
 /** 会话内的收尾记录：重试次数 + 那一轮最终失败的原文（只给身份对得上的错误气泡认领）。 */
 export interface ModelRetryRecord extends ModelRetrySummary {
 	errorMessage: string;
-}
-
-/** 快照/UI 投影：分类结果（不带 raw——原文已经在 `errorMessage` 上）+ 收尾时固定下来的重试次数。 */
-export interface ModelErrorReport {
-	kind: ModelErrorKind;
-	status?: number;
-	summary: string;
-	retries?: ModelRetrySummary;
 }
 
 /**

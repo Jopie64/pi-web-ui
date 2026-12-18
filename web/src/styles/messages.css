@@ -9,7 +9,7 @@
 }
 
 /*
- * 布局高度只有一套权威（docs/streaming-stability.md）：项要不要渲染由 `use-lazy-window` 决定，
+ * 布局高度只有一套权威（docs/archive/streaming-stability.md）：项要不要渲染由 `use-lazy-window` 决定，
  * 项有多高由它的高度表决定。这里**禁**用 `content-visibility` / `contain-intrinsic-size`：
  * 它们让「已挂载」的项按内在尺寸参与布局、内容变空，等于第二套高度与第二套显隐判定，
  * 2026 的 #1117（巨型消息反复「有字↔无字」）就是这两套在打架。
@@ -1417,6 +1417,7 @@ span.msg-editor-hint svg {
 .msg-image img {
 	max-width: 100%;
 	max-height: 420px;
+	height: auto;
 	border-radius: 8px;
 	border: 1px solid var(--border);
 }
@@ -3755,6 +3756,9 @@ div.chead[role="button"]:focus-visible,
 	color: inherit;
 	cursor: zoom-in;
 	line-height: 0;
+}
+.image-preview-trigger img {
+	height: auto;
 }
 .img-lightbox {
 	position: fixed;

@@ -8,7 +8,7 @@ import type { MessageKey } from "./i18n/catalog";
  * 不在这里重复——否则每加一条运行态条件，`canSubmit` 与提交分支就要各改一次。
  *
  * 兼管「目标态附件 → 材料指针」的投影（`goalMaterialsOf`）：目标的规格只收路径字符串
- * （`docs/proposals/material-spec-contract.md` R1），base64 一律不进，被丢下的由调用方给 notice（R6）。
+ * （`design/2026-11-23-material-spec-contract.md` R1），base64 一律不进，被丢下的由调用方给 notice（R6）。
  *
  * 依赖只有 i18n 的键类型：纯函数，React 无关，可单测。
  */

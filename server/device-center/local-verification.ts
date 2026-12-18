@@ -2,16 +2,16 @@ import { spawnChild, type SpawnedChild } from "../spawn-child.js";
 import { sleep } from "../async-utils.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Socket } from "node:net";
-import type { DeviceIntegrationVerificationPlan, DeviceIntegrationVerificationResult } from "../protocol.js";
+import type { DeviceIntegrationVerificationPlan, DeviceIntegrationVerificationResult } from "../../shared/protocol.js";
 import { canonicalizeJson } from "./work-contract.js";
 import { WINDOWS_VERIFICATION_SUPERVISOR } from "./local-verification-job.js";
-import { VERIFICATION_COMMAND_TIMEOUT_MS, VERIFICATION_STOP_TIMEOUT_MS } from "./verification-limits.js";
+import { VERIFICATION_COMMAND_TIMEOUT_MS, VERIFICATION_STOP_TIMEOUT_MS } from "../../shared/verification-limits.js";
 export {
 	VERIFICATION_COMMAND_TIMEOUT_MS,
 	VERIFICATION_TOTAL_TIMEOUT_MS,
 	VERIFICATION_STOP_TIMEOUT_MS,
 	VERIFICATION_RPC_TIMEOUT_MS,
-} from "./verification-limits.js";
+} from "../../shared/verification-limits.js";
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const PREVIEW_BYTES = 16 * 1024;
 

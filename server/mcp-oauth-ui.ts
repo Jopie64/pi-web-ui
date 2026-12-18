@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "./protocol.js";
+import type { ClientMessage, ServerMessage } from "../shared/protocol.js";
 import * as login from "./mcp-oauth-login.js";
 
 type Request = Extract<

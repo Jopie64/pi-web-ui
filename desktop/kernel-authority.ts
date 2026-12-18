@@ -1,5 +1,5 @@
 /**
- * 内核权威链（细则见 `docs/architecture-kernel.md` §9「还没做」的第一条）。
+ * 内核权威链（细则见 `docs/archive/architecture-kernel.md` §9「还没做」的第一条）。
  *
  * 一个内核只能有一条"这份代码是官方当前版本"的权威链。历史上并存两条：
  * `<userData>/runtime`（签名清单自更新）和全局 npm 包 —— 于是出现"壳把内核更回旧版、

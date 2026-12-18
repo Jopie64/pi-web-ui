@@ -8,7 +8,7 @@ import type {
 	DeviceTaskJournalEntry,
 	DeviceTaskJournalPage,
 	DeviceTaskReportMeta,
-} from "../../../server/protocol";
+} from "../../../shared/protocol";
 
 export interface GroupTaskDetailsProps {
 	roomId: string;

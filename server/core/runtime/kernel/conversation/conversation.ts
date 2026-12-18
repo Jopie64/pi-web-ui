@@ -1,6 +1,6 @@
 import { DEFAULT_CONV_TITLE } from "../../agent-formatters.js";
 import type { ClientId, ConversationId, SessionFile } from "../../contracts/ids.js";
-import type { UiApprovalPolicyState } from "../../protocol.js";
+import type { UiApprovalPolicyState } from "../../../../../shared/protocol.js";
 import { isApprovalPolicyEmpty, type ApprovalPolicy } from "../../tool-approval.js";
 import { acceptsTurns, transition } from "./phase.js";
 import { isRunKind } from "./kind.js";

@@ -14,7 +14,7 @@
  */
 import { statSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
-import { installDirectories, type NativeCliDiscoveryOptions } from "./native-cli-discovery.js";
+import { installDirectories, type NativeCliDiscoveryOptions } from "../shared/native-cli-discovery.js";
 import { DEFAULT_CAPTURE_TIMEOUT_MS, captureShellPath, mergeShellPath } from "./shell-env.js";
 
 export type NodePathOptions = NativeCliDiscoveryOptions;

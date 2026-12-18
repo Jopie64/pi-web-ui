@@ -5,9 +5,9 @@ import { readFileSyncRetry, writeJsonAtomicSync } from "./atomic-file.js";
 import { mergeBotDraftSettings, normalizeBotDraftSettings } from "./bot-draft-settings.js";
 import { normalizeNativeCliInheritModel } from "./engine-catalog.js";
 import { normalizeUploadMaxMb } from "./payload-limits.js";
-import { isPromptOnlyPreset } from "./preset-fields.js";
+import { isPromptOnlyPreset } from "../shared/preset-fields.js";
 import { BUILTIN_SOUL_TEXTS, DEFAULT_PROMPT_DISABLED, isPromptToken } from "./prompt-composer.js";
-import type { EngineId } from "./protocol.js";
+import type { EngineId } from "../shared/protocol.js";
 import { mergeQuickAskSettings, normalizeQuickAskSettings } from "./quick-ask-settings.js";
 import { mergeComposerCompleteSettings, normalizeComposerCompleteSettings } from "./composer-complete-settings.js";
 import { normalizeAutoCompactionInstructions, normalizeSoftCapByModel, normalizeSoftCapTokens } from "./soft-cap.js";
@@ -16,7 +16,7 @@ import {
 	legacyToDisabled,
 	normalizeDisabledAgentTools,
 	normalizeToolOnDemandList,
-} from "./tool-manager.js";
+} from "../shared/tool-catalog.js";
 import { normalizeToolPromptOverrides } from "./tool-prompt-overrides.js";
 import { normalizeToolBridgeByEngine } from "./tool-bridge-settings.js";
 import {
@@ -101,7 +101,7 @@ export function normalizePromptOverrides(overrides?: Record<string, string> | nu
 	return out;
 }
 
-export function settingsPresetToUi(p: SettingsPreset): import("./protocol.js").UiSettingsPreset {
+export function settingsPresetToUi(p: SettingsPreset): import("../shared/protocol.js").UiSettingsPreset {
 	return {
 		name: p.name,
 		...(isPromptOnlyPreset(p) ? { scope: "prompt" as const } : {}),

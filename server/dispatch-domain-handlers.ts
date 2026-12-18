@@ -1,11 +1,11 @@
-import type { ClientMessage, ServerMessage } from "./protocol.js";
+import type { ClientMessage, ServerMessage } from "../shared/protocol.js";
 import type { DispatchSession } from "./engine-service.js";
 import { SchedulerValidationError, type SchedulerStore } from "./scheduler-tasks.js";
 import { getGlobalRemoteSshService, isRemoteWorkspaceUri, type RemoteSshService } from "./remote-ssh-service.js";
 import { prepareRemoteNativeCliPaste } from "./native-cli-remote-files.js";
 import { remoteNativeCliCleanupQueue } from "./native-cli-remote-cleanup.js";
 import { normalizePathKey } from "./client-state.js";
-import { runWorkspaceCommand } from "./workspace-queue.js";
+import { claimWorkspaceTarget, runWorkspaceCommand, workspaceTargetStale } from "./workspace-queue.js";
 import { prepareNativeCliPaste, type NativeCliPasteContext } from "./native-cli.js";
 import { pickSetSettingsPayload } from "./core/runtime/domains/settings/patch.js";
 
@@ -67,19 +67,23 @@ export function handleFileMessage(msg: ClientMessage, cs: DispatchSession): bool
 			return true;
 		case "set_cwd":
 			// 入队（见 workspace-queue）：后续工作区命令（建会话 / 切会话）会等它落定，不会拿旧 cwd 开工。
-			void runWorkspaceCommand(cs, async () => {
-				try {
-					await cs.setCwd(msg.path);
-					const customName = msg.name?.trim();
-					if (customName) await cs.renameProject?.(msg.path, customName);
-				} catch (err) {
-					cs.emitNotice(
-						"error",
-						`切换工作目录失败：${(err as Error).message}`,
-						`Failed to switch workspace: ${(err as Error).message}`,
-					);
-				}
-			});
+			{
+				const seq = claimWorkspaceTarget(cs);
+				void runWorkspaceCommand(cs, async () => {
+					try {
+						const customName = msg.name?.trim();
+						// 后面还有更新的 set_cwd：跳过中间工作区的整套加载，只补做改名。
+						if (!workspaceTargetStale(cs, seq)) await cs.setCwd(msg.path);
+						if (customName) await cs.renameProject?.(msg.path, customName);
+					} catch (err) {
+						cs.emitNotice(
+							"error",
+							`切换工作目录失败：${(err as Error).message}`,
+							`Failed to switch workspace: ${(err as Error).message}`,
+						);
+					}
+				});
+			}
 			return true;
 		case "set_workspace_roots":
 			void (async () => {

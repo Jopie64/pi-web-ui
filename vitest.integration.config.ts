@@ -1,8 +1,8 @@
-import "./tests/lib/hide-windows.mjs";
+import "./tests-archive/lib/hide-windows.mjs";
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { HEAVY_MAX_WORKERS, HEAVY_SUITE, HEAVY_TIMEOUT_MS } from "./tests/lib/suite-partition.mjs";
+import { HEAVY_MAX_WORKERS, HEAVY_SUITE, HEAVY_TIMEOUT_MS } from "./tests-archive/lib/suite-partition.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 
@@ -20,14 +20,14 @@ export default defineConfig({
 		},
 	},
 	test: {
-		include: HEAVY_SUITE,
+		include: HEAVY_SUITE.map((p) => p.replace(/^tests\//, "tests-archive/")),
 		environment: "node",
 		pool: "forks",
 		maxWorkers: HEAVY_MAX_WORKERS,
-		setupFiles: ["tests/unit/setup-chrome-i18n.ts"],
+		setupFiles: ["tests-archive/unit/setup-chrome-i18n.ts"],
 		silent: true,
 		onConsoleLog: () => false,
-		reporters: ["default", "./tests/lib/test-timing-reporter.mjs"],
+		reporters: ["default", "./tests-archive/lib/test-timing-reporter.mjs"],
 		testTimeout: HEAVY_TIMEOUT_MS,
 		hookTimeout: HEAVY_TIMEOUT_MS,
 		teardownTimeout: 30_000,

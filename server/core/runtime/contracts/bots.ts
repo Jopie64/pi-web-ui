@@ -3,7 +3,7 @@ import type { ConversationId } from "./ids.js";
 /**
  * Bot 私聊的宿主面（设备中心的能力，P4 反转成端口）。
  *
- * 私聊 = **一条普通对话 + 一个会话级 Bot 身份**（`docs/agent-bot-design.md` §5.1）：
+ * 私聊 = **一条普通对话 + 一个会话级 Bot 身份**（`docs/archive/agent-bot-design.md` §5.1）：
  * 建会话、切会话、切工作区全走内核既有的那条路（`new_chat` / `switch_conversation` / `set_cwd`），
  * 内核只认宿主才知道的三件事：
  *

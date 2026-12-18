@@ -1,5 +1,5 @@
 import type { ServerLang } from "../i18n.js";
-import type { WorktreeInfo } from "../protocol.js";
+import type { WorktreeInfo } from "../../../../shared/protocol.js";
 
 /**
  * Git 工作树面（宿主能力）。

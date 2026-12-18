@@ -1,12 +1,12 @@
 import os from "node:os";
 import { boundTaskReport as report } from "./task-report.js";
-import type { DeviceTaskActivity } from "../protocol.js";
+import type { DeviceTaskActivity } from "../../shared/protocol.js";
 import { createHash } from "node:crypto";
 import { createHumanInteractionBridge, type TaskInteraction } from "./human-interaction.js";
 import { executionRoot, executionRootsOverlap } from "./execution-workspace.js";
 import { isAbsolute, resolve } from "node:path";
 import WebSocket from "ws";
-import type { ClientMessage, DeviceTaskState, ServerMessage, UiState } from "../protocol.js";
+import type { ClientMessage, DeviceTaskState, ServerMessage, UiState } from "../../shared/protocol.js";
 import { DeviceTaskError } from "./task-error.js";
 import { selectTaskContext } from "./task-context-budget.js";
 import type { GroupTaskContext } from "./group-context.js";
@@ -39,8 +39,8 @@ export interface DeviceExecutorTask {
 	presetRevision?: number;
 	attenuatedTools?: string[];
 	executionMode?: "chat" | "code";
-	contract?: import("../protocol.js").DeviceWorkContract;
-	contextManifest?: import("../protocol.js").ContextManifest;
+	contract?: import("../../shared/protocol.js").DeviceWorkContract;
+	contextManifest?: import("../../shared/protocol.js").ContextManifest;
 	workspaceHandleId?: string;
 	executionCwd?: string;
 	leaseToken?: string;
@@ -70,7 +70,10 @@ export interface DeviceTaskExecutorOptions {
 	onProgress?: (activity: DeviceTaskActivity) => void;
 	onFullReport?: (taskId: string, attemptId: string, fullReport: string) => Promise<void> | void;
 	onToolLifecycle?: (lifecycle: SanitizedToolLifecycle) => void;
-	onPlanReady?: (taskId: string, plan: import("../protocol.js").DeviceTaskPlanReadyFrame["plan"]) => Promise<boolean>;
+	onPlanReady?: (
+		taskId: string,
+		plan: import("../../shared/protocol.js").DeviceTaskPlanReadyFrame["plan"],
+	) => Promise<boolean>;
 }
 
 export type DeviceTaskCallbacks = Pick<

@@ -5,7 +5,7 @@
  * `chat-mode-entries.ts`（内核适配器要复用同一份三态写侧），这里全部原样转出，
  * 老调用方（`agent-service.ts` 与单测）的 import 一个字都不用改。
  */
-import type { PlanState } from "./protocol.js";
+import type { PlanState } from "../shared/protocol.js";
 import { lastBranchEvent, MODE_ENTRY_TYPES } from "./chat-mode-entries.js";
 
 /** 计划事件读出的计划 + 它来自哪条转录条目（缓存的新旧游标）。 */

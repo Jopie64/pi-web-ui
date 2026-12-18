@@ -1,5 +1,5 @@
 import type { LazyCatalogInput, LazyCatalogProbe, LazySettingsSnapshot } from "../../contracts/prompt-render.js";
-import { normalizeLazyOnDemandList, partitionLazyTools } from "../../tool-catalog.js";
+import { normalizeLazyOnDemandList, partitionLazyTools } from "../../../../../shared/tool-catalog.js";
 import { isNeverLazyTool } from "../../tool-names.js";
 
 /**

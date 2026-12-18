@@ -48,10 +48,10 @@ import {
 	type PluginModelInfo,
 	type PluginStats,
 	type PromptAttachment,
-} from "./protocol.js";
+} from "../shared/protocol.js";
 import { UI_SLOTS } from "./plugin-ui-slots.js";
 import { LeftPanelRunningStore } from "./left-panel-running.js";
-import type { PluginPanelGroup } from "./protocol.js";
+import type { PluginPanelGroup } from "../shared/protocol.js";
 import { pick, type ServerLang } from "./i18n.js";
 import {
 	PluginStorage,
@@ -122,7 +122,7 @@ import {
 	type McpInstallResult,
 } from "./mcp-manager.js";
 import type { McpProjectRuntimeRegistry } from "./mcp-project-runtime.js";
-import type { UiMcpServer } from "./protocol.js";
+import type { UiMcpServer } from "../shared/protocol.js";
 import type { Request, Response } from "express";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";

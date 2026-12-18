@@ -14,7 +14,7 @@
  *
  * 边界：本文件不产内容（内容由生产者给）、不读时钟（间隔合并归生产者）。
  */
-import type { ServerMessage } from "../../protocol.js";
+import type { ServerMessage } from "../../../../../shared/protocol.js";
 import type {
 	SnapshotDeliveryOptions,
 	SnapshotLight,

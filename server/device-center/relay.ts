@@ -1,17 +1,17 @@
-import { deviceLabel } from "./device-label.js";
+import { deviceLabel } from "../../shared/device-label.js";
 import { legacyHubHosts } from "./hub-origins.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { parseReportMetadata } from "./report-metadata.js";
 import { computeLegacyOutcomeFingerprint } from "./task-outcome.js";
 import { isReportableTaskStatus, isTerminalStatus } from "./task-status.js";
-import type { DeviceTaskEventFrame } from "../protocol.js";
+import type { DeviceTaskEventFrame } from "../../shared/protocol.js";
 import { integrationErrorFromCode } from "./integration-errors.js";
-import { INTEGRATION_RPC_TIMEOUT_MS, VERIFICATION_RPC_TIMEOUT_MS } from "./verification-limits.js";
+import { INTEGRATION_RPC_TIMEOUT_MS, VERIFICATION_RPC_TIMEOUT_MS } from "../../shared/verification-limits.js";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocket, WebSocketServer } from "ws";
 import { DEVICE_P2P_SIGNAL_TIMEOUT_MS, validDeviceP2PSignal } from "./device-p2p-protocol.js";
-import { desktopDownloadLimit } from "./desktop-files-protocol.js";
+import { desktopDownloadLimit } from "../../shared/desktop-files-protocol.js";
 import { desktopDeviceChoices } from "./desktop-device-choices.js";
 
 import {
@@ -547,19 +547,23 @@ export interface DeviceRelayOptions {
 	onTaskInteractions?: (deviceId: string, event: any) => void | Promise<void>;
 	onTaskClaim?: (
 		deviceId: string,
-		claim: import("../protocol.js").DeviceTaskClaim,
-	) => Promise<import("../protocol.js").DeviceTaskClaimResult> | import("../protocol.js").DeviceTaskClaimResult;
+		claim: import("../../shared/protocol.js").DeviceTaskClaim,
+	) =>
+		| Promise<import("../../shared/protocol.js").DeviceTaskClaimResult>
+		| import("../../shared/protocol.js").DeviceTaskClaimResult;
 	onTaskLeaseRenew?: (
 		deviceId: string,
-		renew: import("../protocol.js").DeviceTaskLeaseRenew,
-	) => Promise<import("../protocol.js").DeviceTaskLeaseResult> | import("../protocol.js").DeviceTaskLeaseResult;
+		renew: import("../../shared/protocol.js").DeviceTaskLeaseRenew,
+	) =>
+		| Promise<import("../../shared/protocol.js").DeviceTaskLeaseResult>
+		| import("../../shared/protocol.js").DeviceTaskLeaseResult;
 	onTaskToolLifecycle?: (
 		deviceId: string,
-		lifecycle: import("../protocol.js").DeviceTaskToolLifecycleFrame,
+		lifecycle: import("../../shared/protocol.js").DeviceTaskToolLifecycleFrame,
 	) => Promise<void> | void;
 	onTaskPlanReady?: (
 		deviceId: string,
-		frame: import("../protocol.js").DeviceTaskPlanReadyFrame,
+		frame: import("../../shared/protocol.js").DeviceTaskPlanReadyFrame,
 	) => Promise<boolean> | boolean;
 	onTaskDisconnect?: (deviceId: string, taskId: string, attemptId: string) => void | Promise<void>;
 	onDeviceConnect?: (deviceId: string) => void | Promise<void>;
@@ -1448,7 +1452,7 @@ export function createDeviceRelay(options: DeviceRelayOptions) {
 								.then(() =>
 									options.onTaskToolLifecycle?.(
 										device,
-										frame as unknown as import("../protocol.js").DeviceTaskToolLifecycleFrame,
+										frame as unknown as import("../../shared/protocol.js").DeviceTaskToolLifecycleFrame,
 									),
 								)
 								.catch(() => {});
@@ -1463,7 +1467,7 @@ export function createDeviceRelay(options: DeviceRelayOptions) {
 									authorized
 										? options.onTaskPlanReady?.(
 												device,
-												frame as unknown as import("../protocol.js").DeviceTaskPlanReadyFrame,
+												frame as unknown as import("../../shared/protocol.js").DeviceTaskPlanReadyFrame,
 											)
 										: false,
 								)
@@ -1572,7 +1576,8 @@ export function createDeviceRelay(options: DeviceRelayOptions) {
 											accepted: false,
 											status: frame.status,
 											permanent: true,
-											reasonCode: rejection.reasonCode as import("../protocol.js").DeviceTaskResultRejectReasonCode,
+											reasonCode:
+												rejection.reasonCode as import("../../shared/protocol.js").DeviceTaskResultRejectReasonCode,
 											fingerprint: frame.fingerprint,
 											artifactDigest:
 												typeof (frame.artifact as { digest?: unknown } | undefined)?.digest === "string"
@@ -1596,7 +1601,7 @@ export function createDeviceRelay(options: DeviceRelayOptions) {
 								((rawClaim as Record<string, unknown>).botId as string).length > 128
 							)
 								return;
-							const claim = rawClaim as import("../protocol.js").DeviceTaskClaim;
+							const claim = rawClaim as import("../../shared/protocol.js").DeviceTaskClaim;
 							Promise.resolve()
 								.then(() => options.onTaskClaim?.(device, claim))
 								.then((result) => {
@@ -1643,7 +1648,7 @@ export function createDeviceRelay(options: DeviceRelayOptions) {
 								((rawRenew as Record<string, unknown>).attemptId as string).length > 128
 							)
 								return;
-							const renew = rawRenew as import("../protocol.js").DeviceTaskLeaseRenew;
+							const renew = rawRenew as import("../../shared/protocol.js").DeviceTaskLeaseRenew;
 							Promise.resolve()
 								.then(() => options.onTaskLeaseRenew?.(device, renew))
 								.then((result) => {
@@ -1764,7 +1769,7 @@ export function createDeviceRelay(options: DeviceRelayOptions) {
 			});
 			return hub.origin + capabilityBase(deviceId, token).replace(/\/$/, "");
 		},
-		async answerInteraction(deviceId: string, answer: import("../protocol.js").DeviceTaskInteractionAnswer) {
+		async answerInteraction(deviceId: string, answer: import("../../shared/protocol.js").DeviceTaskInteractionAnswer) {
 			const entry = devices.get(deviceId);
 			if (
 				!entry ||

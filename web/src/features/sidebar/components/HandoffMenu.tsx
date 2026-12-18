@@ -11,10 +11,10 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { JSX } from "react";
-import { ENGINE_CATALOG } from "../../../../../server/core/runtime/engine-catalog";
+import { ENGINE_CATALOG } from "../../../../../shared/engine-catalog";
 import { useT } from "../../../i18n";
 import { useOverlayZIndex } from "../../../overlay-stack";
-import { handoffDetailedCostNotice, handoffFidelityNotice } from "../../../../../server/universal/handoff";
+import { handoffDetailedCostNotice, handoffFidelityNotice } from "../../../../../shared/handoff";
 
 export type HandoffMode = "direct" | "detailed";
 

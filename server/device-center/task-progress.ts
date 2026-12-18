@@ -1,4 +1,4 @@
-import type { DeviceTaskActivity, DeviceTaskProgress } from "../protocol.js";
+import type { DeviceTaskActivity, DeviceTaskProgress } from "../../shared/protocol.js";
 
 export function sanitizeTextForJournal(input: string): string {
 	if (!input) return "";

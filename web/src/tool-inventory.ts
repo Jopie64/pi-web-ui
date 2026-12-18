@@ -3,8 +3,8 @@ import {
 	CORE_TOOL_CATALOG,
 	LAZY_CORE_TOOL_NAMES,
 	LOAD_TOOLS_TOOL_NAME,
-} from "../../server/tool-manager.js";
-import type { UiPluginInfo } from "../../server/protocol.js";
+} from "../../shared/tool-catalog.js";
+import type { UiPluginInfo } from "../../shared/protocol.js";
 import type { MessageKey } from "./i18n/catalog";
 
 /** 前端与后端共用同一语义：永不延迟 = 核心 4 件套 + load_tools（见 server/tool-manager.ts isNeverLazyTool）。 */

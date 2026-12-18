@@ -5,7 +5,7 @@ import type { TurnInput } from "../contracts/session.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { WorkspacePort } from "../contracts/files.js";
-import type { PromptAttachment } from "../protocol.js";
+import type { PromptAttachment } from "../../../../shared/protocol.js";
 import type { ClientSettings } from "../settings-schema.js";
 import type { SnapshotPublisher } from "../domains/snapshots/index.js";
 import { prepareUserTurn, type PreparedUserTurn } from "../domains/turns/index.js";

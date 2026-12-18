@@ -62,7 +62,7 @@ export function resolveToolDisplayName(name: string, argumentsText?: string, hin
  * （生产者 `formatToolArgumentsText` 与消费者 `hasToolArgumentsText` 成对，才不会再长出
  * 「落盘 `{}`、渲染又当没参数」的分裂）。
  */
-export { hasToolArgumentsText } from "../../server/core/runtime/tool-args-text.js";
+export { hasToolArgumentsText } from "../../shared/tool-args-text.js";
 
 export interface ToolArgHints {
 	path?: string;

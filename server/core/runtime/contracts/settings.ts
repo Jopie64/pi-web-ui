@@ -1,5 +1,11 @@
 import type { ApprovalRule } from "../approval-rules.js";
-import type { ClientMessage, ThinkingLevel, UiApprovalRule, UiLayoutPrefs, UiSubagentTemplate } from "../protocol.js";
+import type {
+	ClientMessage,
+	ThinkingLevel,
+	UiApprovalRule,
+	UiLayoutPrefs,
+	UiSubagentTemplate,
+} from "../../../../shared/protocol.js";
 
 /** 提示词装配模式：协议里没有命名类型，只能就地取那两个字面量。 */
 type PromptMode = "append" | "replace";

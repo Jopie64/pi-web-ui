@@ -26,7 +26,7 @@ import { isRemoteWorkspaceUri } from "../core/runtime/remote-workspace.js";
 import { formatCwdForPrompt } from "../remote-ssh-service.js";
 import { appendIdentityChange } from "./bot-identity.js";
 import { exportBotHome, importBotHome, parseBotHomeBundle } from "./bot-home.js";
-import { ALL_AGENT_TOOL_ENTRIES } from "../tool-manager.js";
+import { ALL_AGENT_TOOL_ENTRIES } from "../../shared/tool-catalog.js";
 import { writeAtomic } from "../atomic-file.js";
 import { installHubSetupRoutes } from "./hub-setup.js";
 import { DeviceWorkspaceError, validateDeviceProject } from "./workspaces.js";
@@ -42,7 +42,7 @@ import type { DeviceLanAccess } from "./device-lan-access.js";
 import { probeDeviceLan } from "./device-lan.js";
 import { connectDeviceP2P, deviceP2PAvailable } from "./device-p2p.js";
 import type { DeviceP2PSignal } from "./device-p2p-protocol.js";
-import { INTEGRATION_HTTP_TIMEOUT_MS, VERIFICATION_HTTP_TIMEOUT_MS } from "./verification-limits.js";
+import { INTEGRATION_HTTP_TIMEOUT_MS, VERIFICATION_HTTP_TIMEOUT_MS } from "../../shared/verification-limits.js";
 
 export interface LocalDeviceConfig {
 	hubUrl: string;

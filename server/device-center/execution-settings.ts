@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { writeJsonAtomic } from "../atomic-file.js";
-import type { DeviceExecutionSettings } from "../protocol.js";
+import type { DeviceExecutionSettings } from "../../shared/protocol.js";
 
 export type { DeviceExecutionSettings };
 

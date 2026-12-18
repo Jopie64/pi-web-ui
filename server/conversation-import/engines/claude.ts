@@ -1,10 +1,10 @@
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import type { UiContentBlock, UiMessage } from "../../protocol.js";
+import type { UiContentBlock, UiMessage } from "../../../shared/protocol.js";
 import { ImportedMessages, argumentsText, cleanImportedUserText } from "../messages.js";
 import { asArray, asRecord, asString, pathKind, readJsonl, summarize, toMillis } from "../jsonl.js";
-import type { ImportSessionMeta, ImportSource } from "../types.js";
+import type { ImportSessionMeta, ImportSource } from "../../../shared/conversation-import-types.js";
 
 /** Claude Code 的转录根目录（`CLAUDE_CONFIG_DIR` 与 native CLI 探测口径一致）。 */
 export function claudeProjectsRoot(): string {

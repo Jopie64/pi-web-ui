@@ -19,7 +19,6 @@ import {
 	absoluteWithoutCollapse as absoluteWithoutCollapseWith,
 	comparablePath as comparablePathWith,
 	isInsideRoots as isInsideRootsWith,
-	isInsideRootsLexical,
 	realPathOrNearest as realPathOrNearestWith,
 	type PathBoundaryEnv,
 } from "../../../server/core/contracts/path-boundary.js";

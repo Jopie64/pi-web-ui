@@ -190,7 +190,7 @@
 - **中断回合的工具卡片不再永远「运行中」（#1113）**：通用引擎的回合收尾（用户 stop / 驱动报错 / ACP 超时）会给已发出但没返回的 `toolCall` 补一条终态结果（判据与文案复用 `dangling-tools.ts`，与 pi 修转录文件同一套）；前端把「无结果、无状态、消息不再流式、且整轮也停了」判成「已中断」，历史转录里的孤儿也能自愈，同时多工具回合不会把仍在执行的工具误报成中断。
 - **协议版本 v66 → v67**：补记 v0.130.1 之后 `QueuedPromptItem.attachments` 收窄为 `QueuedPromptAttachment`（队列只留引用、不再带内联字节）的 wire 变更，客户端/服务端按版本号自愈重连。
 - **引擎一致性收口**：子代理完成通知收成 `packages/keel/src/subagent-notices.ts` 唯一实现（pi 与通用引擎共用，通用引擎补齐 `noteConversation`）；席位脚手架收进 `server/universal/engine-seat-service.ts`（顺带修幽灵席位、`applyPluginMarkers` 空实现、`activeConversations` 口径）；上下文百分比统一取整封顶、思考档位 12 份 → 1、版本比较 8 份 → 1（预发布不再被判等价，rc → 正式版能升级）；删除 2,363 行零生产引用的旧引擎死代码链。
-- **内部单源化（前端 / 服务端）**：前端 HTTP 失败回执、剪贴板、时长格式化、语言存储键、叠栈层级、画布主题色收成单源；服务端内联图片上限、图片 MIME、工作区排除名单、插件代码目录、设备任务状态词表、路径归一键、延迟工具划分、出帧内容键各自收成一个事实源，并顺势修掉远程工作区误用 Windows 排除名单、延迟工具入参被忽略两处。判据、豁免与复核命令见新增的 `docs/single-source-remediation.md`。
+- **内部单源化（前端 / 服务端）**：前端 HTTP 失败回执、剪贴板、时长格式化、语言存储键、叠栈层级、画布主题色收成单源；服务端内联图片上限、图片 MIME、工作区排除名单、插件代码目录、设备任务状态词表、路径归一键、延迟工具划分、出帧内容键各自收成一个事实源，并顺势修掉远程工作区误用 Windows 排除名单、延迟工具入参被忽略两处。判据、豁免与复核命令见新增的 `docs/archive/single-source-remediation.md`。
 
 ### Fixed
 
@@ -450,7 +450,7 @@
 
 - **目标撰写态先说清这一发会怎么走（#962 收尾）**：输入框上方新增一行用法提示——「执行对话开工 / 本对话审查 · 图片文件＝材料随目标带走 ·「提炼」先调研再收敛 ·「?」看完整用法」，不必先发一次踩坑。目标条的 `?` 也从原来那句「附件暂不支持」改写成完整用法说明（材料能带什么带不了什么、调研模型留空跟随、轮数 0＝不限、锁定范围、执行期消息会同步给执行者）；「不能作为目标材料」的提示改成按「缺地址」报，不再提内联图片要先存文件。提示行是流内一行、高度计进 `--quick-row-h`（`--composer-strip` 一条单源，不能写成 absolute）。
 
-- **手机 APK 改为跟随 tag 自动发布（签名固定，能覆盖升级）**：`mobile-release.yml` 此前只留 `workflow_dispatch`，理由是「CI 每次新生成 debug keystore，新包装不上旧包、还会连引擎数据一起清」。v0.122.0 起签名密钥已固定入库（secrets `MOBILE_KEYSTORE_BASE64` / `MOBILE_KEYSTORE_PASSWORD` / `MOBILE_KEY_ALIAS` / `MOBILE_KEY_PASSWORD`，产物证书已核验），于是手机包和桌面三平台、浏览器扩展、Release 说明一样，推 `v*` tag 就自动出；工作流新增「tag 与 `package.json` 版本必须一致」的出包守卫，本地 `npm run release:local` 降级为云端兜底。整条发版流程里唯一仍要本地手动的是 npm 发布（2FA/OTP）（文档：`docs/release.md` §8.6、`docs/mobile.md`）。
+- **手机 APK 改为跟随 tag 自动发布（签名固定，能覆盖升级）**：`mobile-release.yml` 此前只留 `workflow_dispatch`，理由是「CI 每次新生成 debug keystore，新包装不上旧包、还会连引擎数据一起清」。v0.122.0 起签名密钥已固定入库（secrets `MOBILE_KEYSTORE_BASE64` / `MOBILE_KEYSTORE_PASSWORD` / `MOBILE_KEY_ALIAS` / `MOBILE_KEY_PASSWORD`，产物证书已核验），于是手机包和桌面三平台、浏览器扩展、Release 说明一样，推 `v*` tag 就自动出；工作流新增「tag 与 `package.json` 版本必须一致」的出包守卫，本地 `npm run release:local` 降级为云端兜底。整条发版流程里唯一仍要本地手动的是 npm 发布（2FA/OTP）（文档：`docs/archive/release.md` §8.6、`docs/archive/mobile.md`）。
 
 - **手机包 CI 链路打通**（此前在干净 checkout 上必红）：Android SDK 改用 runner 自带的 `sdkmanager`（`setup-android` 会去装已下架的 `tools` 包）；qemu-user-static 三级兜底（自带 → apt → multiarch 镜像取静态解释器）并补 binfmt_misc 注册；`build-runtime.sh` 与 `android/gradlew` 补上可执行位；打包前先跑 `mobile/scripts/gen-app-icon.mjs` 生成 `splash` / `ic_launcher`（png 是生成物，不入库）。
 
@@ -478,7 +478,7 @@
 
 - **定时任务不再把报告投进「同项目最活跃的另一条对话」**：唤醒链路把「暂时投不进去」当成「目标没了」，于是改投同项目最活跃对话并**写回任务绑定**——触发条件可以是几秒的上下文压缩窗口、会话退役换绑、服务重启，或打开对话数超上限时的 LRU 收起（`makeRoomForConversation` 会把老对话从内存收走，转录还在盘上）；周期任务从此汇报到别人的对话，回落也失败时绑定被清空、永久转无头。现在寻址只认转录文件（`sessionFile`）：有持有者就投给它，没有就按转录**恢复**一份后台持有方再投，真不行才转后台执行且**绑定一字不改**；已删除「同项目最活跃」回落、`trySteerScheduler` 那道把「门关着」当失败的并行门，以及把运行时 `c<N>`（每客户端各自的序号，跨客户端会重号）当身份用的找法；失败原因不再被吞掉（原先只报笼统的「原对话不在」）。投递策略从 `server/index.ts` 的执行器闭包里搬到 `server/scheduler-delivery.ts`，可单测（守卫：`tests/unit/delivery-gate-single-source.test.ts`、`tests/unit/scheduler-wake-delivery.test.ts`、`tests/unit/scheduler-wake-addressing.test.ts`，#959）。
 
-- **远程工作区 `read` 不再把图片当文本回传，也不再为读几行把整个文件传回内存**：SDK 的 `ReadOperations` 里 `detectImageMimeType` / `createReadStream` 都是**可选项**，`createRemoteSdkOperations()` 只实现了 `readFile` / `access` —— `?` 天然绕过 TS 的赋值检查，SDK 于是退回默认行为：PNG/JPEG 被按 UTF-8 解码成 `\x89PNG` 乱码，文本 `read` 则把整份文件 SFTP 下载后 `Buffer.concat` 进服务端堆（远端 1 GB 日志能把进程打爆）。现在三件事一起收口：①**图片判据**先看扩展名（与 UI 的 `previewKind` 同口径，命名清楚的图片零额外往返），只有无扩展名的构建产物才读 `IMAGE_SNIFF_BYTES`（4100，与 SDK 本地探测对齐）字节头按魔数判，0 字节或读不出返回 `null` 而不是把异常扔给 SDK；②**补上 `createReadStream`** 复用 `sftpCreateReadStream`，分行/截断/`offset` 仍由 SDK 负责，`signal` abort 即刻销毁 SFTP 流；③**契约锚点**：每组 ops 加 `satisfies <SDK Ops 类型>`，并新增 `tests/unit/remote-ops-contract.test.ts`（`Record<keyof Required<XxxOperations>, true>` 字面量 + 运行时键比对）—— 上游任何成员变更（含可选项）都会编译失败，逼桥接层做显式决定而不是静默降级。顺带：`setGlobalRemoteSshService()` 接受 `null`（测试不必再 `as never`）、`sftpCreateReadStream()` 返回类型收窄到 `Readable`、图片 MIME 表与嗅探字节数单源到 `server/text-sniff.ts`（`imageMimeOfExt` / `IMAGE_SNIFF_BYTES`）。已知取舍：文件名撒谎（`foo.png` 里装文本）时远程按扩展名、本地按内容，两处行为不同（守卫：`tests/unit/remote-ops-contract.test.ts`、`tests/unit/remote-workspace.test.ts`、`tests/unit/text-sniff.test.ts`，文档 `docs/architecture-remote-workspace.md`）。
+- **远程工作区 `read` 不再把图片当文本回传，也不再为读几行把整个文件传回内存**：SDK 的 `ReadOperations` 里 `detectImageMimeType` / `createReadStream` 都是**可选项**，`createRemoteSdkOperations()` 只实现了 `readFile` / `access` —— `?` 天然绕过 TS 的赋值检查，SDK 于是退回默认行为：PNG/JPEG 被按 UTF-8 解码成 `\x89PNG` 乱码，文本 `read` 则把整份文件 SFTP 下载后 `Buffer.concat` 进服务端堆（远端 1 GB 日志能把进程打爆）。现在三件事一起收口：①**图片判据**先看扩展名（与 UI 的 `previewKind` 同口径，命名清楚的图片零额外往返），只有无扩展名的构建产物才读 `IMAGE_SNIFF_BYTES`（4100，与 SDK 本地探测对齐）字节头按魔数判，0 字节或读不出返回 `null` 而不是把异常扔给 SDK；②**补上 `createReadStream`** 复用 `sftpCreateReadStream`，分行/截断/`offset` 仍由 SDK 负责，`signal` abort 即刻销毁 SFTP 流；③**契约锚点**：每组 ops 加 `satisfies <SDK Ops 类型>`，并新增 `tests/unit/remote-ops-contract.test.ts`（`Record<keyof Required<XxxOperations>, true>` 字面量 + 运行时键比对）—— 上游任何成员变更（含可选项）都会编译失败，逼桥接层做显式决定而不是静默降级。顺带：`setGlobalRemoteSshService()` 接受 `null`（测试不必再 `as never`）、`sftpCreateReadStream()` 返回类型收窄到 `Readable`、图片 MIME 表与嗅探字节数单源到 `server/text-sniff.ts`（`imageMimeOfExt` / `IMAGE_SNIFF_BYTES`）。已知取舍：文件名撒谎（`foo.png` 里装文本）时远程按扩展名、本地按内容，两处行为不同（守卫：`tests/unit/remote-ops-contract.test.ts`、`tests/unit/remote-workspace.test.ts`、`tests/unit/text-sniff.test.ts`，文档 `docs/archive/architecture-remote-workspace.md`）。
 
 <!-- auto-i18n:start -->
 
@@ -516,7 +516,7 @@
 
 ### Changed
 
-- **子进程 / git / 引号 / 等待收敛成单源**：新增 `server/run-process.ts`（spawn + 超时与取消杀整棵进程树 + stdin 接地 + 行回调 + 输出上限，`NO_COLOR`/`windowsHide` 一次给全）与 `server/git-run.ts`（`runGit`/`runGitText`、`quotepath` 硬化、`GIT_TERMINAL_PROMPT=0` 环境、失败摘要取 stderr 首行），迁移掉 5 份重复的 `runGit`、6 份各自定义的超时常量与 6 处内联 `taskkill`（含 `eval-tool` 的 `execSync`，服务端同步子进程调用再少一处）；shell / PowerShell 引号收敛到 `server/shell-quote.ts`（CLI 用生成件 `bin/lib/shell-quote.mjs`，镜像件清单 `scripts/lib/bin-mirrors.mjs` + `npm run gen:bin-mirrors`），`sleep` 收敛到 `server/async-utils.ts`。`agent-service` 的自建 `runAsync`（50 行 spawn+超时杀树）与插件运行时依赖安装（`plugin-facilities` 的 `spawnSync` npm install、`plugin-assets` 的 `execFileSync` tar 解包）也一并收口 —— 后者原来会把服务端事件循环整段卡住几分钟；`runProcess` 新增 `windowsShell` 选项，统一「Windows 上 npm 这类 .cmd 包装器必须经 `cmd.exe /d /s /c`」的写法。同步子进程存量名单再缩短两行。连发布协议 `local-publication` 的 `runPublicationGit`（原来自己 spawn）也变成了单源特化：`runProcess` 新增 `stopTimeoutMs`（杀树后宽限内停不下来 → `unstopped`，而不是让 promise 永远挂着）、`overflow: "kill"`（输出超限立刻杀树）、`onSpawn(pid)`（按操作键登记活子进程）三个失败关闭（fail-closed）选项，`runGit` 新增 `globalArgs`（`--no-optional-locks` 这类全局开关）。规则与守卫：`docs/agent-rules.md` §四，`tests/unit/run-process.test.ts` / `git-run.test.ts` / `bin-mirror.test.ts` / `local-publication-git-primitive.test.ts`。
+- **子进程 / git / 引号 / 等待收敛成单源**：新增 `server/run-process.ts`（spawn + 超时与取消杀整棵进程树 + stdin 接地 + 行回调 + 输出上限，`NO_COLOR`/`windowsHide` 一次给全）与 `server/git-run.ts`（`runGit`/`runGitText`、`quotepath` 硬化、`GIT_TERMINAL_PROMPT=0` 环境、失败摘要取 stderr 首行），迁移掉 5 份重复的 `runGit`、6 份各自定义的超时常量与 6 处内联 `taskkill`（含 `eval-tool` 的 `execSync`，服务端同步子进程调用再少一处）；shell / PowerShell 引号收敛到 `server/shell-quote.ts`（CLI 用生成件 `bin/lib/shell-quote.mjs`，镜像件清单 `scripts/lib/bin-mirrors.mjs` + `npm run gen:bin-mirrors`），`sleep` 收敛到 `server/async-utils.ts`。`agent-service` 的自建 `runAsync`（50 行 spawn+超时杀树）与插件运行时依赖安装（`plugin-facilities` 的 `spawnSync` npm install、`plugin-assets` 的 `execFileSync` tar 解包）也一并收口 —— 后者原来会把服务端事件循环整段卡住几分钟；`runProcess` 新增 `windowsShell` 选项，统一「Windows 上 npm 这类 .cmd 包装器必须经 `cmd.exe /d /s /c`」的写法。同步子进程存量名单再缩短两行。连发布协议 `local-publication` 的 `runPublicationGit`（原来自己 spawn）也变成了单源特化：`runProcess` 新增 `stopTimeoutMs`（杀树后宽限内停不下来 → `unstopped`，而不是让 promise 永远挂着）、`overflow: "kill"`（输出超限立刻杀树）、`onSpawn(pid)`（按操作键登记活子进程）三个失败关闭（fail-closed）选项，`runGit` 新增 `globalArgs`（`--no-optional-locks` 这类全局开关）。规则与守卫：`docs/archive/agent-rules.md` §四，`tests/unit/run-process.test.ts` / `git-run.test.ts` / `bin-mirror.test.ts` / `local-publication-git-primitive.test.ts`。
 
 - **同步子进程调用清零**：`plugins/bili-scroll`（2.10.3）的 `uv`/`python` 探测、Linux 桌面采集的 `xdpyinfo`/`xrandr` 尺寸探测都改成异步（插件跑在服务端主进程里，`spawnSync` 会把所有会话一起卡住）；macOS 的 `xcrun --find swift` 换成纯文件系统探测（`xcode-select` 的落点就是文件，顺便去掉「xcrun 卡在 Xcode 许可交互上钉死事件循环」的风险）。同一轮还把 `engine-probe` 的 npm 全局安装/卸载、`shell-env` 的登录 shell PATH 抓取换成 `runProcess`（前者的两段 80 行几乎相同的 spawn/超时/收输出代码合成一个 `runNpmGlobal`），并删掉 pi 扩展里 `execSync("where node")` 的阻塞探测（改纯 PATH 扫描）；再收掉 4 个漏网的一次性命令（`engine-cli` 的 `--version` 探测、hub 升级 worker 提交、macOS `swiftc` 编译 helper、H.264 编码器候选探测），它们原来各自手写「spawn + 超时 + 收输出」。同步子进程守卫的存量名单由此清空，扫描范围从 `server/` + `plugins/` 扩到 **`extensions/`**（pi 扩展跑在宿主主进程里），`tsconfig.extensions.json` 也补进了 `npm run typecheck` 门禁。
 
@@ -530,7 +530,7 @@
 
 - **目标条收成单行**：标题占左端，动作按钮与模型 / 轮次 chip 并到同一行，锁定与帮助文案从常驻文字改成 tooltip，轮次是「数值 + 单位」紧凑胶囊，收起面板同时退出撰写态；切换对话或目标已在跑时自动退出撰写态，不再一直挂着「输入要达成的目标…」（`web/src/components/GoalBar.tsx`、`web/src/components/ChatInput.tsx`、`web/src/styles.css`、`tests/unit/goalbar-*.test.ts`）。
 
-- **发版自检补上 npm 这一环**：`npm run release:check` 现在先核 registry 再核 Release 资产（本地版本没发 / `latest` 还指着旧版 / registry 比本地新都直接失败），`npm run release:check:npm` 可单跑，另有每日 `npm-drift` workflow 把漂移暴露成红叉；`docs/release.md` 第 9 步与注意事项同步（`scripts/check-npm-version.mjs`、`scripts/lib/npm-version.mjs`、`tests/unit/npm-version-check.test.ts`；#949）。
+- **发版自检补上 npm 这一环**：`npm run release:check` 现在先核 registry 再核 Release 资产（本地版本没发 / `latest` 还指着旧版 / registry 比本地新都直接失败），`npm run release:check:npm` 可单跑，另有每日 `npm-drift` workflow 把漂移暴露成红叉；`docs/archive/release.md` 第 9 步与注意事项同步（`scripts/check-npm-version.mjs`、`scripts/lib/npm-version.mjs`、`tests/unit/npm-version-check.test.ts`；#949）。
 
 ### Removed
 
@@ -1823,7 +1823,7 @@
 ### Changed
 
 - **深青（dark-teal）主题微调（PR #277，感谢 @A5Kush）** — 深色下粗体改用主题青（`--text-strong`）更显眼，`--bg-elev2` 提亮，品牌渐变与部分描边换成符合主题的青色。
-- **主题机制文档修正** — 主题是完整样式表（可覆盖 `:root` 变量 / 任意选择器 / 布局改动 / 自带新 token），`styles.css` 只是共享基线；之前文档里「主题 = 纯 `:root` 调色板、改布局永不碰主题」的说法已过时（`AGENTS.md` / `docs/architecture-core.md` 同步）。
+- **主题机制文档修正** — 主题是完整样式表（可覆盖 `:root` 变量 / 任意选择器 / 布局改动 / 自带新 token），`styles.css` 只是共享基线；之前文档里「主题 = 纯 `:root` 调色板、改布局永不碰主题」的说法已过时（`AGENTS.md` / `docs/archive/architecture-core.md` 同步）。
 
 ## [0.94.0] — 2026-09-22
 
@@ -1979,7 +1979,7 @@
 ### Changed
 
 - **依赖大版本升级**：Express 4→5（通配路由改 `*splat` 具名写法）、React 18→19（JSX 类型改显式导入）、Vite 6→8（分包改 `advancedChunks.groups`、裸 CSS 导入加类型兜底）、mermaid 11→12（vendor 包 `--mermaid-*` 主题钩子入 CSS 白名单），其余小版本同步跟进。
-- **systemd 安装器**（#219）—— 监听 1024 以下端口时自动加 `CAP_NET_BIND_SERVICE`（仍以安装用户运行，不改 root）；`PI_WEB_TOKEN` 持久化进 unit 文件（0600 权限）；详见 `docs/deployment.md`。
+- **systemd 安装器**（#219）—— 监听 1024 以下端口时自动加 `CAP_NET_BIND_SERVICE`（仍以安装用户运行，不改 root）；`PI_WEB_TOKEN` 持久化进 unit 文件（0600 权限）；详见 `docs/archive/deployment.md`。
 
 ### Fixed
 
@@ -2574,7 +2574,7 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 
 - 排队/插队消息改成和正式用户消息**同一套气泡**（`MessageList.tsx` 的 `QueuedMessage` 复用 `.msg-user` 结构）：Markdown 渲染（代码块/列表/链接等不再是一坨纯文本）、角色行显示「你」、状态 tag（插队/排队）与移除 ✕ 排在同一行；未发送仍用**虚线边框 + 0.75 透明度**区分，服务端真正下发后直接变成正常消息气泡（外观不再跳变）。`styles.css` 里旧的 `.queued-bubble` / `.queued-text` / `.queued-remove` 一套样式一并删除。
 - 官方插件做手机竖屏（≤640px）适配，桌面端表现不变：`db-client`（连接侧栏变左滑抽屉、库表树变可折叠面板、结果表格在容器内横滑、Redis 键列表改上下排、触摸目标加大、输入框提到 16px 防 iOS 聚焦缩放）、`vscode-editor`（文件树变抽屉 + 顶栏 ☰、选中文件自动收起）、`run-trace`（三段改上下堆叠、时间轴压到 200px、回放条允许换行、触屏色块热区加大）、`webmail`、`demo-mailbox`。
-- `docs/architecture-attachments.md` 的文件预览协议补一节「HTML 渲染走目录映射的 HTTP」（沙箱策略与相对引用语义）。
+- `docs/archive/architecture-attachments.md` 的文件预览协议补一节「HTML 渲染走目录映射的 HTTP」（沙箱策略与相对引用语义）。
 
 <!-- auto-i18n:start -->
 
@@ -2654,7 +2654,7 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 - 桌面通知在 Windows 最小化后完全不提醒：抑制条件从「有焦点就跳过」改为「有焦点 **且** 页面可见才跳过」（`shouldSuppressNotify`，有单测）。Windows 上最小化窗口可能仍报 `document.hasFocus() === true`，而 Page Visibility 在最小化/被遮挡/后台标签页都会报 `hidden`——原来那套只判焦点的写法正好在本功能存在的场景下把通知全部静默掉。
 - 本地 Playwright E2E 脚本在 Windows 上无法启动：`spawn` 的 cwd/脚本参数用的是 `URL.pathname`（Windows 上得到 `/E:/...`）→ 直接 ENOENT；改为 `fileURLToPath`，清理服务端进程在 win32 改用 `tests/lib/port-utils.mjs` 的 `freePort`（负数 PID 的进程组在 Windows 不存在，旧写法会留下监听进程）。`tests/sound-settings-test.mjs` 补上了通知开关的断言（渲染 / 置灰规则 / 状态与持久化一致 / 刷新后保持）。
 - 设置面板「标记」列表的描述与「?」提示跟随界面语言（#111）：之前发的是静态中文 guidance，任何 UI 语言都显示中文（含葡语/日语等已翻译语言）。改用与系统提示词组装同一条语言感知路径 `getGuidance(lang)`，无该字段的标记仍回退静态值。
-- 消息列与输入框宽度不一致、左右边缘对不上：根因是布局里有十几处各自为政的 `max-width: 860px; margin: 0 auto` / `calc(100% - Npx)`（手机端 `.msg` 内边距 14px vs 输入框 10px、窄列下只有消息行加 48px 右 margin、宽屏聊天列另写一套 260px margin），外加 `--msgs-gutter` 探针量错了滚动条（`overflow-y: scroll` 量到叠加层滚动条 0px，而 `.messages` 的 `stable both-edges` 实际每侧占位 10px）→ Windows 上消息列恒比输入框窄 20px。现在「中央列几何」收敛成 `.main` 上的四个 token（`--chat-pad` / `--chat-max` / `--chat-rail` / `--chat-inset`），消息列、输入框、goalbar、`/` 菜单、问卷面板都只用 `--chat-inset`：任何视口宽度、宽屏聊天列开关开关、手机、窄列避开提问导航条时都自动等宽且左右边缘对齐。新增回归 `tests/chat-column-align-test.mjs`（见 `docs/architecture-core.md` 的「中央列几何」）。
+- 消息列与输入框宽度不一致、左右边缘对不上：根因是布局里有十几处各自为政的 `max-width: 860px; margin: 0 auto` / `calc(100% - Npx)`（手机端 `.msg` 内边距 14px vs 输入框 10px、窄列下只有消息行加 48px 右 margin、宽屏聊天列另写一套 260px margin），外加 `--msgs-gutter` 探针量错了滚动条（`overflow-y: scroll` 量到叠加层滚动条 0px，而 `.messages` 的 `stable both-edges` 实际每侧占位 10px）→ Windows 上消息列恒比输入框窄 20px。现在「中央列几何」收敛成 `.main` 上的四个 token（`--chat-pad` / `--chat-max` / `--chat-rail` / `--chat-inset`），消息列、输入框、goalbar、`/` 菜单、问卷面板都只用 `--chat-inset`：任何视口宽度、宽屏聊天列开关开关、手机、窄列避开提问导航条时都自动等宽且左右边缘对齐。新增回归 `tests/chat-column-align-test.mjs`（见 `docs/archive/architecture-core.md` 的「中央列几何」）。
 - Windows 触屏笔记本 / 二合一上回车发不出去：触屏判定原来只看 `(pointer: coarse)`，这类机器的主指针（触屏或触控板）常被判为粗指针 → 回车被当成换行，只能手点发送按钮。改为「粗指针 **且** 无 hover **且** 非桌面系统」的判定（`web/src/touch-device.ts` 纯函数，有单测）：Windows / ChromeOS / Linux 桌面一律按有物理键盘的桌面处理（Android 的 UA 里也带 Linux，已排除），iPad 靠 `maxTouchPoints > 1` 与真 Mac 区分。
 
 ### Changed

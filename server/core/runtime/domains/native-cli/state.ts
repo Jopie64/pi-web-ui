@@ -1,4 +1,4 @@
-import type { NativeCliConfig } from "../../protocol.js";
+import type { NativeCliConfig } from "../../../../../shared/protocol.js";
 
 /** 一条 CLI 对话在内核侧的账：配置 + 终端 id。进程/PTY 的持有者是宿主，内核只认这两个值。 */
 export interface NativeCliBinding {

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnChild, type SpawnedChild } from "./spawn-child.js";
 import type { PageCallRequest, PageCallResult } from "./core/runtime/contracts/page.js";
-import { Scope } from "./core/runtime/scope.js";
+import { Scope } from "../shared/scope.js";
 
 const IDLE_CLOSE_MS = 5 * 60_000;
 const LAUNCH_TIMEOUT_MS = 15_000;

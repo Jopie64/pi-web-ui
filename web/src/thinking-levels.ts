@@ -1,5 +1,5 @@
 import type { MessageKey } from "./i18n/catalog";
-import { THINKING_LEVELS } from "../../server/core/runtime/thinking-levels.js";
+import { THINKING_LEVELS } from "../../shared/thinking-levels.js";
 
 /** 档位词表单源在 `server/core/runtime/thinking-levels.ts`（与后端同一份）。 */
 export const THINKING_VALUES = THINKING_LEVELS;

@@ -1,5 +1,5 @@
 import type { EngineService } from "../engine-service.js";
-import type { UiServiceInfo } from "../protocol.js";
+import type { UiServiceInfo } from "../../../../shared/protocol.js";
 import type { ClientRuntime } from "./client-runtime.js";
 
 /**

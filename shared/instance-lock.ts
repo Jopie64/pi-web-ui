@@ -1,5 +1,5 @@
 /**
- * 数据目录单实例锁（细则见 `docs/architecture-kernel.md`）。
+ * 数据目录单实例锁（细则见 `docs/archive/architecture-kernel.md`）。
  *
  * 一个数据目录只允许一个内核写：会话 JSONL、`plugin-data/<id>/`（QQ 凭据/白名单）、
  * `schedules.json`、审批规则、设备身份都是"单写者"语义。两个内核同时跑会双写同一份转录、

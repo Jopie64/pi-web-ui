@@ -1,4 +1,4 @@
-import type { UiState } from "./protocol.js";
+import type { UiState } from "../shared/protocol.js";
 
 type TimedConversation = { turnTiming?: UiState["turnTiming"] };
 

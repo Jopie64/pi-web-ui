@@ -1,7 +1,7 @@
 /**
  * 沙盒工作区的**执行载体**：文件工具锁在受管副本里，执行一律拒绝。
  *
- * 依据 [`docs/architecture-sandbox.md`](../../docs/architecture-sandbox.md)：
+ * 依据 [`docs/archive/architecture-sandbox.md`](../../docs/archive/architecture-sandbox.md)：
  * 「没有操作系统隔离后端时，不允许通过宿主 shell、解释器、任意代码或未知工具执行副作用；
  * 各执行引擎必须在执行前具备同等拒绝能力。」
  *

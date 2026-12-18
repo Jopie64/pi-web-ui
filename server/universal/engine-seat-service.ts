@@ -24,7 +24,7 @@ import type {
 	ToolBridgeEngineId,
 	UiMessage,
 	UiServiceInfo,
-} from "../protocol.js";
+} from "../../shared/protocol.js";
 import { normalizePathKey, type ClientStateStore } from "../client-state.js";
 import type {
 	PluginCommandDef,
