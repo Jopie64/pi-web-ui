@@ -1,9 +1,27 @@
 import { describe, expect, it } from "vitest";
+import ru from "../../locales/ru.json";
+import { registerServerStrings, unregisterServerStrings } from "../../server/i18n.js";
 import type { UiBridgeCallResult } from "../../server/core/runtime/contracts/ui-bridge.js";
 import { bridgeHarness, frames } from "../helpers/ui-bridge.js";
 
 /** 三类必测：①回包兑现 ②会话归属不对 ③超时 / 断开清理不留 Promise。 */
 describe("页面调用挂起表（pageCall / resolvePageCall）", () => {
+	it("按连接语言返回超时错误", async () => {
+		registerServerStrings("ru", ru.serverStrings);
+		try {
+			for (const [lang, part] of [
+				["en", "The browser did not respond within 3000 ms"],
+				["ru", "Браузер не ответил за 3000 мс"],
+			]) {
+				const harness = bridgeHarness({ lang });
+				const pending = harness.handlers.pageCall({ op: "read", timeoutMs: 3000 }, {});
+				harness.clock.advance(3000);
+				expect(await pending).toMatchObject({ ok: false, error: expect.stringContaining(part) });
+			}
+		} finally {
+			unregisterServerStrings("ru");
+		}
+	});
 	it("① 回包兑现：出 `page_request` 帧，按 id 拿回结果", async () => {
 		const harness = bridgeHarness({ activeConversation: "c-1" });
 		const promise = harness.handlers.pageCall(

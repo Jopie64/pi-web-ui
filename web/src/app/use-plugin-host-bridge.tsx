@@ -325,6 +325,7 @@ export function usePluginHostBridge({
 				},
 				getConversationId: () => chatRefForPlugins.current.state?.conversationId ?? null,
 				getLocale: () => localeRefForPlugins.current,
+				t,
 				getConversationOwner: () => chatRefForPlugins.current.state?.sharedConversation?.owner ?? null,
 				isConversationBlank: () => (chatRefForPlugins.current.state?.messages.length ?? 0) === 0,
 				listModels: () =>

@@ -117,7 +117,9 @@ export interface BridgeHarness {
 }
 
 /** `withPort: false` 模拟宿主没注入 UI 桥：5 个 dialog/overlay/install 成员都应同步抛。 */
-export function bridgeHarness(options: { withPort?: boolean; activeConversation?: string } = {}): BridgeHarness {
+export function bridgeHarness(
+	options: { withPort?: boolean; activeConversation?: string; lang?: string } = {},
+): BridgeHarness {
 	const transport = fakeTransport();
 	const clock = fakeClock();
 	const alive = new Set<string>(options.activeConversation ? [options.activeConversation] : []);
@@ -127,6 +129,7 @@ export function bridgeHarness(options: { withPort?: boolean; activeConversation?
 	const port = options.withPort === false ? undefined : fakeUiBridgePort({ dialogs, overlays });
 	let flushes = 0;
 	const handlers = createUiBridgeHandlers({
+		getLang: () => options.lang ?? "zh",
 		...(port ? { uiBridge: () => port } : {}),
 		emit: (msg) => transport.send(msg),
 		isClosed: () => transport.isClosed(),

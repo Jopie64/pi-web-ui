@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PLUGIN_HOST_API_VERSION, createPluginHostApi } from "../../web/src/plugin-host";
+import { en, zh } from "../../web/src/i18n/catalog";
+import ru from "../../locales/ru.json";
 
-function api(overrides: { bridgeWaitMs?: number } = {}) {
+function api(overrides: { bridgeWaitMs?: number; strings?: Record<string, string> } = {}) {
+	const { strings } = overrides;
 	return createPluginHostApi({
 		send: () => true,
 		isReady: () => true,
@@ -13,6 +16,7 @@ function api(overrides: { bridgeWaitMs?: number } = {}) {
 		getConversationId: () => null,
 		isConversationBlank: () => true,
 		bridgeWaitMs: overrides.bridgeWaitMs ?? 5,
+		t: strings ? (key) => strings[key] : undefined,
 	});
 }
 
@@ -41,11 +45,10 @@ describe("pageCall（模型 → 浏览器扩展）", () => {
 	});
 
 	it("没有桥 → 立刻给一句能照做的错（不等到天荒地老）", async () => {
-		const res = await api({ bridgeWaitMs: 5 }).pageCall({ op: "read" });
-		expect(res.ok).toBe(false);
-		if (!res.ok) {
-			expect(res.error).toContain("page-picker");
-			expect(res.error).toContain("刷新");
+		for (const strings of [en, zh, ru.strings]) {
+			const res = await api({ bridgeWaitMs: 0, strings }).pageCall({ op: "read" });
+			expect(res).toEqual({ ok: false, error: strings.browserControlNoHostBridge });
+			expect(strings.browserControlNoHostBridge).toContain("page-picker");
 		}
 	});
 
@@ -110,7 +113,7 @@ describe("pageCall（模型 → 浏览器扩展）", () => {
 		const calls = installBridge();
 		expect(await api().pageCall({ op: "pages" })).toMatchObject({
 			ok: false,
-			error: expect.stringContaining("Native browser bridge unavailable"),
+			error: en.browserControlNoDesktopBridge,
 		});
 		expect(calls).toEqual([]);
 	});

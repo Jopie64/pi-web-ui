@@ -11,6 +11,7 @@ export interface UiBridgeRuntime {
 	readonly options: {
 		readonly transport: TransportPort;
 		readonly clock: ClockPort;
+		getLang?(): string;
 		readonly uiBridge?: () => UiBridgePort | undefined;
 	};
 	/** 对话注册表：回包/断开时的**归属**判定读它，不读活跃对话。 */
@@ -31,6 +32,7 @@ export function createUiBridgeHandlersFor(runtime: UiBridgeRuntime): UiBridgeHan
 		emit: (msg) => runtime.options.transport.send(msg),
 		isClosed: () => runtime.options.transport.isClosed(),
 		clock: runtime.options.clock,
+		getLang: () => runtime.options.getLang?.() ?? "zh",
 		isConversationAlive: (conversationId) => runtime.registry.has(conversationId),
 		activeConversationId: () => runtime.activeConversationId(),
 		flushSnapshot: () => runtime.publisher.request(),

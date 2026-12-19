@@ -1,8 +1,10 @@
 /**
- * Host-API error strings in this module are developer-facing (returned to plugin
+ * Except for browser errors displayed in chat, host-API error strings in this module are developer-facing (returned to plugin
  * authors and logged), not user-visible UI: they stay English/Chinese as written and
  * are recorded by the hardcoded-string guard as reason `data`, not migrated.
  */
+import { en } from "./i18n/catalog";
+import type { Translate } from "./i18n";
 import { listPluginTtsProviders } from "./tts-client";
 export { getPluginTtsProvider, listPluginTtsProviders, onTtsProvidersChange } from "./tts-client";
 /// <reference lib="dom" />
@@ -339,6 +341,7 @@ interface PluginHostDeps {
 	listSessions: () => PluginHostSessionInfo[];
 	getConversationId: () => string | null;
 	getLocale?: () => string;
+	t?: Translate;
 	getConversationOwner?: () => string | null;
 	isConversationBlank: () => boolean;
 	pollMs?: number;
@@ -645,6 +648,7 @@ export function createPluginHostApi(deps: PluginHostDeps): PluginHostApi {
 			return registerPluginTopbarAction(pluginScope, String(name ?? "").trim(), handler);
 		},
 		async pageCall(opts) {
+			const t: Translate = deps.t ?? ((key) => en[key]);
 			const op = String(opts?.op ?? "").trim();
 			if (!op) return { ok: false, error: "pageCall 需要一个动作名（op）" };
 			const native = (window as unknown as { __piBrowser?: BrowserHostBridge }).__piBrowser;
@@ -658,15 +662,14 @@ export function createPluginHostApi(deps: PluginHostDeps): PluginHostApi {
 			if (isDesktopShell()) {
 				return {
 					ok: false,
-					error:
-						"此桌面版尚未提供原生浏览器桥；请升级到支持 AI Browser 的桌面版，或在系统浏览器中使用 page-picker 扩展。/ Native browser bridge unavailable; upgrade the desktop app or use page-picker in a regular browser.",
+					error: t("browserControlNoDesktopBridge"),
 				};
 			}
 			const bridge = await waitForPageBridge(deps.bridgeWaitMs ?? 3000);
 			if (!bridge) {
 				return {
 					ok: false,
-					error: "浏览器扩展的页面桥没就绪：确认已安装并启用 page-picker 扩展、本页地址已绑定，然后刷新本页",
+					error: t("browserControlNoHostBridge"),
 				};
 			}
 			try {

@@ -1,7 +1,9 @@
+import { pick } from "./i18n.js";
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import {
 	extractShotImage,
+	formatBrowserToolError,
 	formatPageCallResult,
 	normalizePageCallTimeoutMs,
 	type PageCallRequest,
@@ -32,13 +34,14 @@ export function collectBrowserDesignArgs(params: Record<string, unknown>): Recor
 	return args;
 }
 
-export function formatBrowserDesignError(action: string, error: string): string {
-	return [
-		`browser_design "${action}" failed: ${error}`,
-		`browser_design "${action}" 失败：${error}`,
-		'Next: this tool needs the desktop AI Browser (the browser window itself, not a page-picker tab). Run action:"status" to check both files; action:"get" shows the current source before you rewrite it.',
+export function formatBrowserDesignError(action: string, error: string, lang = "en"): string {
+	const hint = pick(
+		lang,
 		'下一步：这个工具需要桌面版 AI Browser（浏览器窗口本体，不是 page-picker 标签页）。先用 action:"status" 看两份文件的状态，再用 action:"get" 取当前源码，然后整份重写。',
-	].join("\n");
+		'Open the desktop AI Browser. A page-picker tab cannot edit the browser design. Use action:"status" to check both files and action:"get" to read the current source before editing.',
+		"browser.design.hint",
+	);
+	return formatBrowserToolError(lang, BROWSER_DESIGN_TOOL_NAME, action, error, hint);
 }
 
 /** `get` 把「状态 + 正文」摆开说：正文太长就截断并指向磁盘路径。 */
@@ -61,6 +64,7 @@ export function formatBrowserDesignResult(action: string, result: unknown): stri
 
 export function makeBrowserDesignTool(
 	clientSession: {
+		lang?: () => string;
 		pageCall: (req: PageCallRequest, sig: { aborted?: boolean }, conversationId?: string) => Promise<PageCallResult>;
 		canSeeImages?: () => boolean;
 	},
@@ -93,22 +97,39 @@ export function makeBrowserDesignTool(
 			content: Type.Optional(Type.String()),
 		}),
 		execute: async (_id: string, params: unknown, signal: AbortSignal | undefined): Promise<unknown> => {
+			const lang = clientSession.lang?.() ?? "en";
 			const p = (params ?? {}) as Record<string, unknown>;
 			const action = typeof p.action === "string" ? p.action.trim() : "";
 			if (!(BROWSER_DESIGN_TOOL_ACTIONS as readonly string[]).includes(action)) {
 				throw new Error(
-					`browser_design requires action: ${BROWSER_DESIGN_ACTION_SIGNATURE}.\n` +
+					pick(
+						lang,
 						`browser_design 需要 action：${BROWSER_DESIGN_ACTION_SIGNATURE}。`,
+						`browser_design requires action: ${BROWSER_DESIGN_ACTION_SIGNATURE}.`,
+						"browser.design.action",
+						{ actions: BROWSER_DESIGN_ACTION_SIGNATURE },
+					),
 				);
 			}
 			if (action !== "status" && action !== "get" && typeof p.kind !== "string") {
 				throw new Error(
-					`browser_design "${action}" needs kind: newtab or theme.\nbrowser_design "${action}" 需要 kind：newtab 或 theme。`,
+					pick(
+						lang,
+						`browser_design "${action}" 需要 kind：newtab 或 theme。`,
+						`browser_design "${action}" needs kind: newtab or theme.`,
+						"browser.design.kind",
+						{ action },
+					),
 				);
 			}
 			if (action === "save" && typeof p.content !== "string") {
 				throw new Error(
-					'browser_design "save" needs the full file body in content.\nbrowser_design "save" 需要把完整文件正文放进 content。',
+					pick(
+						lang,
+						'browser_design "save" 需要把完整文件正文放进 content。',
+						'browser_design "save" needs the full file body in content.',
+						"browser.design.content",
+					),
 				);
 			}
 			const resolved = await clientSession.pageCall(
@@ -121,7 +142,7 @@ export function makeBrowserDesignTool(
 				{ aborted: signal?.aborted },
 				ownerId,
 			);
-			if (!resolved.ok) throw new Error(formatBrowserDesignError(action, resolved.error));
+			if (!resolved.ok) throw new Error(formatBrowserDesignError(action, resolved.error, lang));
 			const shot = extractShotImage(resolved.result);
 			if (action !== "preview" || !shot) {
 				return {
@@ -129,8 +150,7 @@ export function makeBrowserDesignTool(
 					details: { action, args: collectBrowserDesignArgs(p), result: resolved.result },
 				} as never;
 			}
-			const where = whatOf(resolved.result);
-			const caption = [`Preview of ${where}.`, `预览截图：${where}。`].join("\n");
+			const caption = previewCaption(resolved.result, lang);
 			const details = {
 				action,
 				args: collectBrowserDesignArgs(p),
@@ -145,17 +165,22 @@ export function makeBrowserDesignTool(
 					details,
 				} as never;
 			}
-			return {
-				content: [{ type: "text", text: `${caption}\nRendered at ${shot.width ?? "?"}×${shot.height ?? "?"} px.` }],
-				details,
-			} as never;
+			const size = `${shot.width ?? "?"}×${shot.height ?? "?"}`;
+			const dimensions = pick(lang, `分辨率：${size} px。`, `Rendered at ${size} px.`, "browser.design.dimensions", {
+				size,
+			});
+			return { content: [{ type: "text", text: `${caption}\n${dimensions}` }], details } as never;
 		},
 	} as unknown as ToolDefinition;
 }
 
-function whatOf(result: unknown): string {
+function previewCaption(result: unknown, lang: string): string {
 	const record = result && typeof result === "object" ? (result as Record<string, unknown>) : {};
 	const kind = typeof record.kind === "string" ? record.kind : "newtab";
 	const url = typeof record.url === "string" ? record.url : "";
-	return url ? `${kind === "theme" ? "the themed new tab page" : "the new tab page"} (${url})` : "the new tab page";
+	const label =
+		kind === "theme"
+			? pick(lang, "新标签页主题预览", "Preview of the themed new tab page", "browser.design.themePreview")
+			: pick(lang, "新标签页预览", "Preview of the new tab page", "browser.design.preview");
+	return url ? `${label} (${url})` : label;
 }

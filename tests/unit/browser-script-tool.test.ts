@@ -72,10 +72,10 @@ describe("browser_script 工具定义", () => {
 		await expect((tool as any).execute("c4", { action: "nope" }, undefined)).rejects.toThrow(/Unsupported/);
 	});
 
-	it("宿主返回失败时抛出双语错误，并带上动作名", async () => {
+	it("宿主返回失败时只展示一次原因，并带上动作名", async () => {
 		const { tool } = session({ ok: false, error: "no browser connected" });
 		await expect((tool as any).execute("c5", { action: "list" }, undefined)).rejects.toThrow(
-			/browser_script "list" failed[\s\S]*browser_script "list" 失败/,
+			/^browser_script "list" failed: no browser connected\n[^\n]+$/,
 		);
 	});
 

@@ -342,7 +342,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 						...sessionTools(conv),
 						// `browser_page` 的定义在内核；`browser_script` / `browser_design` 的定义在宿主，
 						// 三件走同一支 `pageCallOf(conv)`（宿主那两件由 `hostOwnedTools` 挂）。
-						makeBrowserPageTool({ pageCall: pageCallOf(conv) }, conv.id),
+						makeBrowserPageTool({ pageCall: pageCallOf(conv), lang: () => deps.langOf(deps.clientId) }, conv.id),
 						...(() => {
 							try {
 								const mgr = deps.getFaces().terminalOf?.(conv.id, conv.meta.cwd) as
