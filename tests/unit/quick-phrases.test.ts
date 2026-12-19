@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { QUICK_PHRASE_DEFAULT_KEYS, quickPhraseDefaults } from "../../web/src/quick-phrases.js";
+import { DEFAULT_CLIENT_SETTINGS } from "../../server/core/runtime/settings-schema.js";
+import ru from "../../locales/ru.json";
+import { QUICK_PHRASE_DEFAULT_KEYS, quickPhraseDefaults, resolveQuickPhrases } from "../../web/src/quick-phrases.js";
 import { en, zh } from "../../web/src/i18n/catalog.js";
 
 describe("QUICK_PHRASE_DEFAULT_KEYS", () => {
@@ -21,6 +23,33 @@ describe("QUICK_PHRASE_DEFAULT_KEYS", () => {
 				expect(p.length).toBeLessThanOrEqual(200);
 			}
 			expect(new Set(list).size).toBe(list.length);
+		}
+	});
+});
+
+describe("resolveQuickPhrases", () => {
+	const defaults = { quickPhrases: DEFAULT_CLIENT_SETTINGS.quickPhrases, quickPhrasesSeeded: false };
+
+	it("服务端内置列表随界面语言切换，不改写原始设置", () => {
+		const strings: Record<string, string> = ru.strings;
+		const original = [...defaults.quickPhrases];
+		expect(resolveQuickPhrases(defaults, (key) => en[key])).toEqual(quickPhraseDefaults((key) => en[key]));
+		const localized = resolveQuickPhrases(defaults, (key) => strings[key]);
+		expect(localized[0]).toBe("Продолжай");
+		expect(localized.every((phrase) => /[а-яё]/i.test(phrase))).toBe(true);
+		expect(new Set(localized).size).toBe(original.length);
+		expect(resolveQuickPhrases(defaults, (key) => zh[key])).toEqual(original);
+		expect(defaults.quickPhrases).toEqual(original);
+	});
+
+	it("保留自定义、重排、已初始化及清空的列表", () => {
+		for (const settings of [
+			{ ...defaults, quickPhrases: ["custom", ...defaults.quickPhrases.slice(1)] },
+			{ ...defaults, quickPhrases: [...defaults.quickPhrases].reverse() },
+			{ ...defaults, quickPhrasesSeeded: true },
+			{ quickPhrases: [], quickPhrasesSeeded: true },
+		]) {
+			expect(resolveQuickPhrases(settings, (key) => en[key])).toEqual(settings.quickPhrases);
 		}
 	});
 });
