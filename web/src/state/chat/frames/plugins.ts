@@ -103,6 +103,7 @@ export const pluginsFrames: FrameHandlerMap = {
 				...(msg.hosts ? { hosts: msg.hosts } : {}),
 				...(msg.models ? { models: msg.models } : {}),
 				...(msg.reason ? { reason: msg.reason } : {}),
+				...(msg.reasonEn ? { reasonEn: msg.reasonEn } : {}),
 			},
 		});
 	},

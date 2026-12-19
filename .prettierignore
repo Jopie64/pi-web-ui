@@ -8,3 +8,21 @@ plugins/legado-web/app
 plugins/legado-web/client/app
 plugins/legado-web/server
 plugins/*/storage
+
+# Generated build artifacts (gitignored; Prettier does not honor nested .gitignore files)
+bin/bash
+bin/device-p2p
+bin/ffmpeg
+bin/desktop-codec/**/build.json
+bin/desktop-codec/**/relink
+mobile/android/build
+mobile/android/app/build
+mobile/android/capacitor-cordova-android-plugins
+mobile/android/app/src/main/assets/capacitor.config.json
+mobile/android/app/src/main/assets/capacitor.plugins.json
+mobile/android/app/src/main/assets/public
+mobile/native/*/android/build
+mobile/native/local-engine/android/src/main/assets/localengine/runtime.json
+mobile/local-engine/runtime/out
+mobile/ios/App/App/public
+mobile/dist

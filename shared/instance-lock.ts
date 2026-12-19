@@ -9,9 +9,10 @@
  * `flock(2)`。pid 文件 + `process.kill(pid, 0)` 探活是 node/ollama/syncthing 这类
  * 常驻进程的通用做法（见文档"参考实现"），且崩溃后不留死锁 —— 死进程的 pid 探活即失败。
  *
- * 已知边界：pid 被系统回收后可能误判"还活着"。缓解手段是同时记录 `startedAt`，
- * 超过 `STALE_AFTER_MS` 的记录一律按陈旧处理（拿不到 owner 的时间戳时按存活处理，
- * 宁可拒绝启动也不双写）。
+ * 已知边界：pid 被系统回收后可能误判"还活着"。缓解手段是同时记录 `startedAt`：
+ * Linux/Android 上比对 `/proc/<pid>/stat` 的进程启动时刻（明显晚于锁的写入时间即可断定 pid 已被复用），
+ * 读不到时用开机时间兜底（锁写入早于本次开机必然已失效）；仍读不懂就按存活处理，
+ * 超过 `STALE_AFTER_MS` 的记录一律按陈旧处理（宁可拒绝启动也不双写）。
  */
 import { spawnSync } from "node:child_process";
 import { closeSync, openSync, readFileSync, unlinkSync, writeSync } from "node:fs";
@@ -30,6 +31,9 @@ export type KernelLockResult =
 	| { state: "disabled"; path: string; reason: "env" }
 	| { state: "denied"; path: string; holder: KernelLockHolder | null };
 
+/** 进程身份结论：`self` = 活着且确实是写锁的内核；`other` = 活着但不是它（pid 复用 / 锁早于本次开机）；`unknown` = 没有可靠探针或读不懂，保守保留锁。 */
+export type ProcessIdentityVerdict = "self" | "other" | "unknown";
+
 export interface AcquireKernelLockOptions {
 	dataDir: string;
 	pid?: number;
@@ -39,12 +43,16 @@ export interface AcquireKernelLockOptions {
 	now?: number;
 	env?: NodeJS.ProcessEnv;
 	isAlive?: (pid: number) => boolean;
+	/** 测试/嵌入用：替换进程身份探针（默认 `probeKernelProcess`）。 */
+	identityProbe?: (pid: number, startedAt: number) => ProcessIdentityVerdict;
 }
 
 /** 陈旧兜底：超过这么久没被任何活进程认领的锁一律可接管。 */
 export const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const WIN_KERNEL_IMAGE_RE = /^(node|pwsh|powershell)\.exe$/i;
 const WIN_PORT_GRACE_MS = 60 * 1000;
+/** 启动时刻比较的容差：锁先写、进程后起，正常不会超过这个差。 */
+const PID_REUSE_TOLERANCE_MS = 60 * 1000;
 
 function winProcessImage(pid: number): string | null {
 	try {
@@ -77,15 +85,89 @@ function winPortListening(port: number): boolean | null {
 	}
 }
 
+type ProcReadResult = number | "gone" | "denied" | "unknown";
+
+/** 把读 `/proc` 的错误分成三类：确定没了 / 存在但读不到 / 读不懂。 */
+export function classifyProcError(code: string | undefined): "gone" | "denied" | "unknown" {
+	if (code === "ENOENT") return "gone";
+	if (code === "EACCES" || code === "EPERM") return "denied";
+	return "unknown";
+}
+
+function readUptimeMs(procRoot: string): number | null {
+	try {
+		const seconds = Number(readFileSync(join(procRoot, "uptime"), "utf8").trim().split(/\s+/)[0]);
+		return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
+	} catch {
+		return null;
+	}
+}
+
+/** 读 `/proc/<pid>/stat` 第 22 字段（starttime，单位 10ms），换算成 epoch 毫秒。 */
+function readProcessStartMs(pid: number, procRoot: string, now: number): ProcReadResult {
+	let raw: string;
+	try {
+		raw = readFileSync(join(procRoot, String(pid), "stat"), "utf8");
+	} catch (error) {
+		return classifyProcError((error as NodeJS.ErrnoException)?.code);
+	}
+	const uptimeMs = readUptimeMs(procRoot);
+	if (uptimeMs === null) return "unknown";
+	// comm（第 2 字段）可以带空格和括号，必须从最后一个 ')' 之后再数。
+	const close = raw.lastIndexOf(")");
+	if (close < 0) return "unknown";
+	const ticks = Number(
+		raw
+			.slice(close + 1)
+			.trim()
+			.split(/\s+/)[19],
+	);
+	if (!Number.isFinite(ticks) || ticks < 0) return "unknown";
+	return now - uptimeMs + ticks * 10;
+}
+
+/**
+ * Linux/Android 的进程身份判定：只读 `/proc`，不起子进程。
+ * - pid 不存在 → other（可接手）
+ * - 进程启动时刻明显晚于锁写入时刻 → other（pid 已被复用）
+ * - 读不到 / 读不懂时用开机时间兜底：锁写入早于本次开机 → other
+ * - 其余 → unknown，保守保留锁（宁可拒绝启动也不双写）
+ */
+export function linuxIdentityVerdict(
+	pid: number,
+	startedAt: number,
+	procRoot = "/proc",
+	now = Date.now(),
+): ProcessIdentityVerdict {
+	const start = readProcessStartMs(pid, procRoot, now);
+	if (start === "gone") return "other";
+	if (typeof start === "number") {
+		if (startedAt > 0 && start > startedAt + PID_REUSE_TOLERANCE_MS) return "other";
+		return "self";
+	}
+	const uptimeMs = readUptimeMs(procRoot);
+	if (startedAt > 0 && uptimeMs !== null && startedAt < now - uptimeMs) return "other";
+	return "unknown";
+}
+
+/** 进程身份探针：非 Linux/Android 平台没有可靠来源，返回 unknown。 */
+export function probeKernelProcess(pid: number, startedAt = 0): ProcessIdentityVerdict {
+	if (!Number.isInteger(pid) || pid <= 0) return "other";
+	if (process.platform !== "linux" && process.platform !== "android") return "unknown";
+	return linuxIdentityVerdict(pid, startedAt);
+}
+
 function holderStillAlive(
 	holder: KernelLockHolder | null,
 	isAlive: (pid: number) => boolean,
 	now: number,
 	customProbe: boolean,
+	identityProbe: (pid: number, startedAt: number) => ProcessIdentityVerdict,
 ): boolean {
 	if (!holder || !isAlive(holder.pid)) return false;
 	if (holder.startedAt > 0 && now - holder.startedAt > STALE_AFTER_MS) return false;
-	if (customProbe || process.platform !== "win32") return true;
+	if (customProbe) return true;
+	if (process.platform !== "win32") return identityProbe(holder.pid, holder.startedAt) !== "other";
 	const image = winProcessImage(holder.pid);
 	if (image && !WIN_KERNEL_IMAGE_RE.test(image)) return false;
 	if (holder.port && holder.port > 0 && holder.startedAt > 0 && now - holder.startedAt > WIN_PORT_GRACE_MS) {
@@ -171,7 +253,13 @@ export function acquireKernelLock(options: AcquireKernelLockOptions): KernelLock
 
 	// 已存在：判断是不是陈旧残留（进程已死 / 无主的坏文件 / 超龄 / Windows PID 复用）。
 	const holder = readKernelLock(options.dataDir);
-	const stale = !holderStillAlive(holder, isAlive, now, options.isAlive !== undefined);
+	const stale = !holderStillAlive(
+		holder,
+		isAlive,
+		now,
+		options.isAlive !== undefined,
+		options.identityProbe ?? probeKernelProcess,
+	);
 	if (!stale) return { state: "denied", path, holder };
 	try {
 		unlinkSync(path);

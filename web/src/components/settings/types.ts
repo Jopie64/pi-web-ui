@@ -70,6 +70,7 @@ export interface SettingsModalProps {
 			hosts?: string[];
 			models?: string[];
 			reason?: string;
+			reasonEn?: string;
 			grantedAt: number;
 			session?: boolean;
 		}[];

@@ -20,12 +20,15 @@ const IC = {
 	snap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
 	pick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3l7 18 2.5-7.5L21 11z"/></svg>',
 	note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5z"/></svg>',
-	clear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>',
+	clear:
+		'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>',
 	send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></svg>',
 	back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
 	fwd: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg>',
-	reload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v5h-5"/></svg>',
-	reset: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>',
+	reload:
+		'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v5h-5"/></svg>',
+	reset:
+		'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>',
 	open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/></svg>',
 	cap: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/></svg>',
 	list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>',
@@ -38,7 +41,8 @@ function mdOf(s, task) {
 	if (s.picked) out.push(`${t("mdPicked")}: [${s.picked.tag}] ${s.picked.text}\n  sel: ${s.picked.sel}`);
 	if (s.steps?.length) {
 		out.push(`${t("mdSteps")}:`);
-		for (const st of s.steps.slice(-100)) out.push(`${st.n}. [${st.kind}] ${st.label}${st.sel ? `\n   sel: ${st.sel}` : ""}`);
+		for (const st of s.steps.slice(-100))
+			out.push(`${st.n}. [${st.kind}] ${st.label}${st.sel ? `\n   sel: ${st.sel}` : ""}`);
 	}
 	return out.join("\n");
 }
@@ -64,7 +68,10 @@ function cssPath(e) {
 
 function elText(e, masked) {
 	if (masked && (e.type === "password" || e.getAttribute?.("type") === "password")) return t("masked");
-	return ((e.innerText || e.value || e.placeholder || e.getAttribute("aria-label") || "") + "").trim().replace(/\s+/g, " ").slice(0, 80);
+	return ((e.innerText || e.value || e.placeholder || e.getAttribute("aria-label") || "") + "")
+		.trim()
+		.replace(/\s+/g, " ")
+		.slice(0, 80);
 }
 
 export default defineView({
@@ -120,15 +127,22 @@ export default defineView({
 		nav.querySelector('[data-a="navgo"]').addEventListener("click", () => visit(navInput.value));
 		nav.querySelector('[data-a="navopen"]').addEventListener("click", () => openRealTab(navInput.value || browserUrl));
 		nav.querySelector('[data-a="back"]').addEventListener("click", () => {
-			try { frame?.contentWindow?.history?.back(); } catch {}
+			try {
+				frame?.contentWindow?.history?.back();
+			} catch {}
 			setTimeout(trackUrl, 400);
 		});
 		nav.querySelector('[data-a="fwd"]').addEventListener("click", () => {
-			try { frame?.contentWindow?.history?.forward(); } catch {}
+			try {
+				frame?.contentWindow?.history?.forward();
+			} catch {}
 			setTimeout(trackUrl, 400);
 		});
 		nav.querySelector('[data-a="reload"]').addEventListener("click", () => {
-			if (browserUrl) { pendingVisit = true; frame.src = proxyMode ? proxySrc(browserUrl) : browserUrl; }
+			if (browserUrl) {
+				pendingVisit = true;
+				frame.src = proxyMode ? proxySrc(browserUrl) : browserUrl;
+			}
 		});
 		zoomBox.querySelector('[data-a="zin"]').addEventListener("click", () => setZoom(zoom + 0.1));
 		zoomBox.querySelector('[data-a="zout"]').addEventListener("click", () => setZoom(zoom - 0.1));
@@ -168,24 +182,30 @@ export default defineView({
 		});
 		{
 			const gripEl = main.querySelector(".wi-grip");
-			gripEl.addEventListener("touchstart", (te) => {
-				te.preventDefault();
-				const tc0 = te.touches[0];
-				const gx0 = tc0.clientX;
-				const gw0 = sideW;
-				const gm = (e2) => {
-					const tc = e2.touches[0];
-					sideW = Math.max(200, Math.min(640, gw0 - (tc.clientX - gx0)));
-					side.style.width = sideW + "px";
-				};
-				const gu = () => {
-					window.removeEventListener("touchmove", gm);
-					window.removeEventListener("touchend", gu);
-					try { localStorage.setItem("web-capture:sideW", String(sideW)); } catch {}
-				};
-				window.addEventListener("touchmove", gm, { passive: true });
-				window.addEventListener("touchend", gu);
-			}, { passive: false });
+			gripEl.addEventListener(
+				"touchstart",
+				(te) => {
+					te.preventDefault();
+					const tc0 = te.touches[0];
+					const gx0 = tc0.clientX;
+					const gw0 = sideW;
+					const gm = (e2) => {
+						const tc = e2.touches[0];
+						sideW = Math.max(200, Math.min(640, gw0 - (tc.clientX - gx0)));
+						side.style.width = sideW + "px";
+					};
+					const gu = () => {
+						window.removeEventListener("touchmove", gm);
+						window.removeEventListener("touchend", gu);
+						try {
+							localStorage.setItem("web-capture:sideW", String(sideW));
+						} catch {}
+					};
+					window.addEventListener("touchmove", gm, { passive: true });
+					window.addEventListener("touchend", gu);
+				},
+				{ passive: false },
+			);
 		}
 
 		frame = document.createElement("iframe");
@@ -209,7 +229,14 @@ export default defineView({
 
 		function sendStep(step) {
 			const last = state.steps[state.steps.length - 1];
-			if (last && last.kind === step.kind && (last.label || "") === (step.label || "") && (last.sel || "") === (step.sel || "") && (last.url || "") === (step.url || "")) return;
+			if (
+				last &&
+				last.kind === step.kind &&
+				(last.label || "") === (step.label || "") &&
+				(last.sel || "") === (step.sel || "") &&
+				(last.url || "") === (step.url || "")
+			)
+				return;
 			ctx.send({ action: "step", step });
 		}
 
@@ -295,7 +322,11 @@ export default defineView({
 
 		async function postCollect(obj) {
 			try {
-				const r = await fetch(`${API}/collect`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(obj) });
+				const r = await fetch(`${API}/collect`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(obj),
+				});
 				if (r.ok) refresh();
 			} catch {}
 		}
@@ -319,14 +350,20 @@ export default defineView({
 			}
 			pickArmed = true;
 			const box = doc.createElement("div");
-			box.style.cssText = "position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #f00;background:#f002";
+			box.style.cssText =
+				"position:fixed;z-index:2147483647;pointer-events:none;border:2px solid #f00;background:#f002";
 			doc.body.appendChild(box);
 			const mv = (e) => {
 				const tgt = e.target.closest("a,button,input,select,textarea,[role=button],div,span,li,td,h1,h2,h3,p");
 				if (!tgt) return;
 				window.__WI_T = tgt;
 				const r = tgt.getBoundingClientRect();
-				Object.assign(box.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+				Object.assign(box.style, {
+					left: r.left + "px",
+					top: r.top + "px",
+					width: r.width + "px",
+					height: r.height + "px",
+				});
 			};
 			const done = (e) => {
 				if (e.key === "Escape") {
@@ -339,16 +376,30 @@ export default defineView({
 				e.stopPropagation();
 				const tgt = window.__WI_T || e.target;
 				disarmPick();
-				void postCollect({ type: "pick", url: browserUrl, tag: tgt.tagName.toLowerCase(), text: elText(tgt, settings.maskPasswords), sel: cssPath(tgt), path: cssPath(tgt) });
+				void postCollect({
+					type: "pick",
+					url: browserUrl,
+					tag: tgt.tagName.toLowerCase(),
+					text: elText(tgt, settings.maskPasswords),
+					sel: cssPath(tgt),
+					path: cssPath(tgt),
+				});
 			};
 			const mvt = (e) => {
 				const tc = e.touches?.[0];
 				if (!tc) return;
-				const tgt = doc.elementFromPoint(tc.clientX, tc.clientY)?.closest("a,button,input,select,textarea,[role=button],div,span,li,td,h1,h2,h3,p");
+				const tgt = doc
+					.elementFromPoint(tc.clientX, tc.clientY)
+					?.closest("a,button,input,select,textarea,[role=button],div,span,li,td,h1,h2,h3,p");
 				if (!tgt) return;
 				window.__WI_T = tgt;
 				const r = tgt.getBoundingClientRect();
-				Object.assign(box.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+				Object.assign(box.style, {
+					left: r.left + "px",
+					top: r.top + "px",
+					width: r.width + "px",
+					height: r.height + "px",
+				});
 			};
 			const pickt = (e) => {
 				const tc = e.touches?.[0];
@@ -356,7 +407,15 @@ export default defineView({
 				e.preventDefault();
 				e.stopPropagation();
 				disarmPick();
-				if (tgt && tgt.tagName) void postCollect({ type: "pick", url: browserUrl, tag: tgt.tagName.toLowerCase(), text: elText(tgt, settings.maskPasswords), sel: cssPath(tgt), path: cssPath(tgt) });
+				if (tgt && tgt.tagName)
+					void postCollect({
+						type: "pick",
+						url: browserUrl,
+						tag: tgt.tagName.toLowerCase(),
+						text: elText(tgt, settings.maskPasswords),
+						sel: cssPath(tgt),
+						path: cssPath(tgt),
+					});
 			};
 			doc.addEventListener("mousemove", mv, true);
 			doc.addEventListener("click", pick, true);
@@ -385,13 +444,20 @@ export default defineView({
 			};
 			const val = (e) => {
 				const tgt = e.target;
-				if (settings.maskPasswords && (tgt.type === "password" || tgt.getAttribute?.("type") === "password")) return t("masked");
+				if (settings.maskPasswords && (tgt.type === "password" || tgt.getAttribute?.("type") === "password"))
+					return t("masked");
 				return ((tgt.name || tgt.placeholder || tgt.innerText || "") + "").trim().replace(/\s+/g, " ").slice(0, 120);
 			};
 			for (const ev of ["click", "input", "submit", "change"]) {
 				doc.addEventListener(
 					ev,
-					(e) => sendStep({ kind: ev === "submit" ? "click" : ev === "change" ? "input" : ev, label: `${val(e)}`.slice(0, 140) || ev, sel: sel(e), url: browserUrl }),
+					(e) =>
+						sendStep({
+							kind: ev === "submit" ? "click" : ev === "change" ? "input" : ev,
+							label: `${val(e)}`.slice(0, 140) || ev,
+							sel: sel(e),
+							url: browserUrl,
+						}),
 					true,
 				);
 			}
@@ -426,7 +492,9 @@ export default defineView({
 		function openRealTab(url) {
 			url = normUrl(url);
 			if (!url) return;
-			try { window.open(url, "_blank", "noopener"); } catch {}
+			try {
+				window.open(url, "_blank", "noopener");
+			} catch {}
 		}
 
 		function visit(url) {
@@ -441,13 +509,15 @@ export default defineView({
 
 		function stepBtns(idx, total) {
 			const b = (mv, ch, tip) =>
-				`<button data-mv="${mv}" data-i="${idx}" title="${esc(tip)}" style="border:1px solid var(--border,#8886);border-radius:5px;background:transparent;color:var(--text-dim,#999);font-size:11px;padding:0 6px;cursor:pointer"${mv !== 0 && ((mv < 0 && idx === 0) || (mv > 0 && idx === total - 1)) ? " disabled style=\"opacity:.35;border:1px solid var(--border,#8886);border-radius:5px;background:transparent;color:var(--text-dim,#999);font-size:11px;padding:0 6px;cursor:default\"" : ""}>${ch}</button>`;
+				`<button data-mv="${mv}" data-i="${idx}" title="${esc(tip)}" style="border:1px solid var(--border,#8886);border-radius:5px;background:transparent;color:var(--text-dim,#999);font-size:11px;padding:0 6px;cursor:pointer"${mv !== 0 && ((mv < 0 && idx === 0) || (mv > 0 && idx === total - 1)) ? ' disabled style="opacity:.35;border:1px solid var(--border,#8886);border-radius:5px;background:transparent;color:var(--text-dim,#999);font-size:11px;padding:0 6px;cursor:default"' : ""}>${ch}</button>`;
 			return `<span class="step-btns">${b(-1, "↑", t("tipUp"))}${b(1, "↓", t("tipDown"))}<button data-del="${idx}" title="${esc(t("tipDel"))}" style="border:1px solid var(--border,#8886);border-radius:5px;background:transparent;color:var(--text-dim,#999);font-size:11px;padding:0 6px;cursor:pointer">×</button></span>`;
 		}
 
 		function setZoom(z) {
 			zoom = Math.max(0.5, Math.min(2.5, Math.round(z * 10) / 10));
-			try { frame.style.zoom = String(zoom); } catch {}
+			try {
+				frame.style.zoom = String(zoom);
+			} catch {}
 			const zv = zoomBox.querySelector('[data-a="zoomv"]');
 			if (zv) zv.textContent = Math.round(zoom * 100) + "%";
 		}
@@ -468,20 +538,22 @@ export default defineView({
 			if (want !== shownBrowser) {
 				shownBrowser = want;
 				browserPane.replaceChildren();
-			if (!browserUrl) {
-				const empty = document.createElement("div");
-				empty.className = "wi-empty";
-				empty.innerHTML = `<h3>${esc(t("mCapture"))}</h3><div class="urlrow"><input data-a="url0" placeholder="${esc(t("urlPh"))}">${ibtn("go0", "go", t("tipGo"))}${ibtn("open0", "open", t("tipOpenTab"))}</div><div class="dim">${esc(t("framedHint"))}</div>`;
-				browserPane.append(empty);
-				const url0 = empty.querySelector('[data-a="url0"]');
-				url0.addEventListener("keydown", (e) => {
-					if (e.key === "Enter") visit(url0.value);
-				});
-				empty.querySelector('[data-a="go0"]').addEventListener("click", () => visit(url0.value));
-				empty.querySelector('[data-a="open0"]').addEventListener("click", () => openRealTab(url0.value || browserUrl));
-			} else {
-				browserPane.append(frame);
-			}
+				if (!browserUrl) {
+					const empty = document.createElement("div");
+					empty.className = "wi-empty";
+					empty.innerHTML = `<h3>${esc(t("mCapture"))}</h3><div class="urlrow"><input data-a="url0" placeholder="${esc(t("urlPh"))}">${ibtn("go0", "go", t("tipGo"))}${ibtn("open0", "open", t("tipOpenTab"))}</div><div class="dim">${esc(t("framedHint"))}</div>`;
+					browserPane.append(empty);
+					const url0 = empty.querySelector('[data-a="url0"]');
+					url0.addEventListener("keydown", (e) => {
+						if (e.key === "Enter") visit(url0.value);
+					});
+					empty.querySelector('[data-a="go0"]').addEventListener("click", () => visit(url0.value));
+					empty
+						.querySelector('[data-a="open0"]')
+						.addEventListener("click", () => openRealTab(url0.value || browserUrl));
+				} else {
+					browserPane.append(frame);
+				}
 			}
 			browserPane.querySelectorAll(".pxbar").forEach((n) => n.remove());
 			if (shownBrowser === "frame" && bannerOn && !proxyMode) {
@@ -491,7 +563,11 @@ export default defineView({
 				browserPane.append(bar);
 				bar.querySelector('[data-a="pxgo"]').addEventListener("click", () => visitProxy(browserUrl));
 				bar.querySelector('[data-a="pxopen"]').addEventListener("click", () => openRealTab(browserUrl));
-				bar.querySelector('[data-a="pxx"]').addEventListener("click", () => { bannerOff = true; bannerOn = false; renderBrowser(); });
+				bar.querySelector('[data-a="pxx"]').addEventListener("click", () => {
+					bannerOff = true;
+					bannerOn = false;
+					renderBrowser();
+				});
 			}
 		}
 
@@ -523,8 +599,12 @@ export default defineView({
 					if (e.key === "Enter") visit(urlInput.value);
 				});
 				body.querySelector('[data-a="go2"]').addEventListener("click", () => visit(urlInput.value));
-				body.querySelector('[data-a="open2"]').addEventListener("click", () => openRealTab(urlInput.value || browserUrl));
-				body.querySelector('[data-a="pick2"]').addEventListener("click", () => (pickArmed ? (disarmPick(), renderSide()) : armPick()));
+				body
+					.querySelector('[data-a="open2"]')
+					.addEventListener("click", () => openRealTab(urlInput.value || browserUrl));
+				body
+					.querySelector('[data-a="pick2"]')
+					.addEventListener("click", () => (pickArmed ? (disarmPick(), renderSide()) : armPick()));
 				const pm = body.querySelector('[data-a="pagemode"]');
 				const pxcta = body.querySelector('[data-a="pxcta"]');
 				if (pm) {
@@ -538,7 +618,9 @@ export default defineView({
 				if (pxopen2) pxopen2.addEventListener("click", () => openRealTab(browserUrl));
 				body.querySelector('[data-a="copybm"]').addEventListener("click", async () => {
 					try {
-						await navigator.clipboard.writeText(`javascript:${encodeURIComponent(BOOKMARKLET_SRC.replace("__EP__", API.replace(/'/g, "")).replace("__MSK__", settings.maskPasswords ? "1" : "0"))}`);
+						await navigator.clipboard.writeText(
+							`javascript:${encodeURIComponent(BOOKMARKLET_SRC.replace("__EP__", API.replace(/'/g, "")).replace("__MSK__", settings.maskPasswords ? "1" : "0"))}`,
+						);
 						flash = t("copiedBm");
 						renderSide();
 					} catch {}
@@ -556,9 +638,19 @@ export default defineView({
 				<ol class="steps">${steps.map((s, idx) => `<li><div class="step-row"><div class="sl"><b>${esc(s.kind)}</b> ${esc(s.label)}${s.sel ? `<br><code>${esc(s.sel)}</code>` : ""}</div>${stepBtns(idx, steps.length)}</div></li>`).join("") || `<span class="dim">${esc(t("empty"))}</span>`}</ol></div>
 				${state.picked ? `<div class="card"><b>${esc(t("picked"))} [${esc(state.picked.tag)}]</b> ${esc(state.picked.text)}<br><code>${esc(state.picked.sel)}</code></div>` : ""}
 				<details class="card"><summary class="dim">${esc(t("elements"))}（${state.snapshot ? state.snapshot.count : 0}）· ${esc(t("recentLog"))}（${state.log.length}）</summary>
-				<pre>${esc((state.snapshot?.elements || []).slice(0, 20).map((e) => `[${e.i}] <${e.tag}> ${e.text || ""} :: ${e.sel}`).join("\n") || `(${t("empty")})`)}
+				<pre>${esc(
+					(state.snapshot?.elements || [])
+						.slice(0, 20)
+						.map((e) => `[${e.i}] <${e.tag}> ${e.text || ""} :: ${e.sel}`)
+						.join("\n") || `(${t("empty")})`,
+				)}
 
-${esc((state.log || []).slice(-10).map((l) => `[${(l.t || "").slice(11, 19)}] ${l.kind}: ${l.text}`).join("\n"))}</pre></details>${flash ? `<div class="wi-flash">${esc(flash)}</div>` : ""}`;
+${esc(
+	(state.log || [])
+		.slice(-10)
+		.map((l) => `[${(l.t || "").slice(11, 19)}] ${l.kind}: ${l.text}`)
+		.join("\n"),
+)}</pre></details>${flash ? `<div class="wi-flash">${esc(flash)}</div>` : ""}`;
 				flash = "";
 				body.querySelector('[data-a="note"]').addEventListener("click", () => {
 					const v = prompt("note:");
@@ -593,8 +685,15 @@ ${esc((state.log || []).slice(-10).map((l) => `[${(l.t || "").slice(11, 19)}] ${
 				<button data-a="resetflow" style="width:100%;padding:6px;margin-top:6px">${esc(t("newFlow"))}</button>${flash ? `<div class="wi-flash">${esc(flash)}</div>` : ""}</div>`;
 				flash = "";
 				const ta = body.querySelector('[data-a="task"]');
-				ta.addEventListener("input", () => { taskDraft = ta.value; });
-				if (wasEditing) { ta.focus(); try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch {} }
+				ta.addEventListener("input", () => {
+					taskDraft = ta.value;
+				});
+				if (wasEditing) {
+					ta.focus();
+					try {
+						ta.setSelectionRange(ta.value.length, ta.value.length);
+					} catch {}
+				}
 				body.querySelector('[data-a="final"]').addEventListener("click", onFinal);
 				body.querySelector('[data-a="resetflow"]').addEventListener("click", resetFlow);
 			}
@@ -610,7 +709,11 @@ ${esc((state.log || []).slice(-10).map((l) => `[${(l.t || "").slice(11, 19)}] ${
 				return;
 			}
 			try {
-				const r = await fetch(`${API}/report`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ task }) });
+				const r = await fetch(`${API}/report`, {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ task }),
+				});
 				const j = await r.json();
 				if (j.ok) {
 					const host = window.__piWebUiHost;

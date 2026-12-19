@@ -48,7 +48,16 @@ describe("web-capture", () => {
 		const route = host.mock.routes.find((r) => r.method === "GET" && r.path === "/collect");
 		assert.ok(route, "GET /collect beacon registered");
 		const res = resMock();
-		await route.handler({ query: { d: encodeURIComponent(JSON.stringify({ type: "pick", tag: "button", text: "Login", sel: "#login", url: "https://example.com" })) } }, res);
+		await route.handler(
+			{
+				query: {
+					d: encodeURIComponent(
+						JSON.stringify({ type: "pick", tag: "button", text: "Login", sel: "#login", url: "https://example.com" }),
+					),
+				},
+			},
+			res,
+		);
 		assert.equal(res.body.ok, true);
 		const tool = host.mock.agentTools.find((t) => t.name === "web_capture_state");
 		assert.ok(tool, "web_capture_state registered");
@@ -61,7 +70,10 @@ describe("web-capture", () => {
 		const host = createMockHost();
 		const cleanup = await plugin.activate(host);
 		const post = host.mock.routes.find((r) => r.method === "POST" && r.path === "/collect");
-		await post.handler({ body: { type: "event", ev: "click", text: "submit", sel: "#ok", url: "https://x.test" } }, resMock());
+		await post.handler(
+			{ body: { type: "event", ev: "click", text: "submit", sel: "#ok", url: "https://x.test" } },
+			resMock(),
+		);
 		const logTool = host.mock.agentTools.find((t) => t.name === "web_capture_log");
 		const out = await logTool.execute("t", { kind: "click", limit: 10 }, null);
 		assert.match(out.content[0].text, /submit/);
@@ -76,8 +88,16 @@ describe("web-capture", () => {
 	it("single step report + steps tool + settings route", async () => {
 		const host = createMockHost({ settings: { maxSteps: 50 } });
 		const cleanup = await plugin.activate(host);
-		host.mock.emit("onMessage", { action: "step", step: { kind: "visit", label: "visit: https://a.test", url: "https://a.test" } }, "c1");
-		host.mock.emit("onMessage", { action: "step", step: { kind: "click", label: "click: Go", sel: "#go", url: "https://a.test" } }, "c1");
+		host.mock.emit(
+			"onMessage",
+			{ action: "step", step: { kind: "visit", label: "visit: https://a.test", url: "https://a.test" } },
+			"c1",
+		);
+		host.mock.emit(
+			"onMessage",
+			{ action: "step", step: { kind: "click", label: "click: Go", sel: "#go", url: "https://a.test" } },
+			"c1",
+		);
 		const stepsTool = host.mock.agentTools.find((t) => t.name === "web_capture_steps");
 		const out = await stepsTool.execute("t", {}, null);
 		assert.match(out.content[0].text, /1\. \[visit\]/);
@@ -91,9 +111,20 @@ describe("web-capture", () => {
 
 	it("report tool writes file + note/clear tools", async () => {
 		const written = {};
-		const host = createMockHost({ fs: { mkdir: async () => {}, write: async (p, data) => { written[p] = String(data); } } });
+		const host = createMockHost({
+			fs: {
+				mkdir: async () => {},
+				write: async (p, data) => {
+					written[p] = String(data);
+				},
+			},
+		});
 		const cleanup = await plugin.activate(host);
-		host.mock.emit("onMessage", { action: "step", step: { kind: "visit", label: "visit: https://a.test", url: "https://a.test" } }, "c1");
+		host.mock.emit(
+			"onMessage",
+			{ action: "step", step: { kind: "visit", label: "visit: https://a.test", url: "https://a.test" } },
+			"c1",
+		);
 		const noteTool = host.mock.agentTools.find((t) => t.name === "web_capture_note");
 		await noteTool.execute("t", { text: "login ok" }, null);
 		const reportTool = host.mock.agentTools.find((t) => t.name === "web_capture_report");
@@ -114,9 +145,21 @@ describe("web-capture", () => {
 	it("drops consecutive duplicate steps; empty labels fall back", async () => {
 		const host = createMockHost();
 		const cleanup = await plugin.activate(host);
-		host.mock.emit("onMessage", { action: "step", step: { kind: "visit", label: "https://a.test", url: "https://a.test" } }, "c1");
-		host.mock.emit("onMessage", { action: "step", step: { kind: "visit", label: "https://a.test", url: "https://a.test" } }, "c1");
-		host.mock.emit("onMessage", { action: "step", step: { kind: "click", label: "", sel: "#go", url: "https://a.test" } }, "c1");
+		host.mock.emit(
+			"onMessage",
+			{ action: "step", step: { kind: "visit", label: "https://a.test", url: "https://a.test" } },
+			"c1",
+		);
+		host.mock.emit(
+			"onMessage",
+			{ action: "step", step: { kind: "visit", label: "https://a.test", url: "https://a.test" } },
+			"c1",
+		);
+		host.mock.emit(
+			"onMessage",
+			{ action: "step", step: { kind: "click", label: "", sel: "#go", url: "https://a.test" } },
+			"c1",
+		);
 		const stepsTool = host.mock.agentTools.find((t) => t.name === "web_capture_steps");
 		const out = await stepsTool.execute("t", {}, null);
 		const lines = out.content[0].text.split("\n").filter((l) => /^\d+\. /.test(l));
@@ -132,7 +175,9 @@ describe("web-capture", () => {
 		globalThis.fetch = async () => ({
 			headers: { get: (h) => (String(h).toLowerCase() === "content-type" ? "text/html; charset=utf-8" : null) },
 			arrayBuffer: async () =>
-				enc('<html><head><meta http-equiv="Content-Security-Policy" content="x"><title>T</title></head><body><a href="/x">go</a></body></html>'),
+				enc(
+					'<html><head><meta http-equiv="Content-Security-Policy" content="x"><title>T</title></head><body><a href="/x">go</a></body></html>',
+				),
 		});
 		try {
 			const host = createMockHost();
@@ -140,7 +185,10 @@ describe("web-capture", () => {
 			const route = host.mock.routes.find((r) => r.method === "GET" && r.path === "/proxy");
 			assert.ok(route, "GET /proxy registered");
 			const res = htmlResMock();
-			await route.handler({ query: { url: "https://example.com/a/b", ep: "https://h/plugins-api/web-capture", msk: "1" } }, res);
+			await route.handler(
+				{ query: { url: "https://example.com/a/b", ep: "https://h/plugins-api/web-capture", msk: "1" } },
+				res,
+			);
 			assert.equal(res.statusCode, 200);
 			assert.match(res.headers["Content-Type"] ?? "", /text\/html/);
 			assert.match(res.body, /<base href="https:\/\/example\.com\/a\/">/);

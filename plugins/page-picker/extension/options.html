@@ -212,10 +212,16 @@
 			<fieldset>
 				<legend data-i18n="options_serverSection">pi-web-ui 服务</legend>
 				<label class="row"
-					><span data-i18n="options_serverUrlLabel">服务地址</span><input id="serverUrl" type="text" data-i18n-ph="options_serverUrlPlaceholder" placeholder="http://127.0.0.1:8787"
+					><span data-i18n="options_serverUrlLabel">服务地址</span
+					><input
+						id="serverUrl"
+						type="text"
+						data-i18n-ph="options_serverUrlPlaceholder"
+						placeholder="http://127.0.0.1:8787"
 				/></label>
 				<label class="row"
-					><span data-i18n="options_tokenLabel">访问口令 PI_WEB_TOKEN</span><input id="token" type="password" data-i18n-ph="options_tokenPlaceholder" placeholder="没开鉴权就留空"
+					><span data-i18n="options_tokenLabel">访问口令 PI_WEB_TOKEN</span
+					><input id="token" type="password" data-i18n-ph="options_tokenPlaceholder" placeholder="没开鉴权就留空"
 				/></label>
 				<div class="actions">
 					<button id="grant" data-i18n="options_grantButton">授权该地址</button>
@@ -245,8 +251,8 @@
 			<fieldset>
 				<legend data-i18n="options_aiControlSection">AI 操作页面（让模型能读写网页）</legend>
 				<div class="hint" style="margin: 0 0 10px" data-i18n-html="options_aiControlHint">
-					授权之后，模型在对话里就能用 <code>browser_page</code> 工具操作那个页面：
-					<code>read</code>（读文本 / 查元素）、<code>click</code>、<code>type</code>、<code>scroll</code>、<code>goto</code>、
+					授权之后，模型在对话里就能用 <code>browser_page</code> 工具操作那个页面： <code>read</code>（读文本 /
+					查元素）、<code>click</code>、<code>type</code>、<code>scroll</code>、<code>goto</code>、
 					<code>wait</code>，以及开关打开后的 <code>eval</code>（执行任意 JS）。<br />
 					<strong>另一端固定是 pi-web-ui 页面本身</strong>：模型的动作要从浏览器里那个 pi-web-ui 页面
 					送进扩展，所以<b>那个标签页得开着</b>（与拾取投递同一个取舍）；这里只需要授权被操作的那个页面。<br />
@@ -254,13 +260,18 @@
 				</div>
 				<label class="check"
 					><input id="aiControl" type="checkbox" />
-					<span><b data-i18n="options_aiControlToggle">允许 AI 操作页面（总开关）</b><i data-i18n="options_aiControlToggleDesc">关掉后模型的所有页面动作会被直接拒绝</i></span></label
+					<span
+						><b data-i18n="options_aiControlToggle">允许 AI 操作页面（总开关）</b
+						><i data-i18n="options_aiControlToggleDesc">关掉后模型的所有页面动作会被直接拒绝</i></span
+					></label
 				>
 				<label class="check"
 					><input id="allowEval" type="checkbox" />
 					<span
 						><b data-i18n="options_allowEvalToggle">允许执行任意 JS（eval，默认关）</b
-						><i data-i18n="options_allowEvalToggleDesc">开了等于把页面交给模型写的脚本：能改数据、能提交表单、能发请求</i></span
+						><i data-i18n="options_allowEvalToggleDesc"
+							>开了等于把页面交给模型写的脚本：能改数据、能提交表单、能发请求</i
+						></span
 					></label
 				>
 				<label class="check"
@@ -268,14 +279,21 @@
 					<span
 						><b data-i18n="options_allowShotToggle">允许截图（默认开）</b
 						><i data-i18n-html="options_allowShotToggleDesc"
-							>模型能看到页面长什么样。<b>打开它会申请「读取您在所有网站上的数据」</b>：浏览器的截图 API 只认这个权限（或你点图标那一刻的临时授权），普通授权不够。<br />
+							>模型能看到页面长什么样。<b>打开它会申请「读取您在所有网站上的数据」</b>：浏览器的截图 API
+							只认这个权限（或你点图标那一刻的临时授权），普通授权不够。<br />
 							另外截图只能截「当前活动标签页」，所以扩展会先把目标页切到前台、截完立刻切回（焦点会跳一下）。<br />
 							不想给这个权限就保持关闭 —— 模型仍能靠 read 读 DOM 文本，只是“看不见”页面。</i
 						></span
 					></label
 				>
 				<label class="row"
-					><span data-i18n="options_aiPageInputLabel">授权一个页面</span><input id="aiPageInput" type="text" list="piOrigins" data-i18n-ph="options_aiPageInputPlaceholder" placeholder="http://localhost:5173"
+					><span data-i18n="options_aiPageInputLabel">授权一个页面</span
+					><input
+						id="aiPageInput"
+						type="text"
+						list="piOrigins"
+						data-i18n-ph="options_aiPageInputPlaceholder"
+						placeholder="http://localhost:5173"
 				/></label>
 				<div class="actions">
 					<button class="primary" id="aiGrant" data-i18n="options_aiGrantButton">授权该页面</button>
@@ -283,8 +301,8 @@
 				</div>
 				<div class="pair-list" id="aiList"></div>
 				<div class="hint" style="margin: 10px 0 0" data-i18n="options_aiHint">
-					地址不用手打：在目标页面上点一次扩展图标，它就会出现在候选里；或者在开发页的拾取浮条上点
-					「让 AI 操作本页…」，本页会自动预填好。
+					地址不用手打：在目标页面上点一次扩展图标，它就会出现在候选里；或者在开发页的拾取浮条上点 「让 AI
+					操作本页…」，本页会自动预填好。
 				</div>
 			</fieldset>
 
@@ -293,20 +311,32 @@
 				<div class="hint" style="margin: 0 0 10px" data-i18n-html="options_bridgeHint">
 					配对之后，这两个页面里的脚本可以互相调用： 对端用
 					<code>window.__piBridge.on("readOrders", () =&hellip;)</code> 注册能力，这边用
-					<code>await window.__piBridge.call({ op: "readOrders" })</code> 拿到结果。跨源、跨标签页、跨窗口都行
-					—— 浏览器里只有扩展能做到这件事。<br />
+					<code>await window.__piBridge.call({ op: "readOrders" })</code> 拿到结果。跨源、跨标签页、跨窗口都行 ——
+					浏览器里只有扩展能做到这件事。<br />
 					<strong>桥默认关闭</strong>：只有下面列出的配对能通，两端的 host 权限由你在这里授权。
 					被配对的页面里，<b>任何脚本</b>（包括第三方广告/统计脚本）都摸得到
 					<code>window.__piBridge</code>，所以<b>只对你信任的页面开桥</b>。
 				</div>
 				<label class="row"
-					><span data-i18n="options_pairALabel">端点 A（origin）</span><input id="pairA" type="text" list="piOrigins" data-i18n-ph="options_aiPageInputPlaceholder" placeholder="http://localhost:5173"
+					><span data-i18n="options_pairALabel">端点 A（origin）</span
+					><input
+						id="pairA"
+						type="text"
+						list="piOrigins"
+						data-i18n-ph="options_aiPageInputPlaceholder"
+						placeholder="http://localhost:5173"
 				/></label>
 				<label class="row"
-					><span data-i18n="options_pairBLabel">端点 B（origin）</span><input id="pairB" type="text" list="piOrigins" placeholder="https://tools.example"
+					><span data-i18n="options_pairBLabel">端点 B（origin）</span
+					><input id="pairB" type="text" list="piOrigins" placeholder="https://tools.example"
 				/></label>
 				<label class="row"
-					><span data-i18n="options_pairNoteLabel">备注（可选）</span><input id="pairNote" type="text" data-i18n-ph="options_pairNotePlaceholder" placeholder="订单页 ↔ 本地工具页"
+					><span data-i18n="options_pairNoteLabel">备注（可选）</span
+					><input
+						id="pairNote"
+						type="text"
+						data-i18n-ph="options_pairNotePlaceholder"
+						placeholder="订单页 ↔ 本地工具页"
 				/></label>
 				<datalist id="piOrigins"></datalist>
 				<div class="actions">
@@ -317,9 +347,9 @@
 				<div class="hint" style="margin: 10px 0 0" data-i18n-html="options_bridgeHint2">
 					<strong>地址不用手打</strong>：在要配对的两个页面里各点一次扩展图标，它们就会出现在上面两个输入框的
 					<b>候选下拉</b>里（点一下就填好了）；在开发页的拾取浮条上点「与另一页配对…」还能直接把本页预填好。<br />
-					例子：在开发页里读线上后台的数据（<code>on("orders", &hellip;)</code> 在后台页）， 或者让 A 页控制 B
-					页（<code>on("highlight", ({id}) =&gt; document.querySelector(`#${id}`)?.scrollIntoView())</code>）。
-					对端页面没打开、或者没注册那个 op 时会得到一句说明原因的错误，而不是「没反应」。
+					例子：在开发页里读线上后台的数据（<code>on("orders", &hellip;)</code> 在后台页）， 或者让 A 页控制 B 页（<code
+						>on("highlight", ({id}) =&gt; document.querySelector(`#${id}`)?.scrollIntoView())</code
+					>）。 对端页面没打开、或者没注册那个 op 时会得到一句说明原因的错误，而不是「没反应」。
 				</div>
 			</fieldset>
 
@@ -336,7 +366,10 @@
 				<div class="cols" id="sectionList"></div>
 				<label class="check" style="margin-top: 12px"
 					><input id="screenshots" type="checkbox" />
-					<span><b data-i18n="options_screenshotsToggle">采集元素截图</b><i data-i18n="options_screenshotsToggleDesc">作为附件一并送进对话（纯文本模型请看视觉桥）</i></span></label
+					<span
+						><b data-i18n="options_screenshotsToggle">采集元素截图</b
+						><i data-i18n="options_screenshotsToggleDesc">作为附件一并送进对话（纯文本模型请看视觉桥）</i></span
+					></label
 				>
 				<div class="hint" id="sectionSummary" style="margin-top: 6px"></div>
 			</fieldset>
@@ -345,11 +378,17 @@
 				<legend data-i18n="options_deliverSection">投递</legend>
 				<label class="check"
 					><input id="copyToClipboard" type="checkbox" />
-					<span><b data-i18n="options_copyToClipboardToggle">同时复制 Markdown 到剪贴板</b><i data-i18n="options_copyToClipboardToggleDesc">注入失败时的兜底，建议开着</i></span></label
+					<span
+						><b data-i18n="options_copyToClipboardToggle">同时复制 Markdown 到剪贴板</b
+						><i data-i18n="options_copyToClipboardToggleDesc">注入失败时的兜底，建议开着</i></span
+					></label
 				>
 				<label class="check"
 					><input id="focusTarget" type="checkbox" />
-					<span><b data-i18n="options_focusTargetToggle">注入后切到 pi-web-ui 标签页</b><i data-i18n="options_focusTargetToggleDesc">关掉则留在当前网页继续看</i></span></label
+					<span
+						><b data-i18n="options_focusTargetToggle">注入后切到 pi-web-ui 标签页</b
+						><i data-i18n="options_focusTargetToggleDesc">关掉则留在当前网页继续看</i></span
+					></label
 				>
 			</fieldset>
 

@@ -157,7 +157,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 	const presets = new PresetState();
 	const bashKills = new BashKills();
 	const inbox = new InteractionInbox(() => {});
-	const approvalWaiter = createApprovalWaiter({ inbox, transport });
+	const approvalWaiter = createApprovalWaiter({ inbox, transport, lang: () => ctx.langOf(clientId) });
 	const askWaiter = createAskUserWaiter({
 		inbox,
 		transport,

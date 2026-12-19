@@ -1,6 +1,12 @@
 import type { ToolApprovalResolution } from "../../tool-approval.js";
-import type { ServerMessage, UiApprovalCategory, UiToolApproval } from "../../../../../shared/protocol.js";
+import type {
+	ServerMessage,
+	UiApprovalCategory,
+	UiApprovalHit,
+	UiToolApproval,
+} from "../../../../../shared/protocol.js";
 import type { TransportPort } from "../../contracts/ports.js";
+import { pick } from "../../i18n.js";
 import type { InteractionInbox } from "./inbox.js";
 
 export interface ApprovalRequestInput {
@@ -8,7 +14,11 @@ export interface ApprovalRequestInput {
 	toolName: string;
 	params?: unknown;
 	reason?: string;
-	category?: string;
+	reasonEn?: string;
+	/** 完整类目（带可读 label / labelEn）；旧的调用方只给 id 时按 id 兜底。 */
+	category?: UiApprovalCategory | string;
+	hits?: UiApprovalHit[];
+	signal?: AbortSignal;
 }
 
 export interface ApprovalWaiter {
@@ -32,18 +42,25 @@ interface PendingApproval {
 	readonly conversationId: string;
 	readonly approval: UiToolApproval;
 	readonly settle: (result: ToolApprovalResolution) => void;
+	/** 撤掉 abort 监听：结算后再来一次 abort 不许再动已结算的条目。 */
+	readonly detachAbort: () => void;
 }
 
-const TRANSPORT_CLOSED_REASON = "通道已关闭，审批无法送达";
-const SEND_FAILED_REASON = "审批帧发送失败";
+const TRANSPORT_CLOSED_ZH = "通道已关闭，审批无法送达";
+const TRANSPORT_CLOSED_EN = "Channel closed: approval could not be delivered";
+const SEND_FAILED_ZH = "审批帧发送失败";
+const SEND_FAILED_EN = "Failed to send the approval frame";
+const ABORTED_ZH = "审批已中止";
+const ABORTED_EN = "Approval aborted";
 
 /**
- * 协议里 `category` 是 `{id,label,labelEn}` 三件套，本域只拿到类目 id（与 `policy.ts` 同口径）：
- * 两处文案用 id 兜底，宁可显示 id，也不悄悄把类目丢掉（丢了「同类全部允许」就没了）。
+ * 协议里 `category` 是 `{id,label,labelEn}` 三件套；调用方给了完整类目就原样透传（可读 label），
+ * 只给类目 id 时用 id 兜底，宁可显示 id，也不悄悄把类目丢掉（丢了「同类全部允许」就没了）。
  */
-function approvalCategory(id: string | undefined): UiApprovalCategory | undefined {
-	if (!id) return undefined;
-	return { id, label: id, labelEn: id };
+function approvalCategory(category: UiApprovalCategory | string | undefined): UiApprovalCategory | undefined {
+	if (!category) return undefined;
+	if (typeof category === "string") return { id: category, label: category, labelEn: category };
+	return category;
 }
 
 function deferred<T>(): { promise: Promise<T>; settle: (value: T) => void } {
@@ -63,6 +80,8 @@ function approvalFrame(approval: UiToolApproval): ApprovalFrame {
 		toolName: approval.toolName,
 		params: approval.params,
 		...(approval.reason === undefined ? {} : { reason: approval.reason }),
+		...(approval.reasonEn === undefined ? {} : { reasonEn: approval.reasonEn }),
+		...(approval.hits === undefined ? {} : { hits: approval.hits }),
 		...(approval.category === undefined ? {} : { category: approval.category }),
 		...(approval.argsEditable === true ? { argsEditable: true } : {}),
 		conversationId: approval.conversationId,
@@ -74,8 +93,11 @@ export function createApprovalWaiter(input: {
 	transport: TransportPort;
 	/** 缺省 `appr-<递增序号>`；注入了就完全用注入的（同一 id 只许登记一次，重复即拒）。 */
 	nextId?: () => string;
+	/** 服务端内部拒绝理由（中止 / 通道关闭 / 重复 id）的语言；缺省按中文（旧行为）。 */
+	lang?: () => string;
 }): ApprovalWaiter {
 	const { inbox, transport } = input;
+	const lang = input.lang ?? (() => "zh");
 	const pending = new Map<string, PendingApproval>();
 	let idSeq = 0;
 	let seq = 0;
@@ -89,6 +111,7 @@ export function createApprovalWaiter(input: {
 		const entry = pending.get(id);
 		if (!entry) return false;
 		pending.delete(id);
+		entry.detachAbort();
 		entry.settle(result);
 		if (!transport.isClosed()) {
 			try {
@@ -103,7 +126,9 @@ export function createApprovalWaiter(input: {
 
 	return {
 		async request(req: ApprovalRequestInput): Promise<ToolApprovalResolution> {
-			if (transport.isClosed()) return { decision: "deny", reason: TRANSPORT_CLOSED_REASON };
+			if (transport.isClosed())
+				return { decision: "deny", reason: pick(lang(), TRANSPORT_CLOSED_ZH, TRANSPORT_CLOSED_EN) };
+			if (req.signal?.aborted) return { decision: "deny", reason: pick(lang(), ABORTED_ZH, ABORTED_EN) };
 			const id = nextId();
 			const category = approvalCategory(req.category);
 			const approval: UiToolApproval = {
@@ -113,6 +138,8 @@ export function createApprovalWaiter(input: {
 				toolName: req.toolName,
 				params: req.params ?? {},
 				...(req.reason === undefined ? {} : { reason: req.reason }),
+				...(req.reasonEn === undefined ? {} : { reasonEn: req.reasonEn }),
+				...(req.hits === undefined ? {} : { hits: req.hits }),
 				...(category === undefined ? {} : { category }),
 				// 本域的 `edit` 回执会变成 `editedArgs` 套到工具调用上（tool-guards / approval 插件），
 				// 所以「编辑后执行」在这里是真的。
@@ -122,13 +149,24 @@ export function createApprovalWaiter(input: {
 			const { promise, settle } = deferred<ToolApprovalResolution>();
 			// `createdAt` 只当登记序号用：本域不读时钟，这里只要保住登记顺序。
 			if (!inbox.register({ kind: "approval", id, conversationId: req.conversationId, createdAt: ++seq })) {
-				return { decision: "deny", reason: `审批 id 重复：${id}` };
+				return {
+					decision: "deny",
+					reason: pick(lang(), `审批 id 重复：${id}`, `Duplicate approval id: ${id}`),
+				};
 			}
-			pending.set(id, { conversationId: req.conversationId, approval, settle });
+			const signal = req.signal;
+			const onAbort = () => settleEntry(id, { decision: "deny", reason: pick(lang(), ABORTED_ZH, ABORTED_EN) });
+			signal?.addEventListener("abort", onAbort, { once: true });
+			pending.set(id, {
+				conversationId: req.conversationId,
+				approval,
+				settle,
+				detachAbort: () => signal?.removeEventListener("abort", onAbort),
+			});
 			try {
 				transport.send(approvalFrame(approval));
 			} catch {
-				settleEntry(id, { decision: "deny", reason: SEND_FAILED_REASON });
+				settleEntry(id, { decision: "deny", reason: pick(lang(), SEND_FAILED_ZH, SEND_FAILED_EN) });
 			}
 			return promise;
 		},

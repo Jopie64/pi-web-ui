@@ -2,9 +2,7 @@
 	"Version": 3,
 	"FileReferences": {
 		"Moc": "Wanko.moc3",
-		"Textures": [
-			"Wanko.1024/texture_00.png"
-		],
+		"Textures": ["Wanko.1024/texture_00.png"],
 		"Physics": "Wanko.physics3.json",
 		"DisplayInfo": "Wanko.cdi3.json",
 		"Motions": {
@@ -33,17 +31,12 @@
 		{
 			"Target": "Parameter",
 			"Name": "EyeBlink",
-			"Ids": [
-				"PARAM_EYE_L_OPEN",
-				"PARAM_EYE_R_OPEN"
-			]
+			"Ids": ["PARAM_EYE_L_OPEN", "PARAM_EYE_R_OPEN"]
 		},
 		{
 			"Target": "Parameter",
 			"Name": "LipSync",
-			"Ids": [
-				"PARAM_MOUTH_OPEN_Y"
-			]
+			"Ids": ["PARAM_MOUTH_OPEN_Y"]
 		}
 	],
 	"HitAreas": [

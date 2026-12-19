@@ -25,6 +25,8 @@ export interface SchedulerRuntimeDeps {
 	canvas: CanvasOrchestrator;
 	getPiServiceInstance: () => EngineService | null;
 	notificationService: NotificationService;
+	/** 固化进运行记录 / 通知中心的文案语言；缺省中文。 */
+	lang?: () => string;
 }
 
 export function createSchedulerRuntime(deps: SchedulerRuntimeDeps): {
@@ -43,6 +45,7 @@ export function createSchedulerRuntime(deps: SchedulerRuntimeDeps): {
 		canvas,
 		getPiServiceInstance,
 		notificationService,
+		lang,
 	} = deps;
 
 	const scheduler = new SchedulerStore(dataDir, {
@@ -59,7 +62,9 @@ export function createSchedulerRuntime(deps: SchedulerRuntimeDeps): {
 			publish: (notification) => {
 				notificationService.push(notification);
 			},
+			...(lang ? { lang } : {}),
 		}),
+		...(lang ? { lang } : {}),
 		onChange: () => pushSchedulerTasks(),
 		notify: (level, text, textEn) => pushNoticeToAll(level, text, textEn ?? text),
 		onTaskRemoved: (taskId) => {

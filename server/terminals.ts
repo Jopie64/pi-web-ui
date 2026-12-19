@@ -453,6 +453,7 @@ export function queryTerminalOutput(
 	q: TerminalQuery,
 	running = false,
 	exitCode: number | null = null,
+	lang: ServerLang = "zh",
 ): { text: string; running: boolean; exitCode: number | null; matches?: { line: number; text: string }[] } {
 	const lines = stripAnsi(output)
 		.replace(/\r(?!\n)/g, "")
@@ -480,7 +481,7 @@ export function queryTerminalOutput(
 				matches.push({ line: i + 1, text: lines[i] });
 				const s = Math.max(0, i - ctx);
 				const e = Math.min(lines.length - 1, i + ctx);
-				out.push(`── 匹配行 ${i + 1} ──`);
+				out.push(pick(lang, `── 匹配行 ${i + 1} ──`, `── Match at line ${i + 1} ──`));
 				for (let j = s; j <= e; j++) out.push(`${j + 1}: ${lines[j]}`);
 				out.push("");
 				i = e + 1;
@@ -489,7 +490,7 @@ export function queryTerminalOutput(
 			}
 		}
 		return {
-			text: out.join("\n").trim() || "（无匹配）",
+			text: out.join("\n").trim() || pick(lang, "（无匹配）", "(no matches)"),
 			running,
 			exitCode,
 			matches: matches.length ? matches : undefined,

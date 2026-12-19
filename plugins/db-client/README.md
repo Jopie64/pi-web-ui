@@ -7,14 +7,14 @@ pi-web-ui 界面插件，类似 [vscode-database-client](https://github.com/cwei
 
 ## 支持的数据库
 
-| 类型 | 驱动 | 默认端口 | 说明 |
-| --- | --- | --- | --- |
-| MySQL / MariaDB | mysql2 | 3306 | 库/表/视图、列+索引+DDL（SHOW CREATE TABLE）、分页排序、SQL |
-| PostgreSQL | pg | 5432 | public schema 表/物化视图/普通视图、主键/索引、跨库切换浏览、SQL |
-| SQLite | node:sqlite（内置） | —（文件路径） | 打开本地 .db 文件，零额外依赖；PRAGMA 结构、分页、SQL、行编辑（≥ Node 22.13） |
-| SQL Server | mssql | 1433 | 自动探测 schema、OFFSET/FETCH 分页、SQL |
-| MongoDB | mongodb | 27017 | 库/集合树、文档分页（JSON 过滤条件如 `{"age":{"$gt":18}}`）、索引；不支持 SQL |
-| Redis | ioredis | 6379 | 键模式扫描、键详情（类型/TTL/大小/值预览）、原始命令行 |
+| 类型            | 驱动                | 默认端口      | 说明                                                                          |
+| --------------- | ------------------- | ------------- | ----------------------------------------------------------------------------- |
+| MySQL / MariaDB | mysql2              | 3306          | 库/表/视图、列+索引+DDL（SHOW CREATE TABLE）、分页排序、SQL                   |
+| PostgreSQL      | pg                  | 5432          | public schema 表/物化视图/普通视图、主键/索引、跨库切换浏览、SQL              |
+| SQLite          | node:sqlite（内置） | —（文件路径） | 打开本地 .db 文件，零额外依赖；PRAGMA 结构、分页、SQL、行编辑（≥ Node 22.13） |
+| SQL Server      | mssql               | 1433          | 自动探测 schema、OFFSET/FETCH 分页、SQL                                       |
+| MongoDB         | mongodb             | 27017         | 库/集合树、文档分页（JSON 过滤条件如 `{"age":{"$gt":18}}`）、索引；不支持 SQL |
+| Redis           | ioredis             | 6379          | 键模式扫描、键详情（类型/TTL/大小/值预览）、原始命令行                        |
 
 驱动依赖**不随包分发**：首次激活自动 `npm install` 到插件目录（也可点左栏「安装驱动」手动触发）。
 只装了部分驱动也能用对应类型，未装的类型在连接时报友好提示。

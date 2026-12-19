@@ -56,6 +56,7 @@ import { VERSION, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { sdkCopies, sdkOriginNote } from "./sdk-origin.js";
 import { createGroupRouterModelDirectory } from "./group-router-models.js";
 import { ApprovalRulesStore } from "./core/runtime/approval-rules.js";
+import { resolveServerLang, type ServerLang } from "./core/runtime/i18n.js";
 import { BackgroundTaskService } from "./background-task-service.js";
 import { CoreUiBridges } from "./core-ui-bridge-adapter.js";
 import { ClientStateStore } from "./client-state.js";
@@ -804,6 +805,18 @@ canvasTriggerRunner = canvasTriggerRunnerInstance;
 const clientTerminals = new ClientTerminalRegistry(CWD);
 const headlessBrowser = new HeadlessBrowserFallback();
 
+/**
+ * 界面语言：优先取第一个已连接客户端声明的语言，否则回落到服务器启动语言。
+ * 服务端可见文案（调度回执、插件授权、MCP 提示）与界面同语言。
+ */
+function uiLang(): ServerLang {
+	for (const cid of clientEngines.keys()) {
+		const lang = service.get(cid)?.getLang?.();
+		if (lang) return lang;
+	}
+	return resolveServerLang(resolveConfigEnv("locale", "KEEL_LOCALE")?.trim() || "zh");
+}
+
 const { scheduler, pushNoticeToAll } = createSchedulerRuntime({
 	wss,
 	dataDir: DATA_DIR,
@@ -813,10 +826,12 @@ const { scheduler, pushNoticeToAll } = createSchedulerRuntime({
 	canvas: canvasOrchestrator,
 	getPiServiceInstance: () => piServiceInstance,
 	notificationService,
+	lang: uiLang,
 });
 
 const mcpProjects = new McpProjectRuntimeRegistry({
 	dataDir: DATA_DIR,
+	lang: uiLang,
 	isProjectInUse: (cwd) => {
 		const key = (value: string) => (process.platform === "win32" ? resolve(value).toLowerCase() : resolve(value));
 		return activeEngines().some((svc) => svc.mcpProjectCwds?.().some((project) => key(project) === key(cwd)));

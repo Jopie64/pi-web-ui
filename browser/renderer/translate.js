@@ -260,18 +260,20 @@
 			progress.total += segments.length;
 			function pump() {
 				if (next >= segments.length || token !== runToken) return;
-				translateNodes(segments[next++], target, token).then(
-					function () {
-						if (token !== runToken) return;
-						progress.done += 1;
-					},
-					function (err) {
-						if (token !== runToken) return;
-						progress.done += 1;
-						progress.failed += 1;
-						logError(err);
-					},
-				).then(pump);
+				translateNodes(segments[next++], target, token)
+					.then(
+						function () {
+							if (token !== runToken) return;
+							progress.done += 1;
+						},
+						function (err) {
+							if (token !== runToken) return;
+							progress.done += 1;
+							progress.failed += 1;
+							logError(err);
+						},
+					)
+					.then(pump);
 			}
 			pump();
 		}, 700);
@@ -333,8 +335,7 @@
 		if (pill && pill.host.isConnected) return pill;
 		var host = document.createElement("div");
 		host.id = "pi-translate-pill-host";
-		host.style.cssText =
-			"all:initial;position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483000;";
+		host.style.cssText = "all:initial;position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483000;";
 		var shadow = host.attachShadow({ mode: "open" });
 		var style = document.createElement("style");
 		style.textContent = [
@@ -431,10 +432,15 @@
 
 	/** 页面自己声明的语言（lang / content-language）。读不到就不猜——不乱弹提示。 */
 	function detectLanguage() {
-		var lang = String(document.documentElement.getAttribute("lang") || "").trim().toLowerCase();
+		var lang = String(document.documentElement.getAttribute("lang") || "")
+			.trim()
+			.toLowerCase();
 		if (!lang) {
 			var meta = document.querySelector('meta[http-equiv="content-language" i]');
-			if (meta) lang = String(meta.getAttribute("content") || "").trim().toLowerCase();
+			if (meta)
+				lang = String(meta.getAttribute("content") || "")
+					.trim()
+					.toLowerCase();
 		}
 		if (!lang) return "";
 		return lang.split(/[-_]/)[0];

@@ -14,7 +14,11 @@
 			"default": "./src/index.ts"
 		}
 	},
-	"files": ["src/", "android/", "tsconfig.json"],
+	"files": [
+		"src/",
+		"android/",
+		"tsconfig.json"
+	],
 	"scripts": {
 		"typecheck": "tsc --project tsconfig.json"
 	},

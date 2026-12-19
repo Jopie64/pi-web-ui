@@ -59,9 +59,7 @@ export function ConnectionScreen({ initialError = "", saved, onConnect, onRetry 
 		const progressHandle = LocalEngine.addListener("progress", ({ step, done, total }) => {
 			if (!active) return;
 			const percent = total > 0 ? Math.round((done / total) * 100) : 0;
-			setEngineProgress(
-				step === "verify" ? `校验分卷… ${percent}%` : `已解压 ${(done / 1048576).toFixed(0)} MB`,
-			);
+			setEngineProgress(step === "verify" ? `校验分卷… ${percent}%` : `已解压 ${(done / 1048576).toFixed(0)} MB`);
 		});
 		return () => {
 			active = false;

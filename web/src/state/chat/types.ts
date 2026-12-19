@@ -351,6 +351,7 @@ export interface ChatState {
 		hosts?: string[];
 		models?: string[];
 		reason?: string;
+		reasonEn?: string;
 		grantedAt: number;
 		session?: boolean;
 	}[];
@@ -362,6 +363,7 @@ export interface ChatState {
 		hosts?: string[];
 		models?: string[];
 		reason?: string;
+		reasonEn?: string;
 	}[];
 	dshPresets: { presets: UiAgentPreset[]; defaultPreset: string } | null;
 	dshPermission: { options: DshPermissionOption[]; defaultPreset: string } | null;
@@ -672,6 +674,7 @@ export type Action =
 				hosts?: string[];
 				models?: string[];
 				reason?: string;
+				reasonEn?: string;
 				grantedAt: number;
 				session?: boolean;
 			}[];
@@ -685,6 +688,7 @@ export type Action =
 				hosts?: string[];
 				models?: string[];
 				reason?: string;
+				reasonEn?: string;
 			};
 	  }
 	| { type: "plugin_permission_resolved"; id: string }

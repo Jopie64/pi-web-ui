@@ -48,8 +48,7 @@ void ipcRenderer
 		// 请求凭据、厂商地址与其它标签页的内容都不会沿这条桥回到页面。
 		contextBridge.exposeInMainWorld("__piTranslate", {
 			version: 1,
-			translate: (texts: unknown, target?: unknown) =>
-				ipcRenderer.invoke("pi-browser:translate", { texts, target }),
+			translate: (texts: unknown, target?: unknown) => ipcRenderer.invoke("pi-browser:translate", { texts, target }),
 			// 目标语言与「自动提示是否要翻译」的开关（只读，页面无权改）
 			config: () => ipcRenderer.invoke("pi-browser:translate-config"),
 		});

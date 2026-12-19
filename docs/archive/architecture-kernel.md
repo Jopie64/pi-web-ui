@@ -169,9 +169,10 @@ pi-web-ui"），公网绑定场景不该把本机路径吐给任何人。要路�
 - 为什么是 pid 文件而不是 `flock`：Node 标准库没有跨平台文件锁，Windows 上根本没有 `flock(2)`；
   pid 文件 + `process.kill(pid, 0)` 是常驻进程的通用做法，崩溃后不留死锁（死进程探活即失败）。
 - **陈旧接管**：进程已死 / 锁文件是坏 JSON / `startedAt` 超过 7 天 → 直接接管。测试覆盖在
-  `tests/unit/instance-lock.test.ts`。
-- 已知边界：pid 被系统回收后可能误判"还活着"。此时宁可拒绝启动也不双写，并给出
-  `--data-dir` / 停掉另一个 / 环境变量三条出路。
+  `shared/instance-lock.test.ts`。
+- 已知边界：pid 被系统回收后可能误判"还活着"。Linux/Android 上会比对 `/proc/<pid>/stat` 的
+  进程启动时刻（明显晚于锁的写入时间即判定 pid 已复用），读不到时用开机时间兜底；
+  仍读不懂时宁可拒绝启动也不双写，并给出 `--data-dir` / 停掉另一个 / 环境变量三条出路。
 
 ## 7. 运维与排障
 

@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import type { Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { decodeText } from "./text-sniff.js";
@@ -54,6 +55,24 @@ export interface DiscoverSkillsOptions {
 
 /** YAML 块标量标记（`>` / `|` 可带 `-` / `+` 尾缀），值本身不是描述文本。 */
 const BLOCK_SCALAR_MARKER = /^[>|][-+]?$/;
+
+type DirentKind = "directory" | "file" | "other";
+
+/**
+ * Dirent 的目标类型。Windows 的 junction / 符号链接在 readdir 里既不是 directory 也不是 file，
+ * 只信 Dirent 会漏掉整棵技能目录；链接就跟随 stat 目标（同 session-parser 的先例）。
+ */
+function direntKind(entry: Dirent, parentDir: string): DirentKind {
+	if (entry.isDirectory()) return "directory";
+	if (entry.isFile()) return "file";
+	if (!entry.isSymbolicLink()) return "other";
+	try {
+		const stats = statSync(join(parentDir, entry.name));
+		if (stats.isDirectory()) return "directory";
+		if (stats.isFile()) return "file";
+	} catch {}
+	return "other";
+}
 
 export function parseSkillFrontmatter(
 	content: string,
@@ -214,15 +233,16 @@ export function getMultiAgentSkillCandidateDirs(opts: DiscoverSkillsOptions): Sk
 			try {
 				const entries = readdirSync(npmRoot, { withFileTypes: true });
 				for (const entry of entries) {
-					if (!entry.isDirectory()) continue;
+					if (direntKind(entry, npmRoot) !== "directory") continue;
 					if (!entry.name.startsWith("@")) {
 						add(join(npmRoot, entry.name, "skills"), "npm", "package", 0);
 					} else {
 						try {
-							const subEntries = readdirSync(join(npmRoot, entry.name), { withFileTypes: true });
+							const scopeDir = join(npmRoot, entry.name);
+							const subEntries = readdirSync(scopeDir, { withFileTypes: true });
 							for (const sub of subEntries) {
-								if (sub.isDirectory()) {
-									add(join(npmRoot, entry.name, sub.name, "skills"), "npm", "package", 0);
+								if (direntKind(sub, scopeDir) === "directory") {
+									add(join(scopeDir, sub.name, "skills"), "npm", "package", 0);
 								}
 							}
 						} catch {}
@@ -289,8 +309,9 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 			const entries = readdirSync(candidate.path, { withFileTypes: true });
 			for (const entry of entries) {
 				if (entry.name.startsWith(".")) continue;
+				const kind = direntKind(entry, candidate.path);
 
-				if (entry.isDirectory()) {
+				if (kind === "directory") {
 					const skillMd = join(candidate.path, entry.name, "SKILL.md");
 					if (existsSync(skillMd)) {
 						try {
@@ -314,9 +335,10 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 						} catch {}
 					} else {
 						try {
-							const subEntries = readdirSync(join(candidate.path, entry.name), { withFileTypes: true });
+							const groupDir = join(candidate.path, entry.name);
+							const subEntries = readdirSync(groupDir, { withFileTypes: true });
 							for (const sub of subEntries) {
-								if (!sub.isDirectory() || sub.name.startsWith(".")) continue;
+								if (sub.name.startsWith(".") || direntKind(sub, groupDir) !== "directory") continue;
 								const nestedMd = join(candidate.path, entry.name, sub.name, "SKILL.md");
 								if (existsSync(nestedMd)) {
 									try {
@@ -342,7 +364,7 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 							}
 						} catch {}
 					}
-				} else if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "README.md") {
+				} else if (kind === "file" && entry.name.endsWith(".md") && entry.name !== "README.md") {
 					const filePath = join(candidate.path, entry.name);
 					const base = basename(entry.name, ".md");
 					try {

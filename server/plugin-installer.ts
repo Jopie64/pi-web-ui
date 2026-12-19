@@ -402,11 +402,15 @@ export class PluginInstaller {
 export interface PluginInstallConfirmationDeps {
 	permGrants?: {
 		has: (pluginId: string, family: "net", scope?: { host?: string }) => boolean;
-		grant: (pluginId: string, family: "net", opts?: { hosts?: string[]; reason?: string; remember?: boolean }) => void;
+		grant: (
+			pluginId: string,
+			family: "net",
+			opts?: { hosts?: string[]; reason?: string; reasonEn?: string; remember?: boolean },
+		) => void;
 	};
 	permissionRequester?: (
 		pluginId: string,
-		req: { family: "net"; hosts?: string[]; reason?: string },
+		req: { family: "net"; hosts?: string[]; reason?: string; reasonEn?: string },
 	) => Promise<{ ok: boolean; remember?: boolean }>;
 	onGrantsChanged?: () => void;
 }
@@ -425,11 +429,13 @@ export async function confirmPluginInstall(
 		family: "net",
 		hosts: ["github.com"],
 		reason: `安装确认：将安装/更新以下插件（id ← source）：\n${list}\n拒绝或 120 秒未确认则不安装。`,
+		reasonEn: `Install confirmation: the following plugins will be installed/updated (id ← source):\n${list}\nDeny or no answer within 120 seconds means nothing is installed.`,
 	});
 	if (ans.ok && ans.remember && deps.permGrants) {
 		deps.permGrants.grant("plugin-installer", "net", {
 			hosts: ["github.com"],
 			reason: "插件安装/更新确认",
+			reasonEn: "Plugin install/update confirmation",
 			remember: true,
 		});
 		deps.onGrantsChanged?.();

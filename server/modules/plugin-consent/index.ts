@@ -129,6 +129,7 @@ export function createPluginConsentState(deps: PluginConsentDeps): {
 				...(req.hosts ? { hosts: req.hosts } : {}),
 				...(req.models ? { models: req.models } : {}),
 				...(req.reason ? { reason: req.reason } : {}),
+				...(req.reasonEn ? { reasonEn: req.reasonEn } : {}),
 			});
 			for (const client of wss.clients) {
 				if (client.readyState === WebSocket.OPEN) {

@@ -17,6 +17,7 @@
  * 状态机只碰「什么时候、跑到哪、下一轮」；用户可见文案在 `scheduler-notices.ts`，
  * 投递策略在 `scheduler-delivery.ts`，引擎接线在 `scheduler-executor.ts`。
  */
+import { pick, isZh } from "./i18n.js";
 import { armDelay } from "./plugin-schedule.js";
 import { createSchedulerRunScope, type SchedulerRunScope } from "./scheduler-run-scope.js";
 import { Scope } from "../shared/scope.js";
@@ -230,6 +231,7 @@ export class SchedulerStore {
 	/** 变更与落盘的串行链（见 commit）。 */
 	private chain: Promise<unknown> = Promise.resolve();
 
+	private readonly lang: () => string;
 	private readonly maxConcurrentRuns: number;
 	private readonly maxRunMs: number;
 	private readonly maxTasks: number;
@@ -241,6 +243,8 @@ export class SchedulerStore {
 			validateTask?: (task: SchedulerTask) => void;
 			onChange?: () => void;
 			notify?: (level: "info" | "warning" | "error", text: string, textEn?: string) => void;
+			/** 写进运行记录的错误串的语言（面板原样展示）；缺省按中文（旧行为）。 */
+			lang?: () => string;
 			onTaskRemoved?: (taskId: string) => void;
 			/** 同一时刻允许并发执行的定时任务上限（默认 3，防止整点并发打爆资源）。 */
 			maxConcurrentRuns?: number;
@@ -252,6 +256,7 @@ export class SchedulerStore {
 			beforePersist?: () => void;
 		} = {},
 	) {
+		this.lang = () => opts.lang?.() ?? "zh";
 		this.maxConcurrentRuns =
 			typeof opts.maxConcurrentRuns === "number" &&
 			Number.isFinite(opts.maxConcurrentRuns) &&
@@ -867,14 +872,18 @@ export class SchedulerStore {
 
 	async runNow(id: string): Promise<SchedulerExecutorResult> {
 		const task = this.tasks.get(id);
-		if (!task) return { ok: false, error: "任务不存在" };
-		if (this.running.has(id)) return { ok: false, error: "任务正在执行中" };
+		if (!task) return { ok: false, error: pick(this.lang(), "任务不存在", "Task not found") };
+		if (this.running.has(id)) return { ok: false, error: pick(this.lang(), "任务正在执行中", "Task is running") };
 		// 并发上限是**资源边界**，不能因为「是用户点的」就绕过：否则连点多个任务就把
 		// 「3 个一轮」变成无上限并发（引擎进程 / 模型计费都会被打爆）。
 		if (this.running.size >= this.maxConcurrentRuns) {
 			return {
 				ok: false,
-				error: `并发上限已满（最多 ${this.maxConcurrentRuns} 个任务同时执行），请等其中一轮结束再试`,
+				error: pick(
+					this.lang(),
+					`并发上限已满（最多 ${this.maxConcurrentRuns} 个任务同时执行），请等其中一轮结束再试`,
+					`Concurrency limit reached (at most ${this.maxConcurrentRuns} tasks run at once); wait for one to finish and try again`,
+				),
 			};
 		}
 		return this.track(this.fire(id, true));
@@ -882,7 +891,7 @@ export class SchedulerStore {
 
 	private async fire(id: string, manual: boolean, triggerAt?: number): Promise<SchedulerExecutorResult> {
 		const task = this.tasks.get(id);
-		if (!task) return { ok: false, error: "任务不存在" };
+		if (!task) return { ok: false, error: pick(this.lang(), "任务不存在", "Task not found") };
 		const executor = this.opts.executor;
 		const startedAt = Date.now();
 		// occurrence 与 startedAt 必须同一次 save 落盘：分开写就会出现「记了开始、没记 identity」的窗口。
@@ -951,7 +960,8 @@ export class SchedulerStore {
 			// 触发前本来就没有相位（例如暂停中的任务被手动跑）时才清掉。
 			if (prevNextFire === null) this.nextFire.delete(id);
 			this.scheduleNextTimer();
-			if (!startFailure) return { ok: false, error: "任务已被删除，本次未执行" };
+			if (!startFailure)
+				return { ok: false, error: pick(this.lang(), "任务已被删除，本次未执行", "Task was deleted; it did not run") };
 			this.reportFailure(startFailure);
 			const persistError = `Failed to persist scheduled-task start: ${String(startFailure)}`;
 			this.announce(triggerFailedNotice(task, manual, persistError));
@@ -963,10 +973,20 @@ export class SchedulerStore {
 		// 旧实现在预算到点就伪造一个「超时」并释放槽位，而执行器根本不看 signal，同一任务于是可以两轮并飞。
 		try {
 			if (!executor) {
-				result = { ok: false, error: "调度器执行器未接入（当前引擎不支持定时任务）" };
+				result = {
+					ok: false,
+					error: pick(
+						this.lang(),
+						"调度器执行器未接入（当前引擎不支持定时任务）",
+						"Scheduler executor not wired (this engine does not support scheduled tasks)",
+					),
+				};
 			} else if (run.signal.aborted) {
 				// 落盘这一小段时间里调度器已经停了（或任务被删）：不再开新工作，但仍留下一条终态记录。
-				result = { ok: false, error: "任务已中止（调度器已停止）" };
+				result = {
+					ok: false,
+					error: pick(this.lang(), "任务已中止（调度器已停止）", "Task aborted (scheduler stopped)"),
+				};
 			} else {
 				result = await run.wait(
 					Promise.resolve().then(() => executor({ ...task }, { signal: run.signal })),
@@ -980,11 +1000,13 @@ export class SchedulerStore {
 		}
 		// 预算到点后执行器自己报了失败：把「超时」和它自己的原因一起写进记录，不只留一句「任务已中止」。
 		if (run.budgetExceeded && !result.ok) {
+			const zh = isZh(this.lang());
+			const timeout = zh
+				? `执行超时（超过 ${formatBudget(budgetMs, "zh")}，已请求停止）`
+				: `Run timed out (exceeded ${formatBudget(budgetMs, "en")}; stop requested)`;
 			result = {
 				...result,
-				error: [`执行超时（超过 ${formatBudget(budgetMs, "zh")}，已请求停止）`, result.error ?? ""]
-					.filter(Boolean)
-					.join("："),
+				error: [timeout, result.error ?? ""].filter(Boolean).join(zh ? "：" : ": "),
 			};
 		}
 		const durationMs = Date.now() - startedAt;
@@ -1121,7 +1143,7 @@ export class SchedulerStore {
 	private markOneShotMissed(id: string, slot: number): void {
 		const task = this.tasks.get(id);
 		if (!task) return;
-		const run = missedRunRecord(task, slot);
+		const run = missedRunRecord(task, slot, this.lang());
 		const next = new Map(this.tasks);
 		next.set(
 			id,
@@ -1168,7 +1190,7 @@ export class SchedulerStore {
 		for (const task of pending) {
 			const lost = task.occurrence!;
 			this.announce(interruptedRunNotice(task, lost));
-			const run = lostRunRecord(task, lost);
+			const run = lostRunRecord(task, lost, this.lang());
 			const { occurrence: _lost, ...rest } = task;
 			next.set(task.id, {
 				...rest,
@@ -1187,7 +1209,7 @@ export class SchedulerStore {
  *
  * `at` 用计划槽位而不是「补记时刻」：这一轮本来该在那一刻跑。
  */
-function lostRunRecord(task: StoredTask, lost: SchedulerOccurrence): SchedulerRunRecord {
+function lostRunRecord(task: StoredTask, lost: SchedulerOccurrence, lang: string): SchedulerRunRecord {
 	return {
 		at: lost.scheduledFor,
 		ok: false,
@@ -1198,12 +1220,12 @@ function lostRunRecord(task: StoredTask, lost: SchedulerOccurrence): SchedulerRu
 		...(task.graphId ? { graphId: task.graphId } : {}),
 		// 手动彩排也要带标记：否则补记的这条会被当成一次计划内运行，重启相位就从手动时刻往后推。
 		...(lost.manual ? { manual: true as const } : {}),
-		error: SCHEDULER_LOST_RUN_ERROR,
+		error: pick(lang, SCHEDULER_LOST_RUN_ERROR, "Outcome unknown (process interrupted without a final record)"),
 	};
 }
 
 /** 一次性任务错过槽位的终态记录：`at` 用原计划时刻，不拿补记时刻冒充。 */
-function missedRunRecord(task: StoredTask, slot: number): SchedulerRunRecord {
+function missedRunRecord(task: StoredTask, slot: number, lang: string): SchedulerRunRecord {
 	return {
 		at: slot,
 		ok: false,
@@ -1212,7 +1234,7 @@ function missedRunRecord(task: StoredTask, slot: number): SchedulerRunRecord {
 		scheduledFor: slot,
 		...(task.target ? { target: task.target } : {}),
 		...(task.graphId ? { graphId: task.graphId } : {}),
-		error: SCHEDULER_MISSED_RUN_ERROR,
+		error: pick(lang, SCHEDULER_MISSED_RUN_ERROR, "Missed trigger (one-shot tasks are not caught up after downtime)"),
 	};
 }
 

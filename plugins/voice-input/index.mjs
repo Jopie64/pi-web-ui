@@ -42,6 +42,7 @@ export function whisperLang(lang) {
 	if (l.startsWith("ru")) return "ru";
 	if (l.startsWith("it")) return "it";
 	if (l.startsWith("pt")) return "pt";
+	if (l.startsWith("tr")) return "tr";
 	return "";
 }
 
@@ -51,6 +52,7 @@ export const DEFAULT_INITIAL_PROMPTS = {
 	en: "This is a sentence in English. Please transcribe it accurately.",
 	ja: "以下は日本語の文です。正確に書き起こしてください。",
 	ko: "다음은 한국어 문장입니다. 정확하게 받아써 주세요.",
+	ru: "Это предложение на русском языке. Пожалуйста, расшифруйте его точно.",
 };
 
 export function resolveInitialPrompt(lang, cfg = {}) {
@@ -62,7 +64,7 @@ export function resolveInitialPrompt(lang, cfg = {}) {
 		if (v.startsWith("trad")) return DEFAULT_INITIAL_PROMPTS["zh-traditional"];
 		return DEFAULT_INITIAL_PROMPTS.zh;
 	}
-	for (const k of ["en", "ja", "ko"]) if (l.startsWith(k)) return DEFAULT_INITIAL_PROMPTS[k];
+	for (const k of ["en", "ja", "ko", "ru"]) if (l.startsWith(k)) return DEFAULT_INITIAL_PROMPTS[k];
 	return "";
 }
 
@@ -78,6 +80,7 @@ export function whisperFullLang(lang) {
 	if (l.startsWith("ru")) return "russian";
 	if (l.startsWith("it")) return "italian";
 	if (l.startsWith("pt")) return "portuguese";
+	if (l.startsWith("tr")) return "turkish";
 	return "";
 }
 

@@ -10,6 +10,7 @@ export interface PermissionGrant {
 	hosts?: string[];
 	models?: string[];
 	reason?: string;
+	reasonEn?: string;
 	grantedAt: number;
 }
 
@@ -103,7 +104,7 @@ export class PluginPermissionStore {
 	grant(
 		pluginId: string,
 		family: PermissionFamily,
-		opts?: { hosts?: unknown; models?: unknown; reason?: string; remember?: boolean },
+		opts?: { hosts?: unknown; models?: unknown; reason?: string; reasonEn?: string; remember?: boolean },
 	): Promise<void> {
 		if (!PluginPermissionStore.validId(pluginId)) throw new Error(`非法插件 id：${pluginId}`);
 		if (family !== "net" && family !== "llm") throw new Error(`不支持的能力族：${String(family)}`);
@@ -113,6 +114,9 @@ export class PluginPermissionStore {
 			...(family === "net" && normalizeHosts(opts?.hosts) ? { hosts: normalizeHosts(opts?.hosts) } : {}),
 			...(family === "llm" && normalizeModels(opts?.models) ? { models: normalizeModels(opts?.models) } : {}),
 			...(typeof opts?.reason === "string" && opts.reason.trim() ? { reason: opts.reason.trim().slice(0, 200) } : {}),
+			...(typeof opts?.reasonEn === "string" && opts.reasonEn.trim()
+				? { reasonEn: opts.reasonEn.trim().slice(0, 200) }
+				: {}),
 			grantedAt: Date.now(),
 		};
 		if (opts?.remember === true) {

@@ -121,13 +121,19 @@ export async function normalizeMaterials(
  * 刻意做成**极小形态**：材料 ≤3 且全是可寻址文件时只出一行（10~20 tokens），
  * 数量多才升级成清单块。别在这里加格式、加字段说明——AI 只需要路径。
  */
-export function describeMaterials(materials: readonly MaterialRef[]): string {
+/** 零依赖写法（与 `tool-manager.ts` 同口径）：自己比 `lang === "zh"`，缺省中文。 */
+export function describeMaterials(materials: readonly MaterialRef[], lang = "zh"): string {
 	if (materials.length === 0) return "";
+	const zh = lang === "zh";
 	if (materials.length <= 3) {
-		return `材料：${materials.map((m) => m.ref).join("、")}`;
+		return zh
+			? `材料：${materials.map((m) => m.ref).join("、")}`
+			: `Materials: ${materials.map((m) => m.ref).join(", ")}`;
 	}
 	const lines = materials.map((m) => `- ${m.kind}: ${m.ref}`);
-	return ["【材料（动手前先读，不要凭印象改）】", ...lines].join("\n");
+	return zh
+		? ["【材料（动手前先读，不要凭印象改）】", ...lines].join("\n")
+		: ["[Materials — read them before acting; do not edit from memory]", ...lines].join("\n");
 }
 
 export interface DeliveryContext {

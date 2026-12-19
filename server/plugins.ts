@@ -378,6 +378,7 @@ export interface PluginHost {
 		hosts?: string[];
 		models?: string[];
 		reason?: string;
+		reasonEn?: string;
 	}): Promise<boolean>;
 	conversations: {
 		list(): Array<PluginConversationListItem> | Promise<Array<PluginConversationListItem>>;
@@ -2242,7 +2243,13 @@ export class PluginManager {
 	permissionRequester:
 		| ((
 				pluginId: string,
-				req: { family: PermissionFamily; hosts?: string[]; models?: string[]; reason?: string },
+				req: {
+					family: PermissionFamily;
+					hosts?: string[];
+					models?: string[];
+					reason?: string;
+					reasonEn?: string;
+				},
 		  ) => Promise<{ ok: boolean; remember: boolean }>)
 		| undefined = undefined;
 	onPermGrantsChanged: (() => void) | undefined = undefined;
@@ -3945,6 +3952,10 @@ export class PluginManager {
 					typeof (req as { reason?: unknown }).reason === "string"
 						? String((req as { reason?: string }).reason).slice(0, 200)
 						: undefined;
+				const reasonEn =
+					typeof (req as { reasonEn?: unknown }).reasonEn === "string"
+						? String((req as { reasonEn?: string }).reasonEn).slice(0, 200)
+						: undefined;
 				if (family === "net" && hosts!.every((h) => netAllow.some((entry) => h === entry || h.endsWith(`.${entry}`))))
 					return true;
 				if (family === "net" && hosts!.every((h) => self.permGrants.has(info.id, "net", { host: h }))) return true;
@@ -3958,13 +3969,20 @@ export class PluginManager {
 						...(hosts ? { hosts } : {}),
 						...(models ? { models } : {}),
 						...(reason ? { reason } : {}),
+						...(reasonEn ? { reasonEn } : {}),
 					});
 				} catch {
 					return false;
 				}
 				if (!ans?.ok) return false;
 				try {
-					await self.permGrants.grant(info.id, family, { hosts, models, reason, remember: ans.remember === true });
+					await self.permGrants.grant(info.id, family, {
+						hosts,
+						models,
+						reason,
+						reasonEn,
+						remember: ans.remember === true,
+					});
 				} catch (err) {
 					console.error(`[plugin:${info.id}] permission grant failed:`, err);
 					return false;
