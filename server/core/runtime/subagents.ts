@@ -111,7 +111,6 @@ export interface SubagentSnapshot extends SubagentActivity {
 		error?: string;
 	};
 }
-
 export interface SubagentToolHost {
 	completeSubagent?(
 		selfId: string,
@@ -180,14 +179,11 @@ export interface SubagentToolHost {
 	finalizeSubagentWorktree?(convId: string): Promise<void>;
 	lang?: () => ServerLang;
 }
-
 export function subagentTitle(prompt: string): string {
 	const line = prompt.split("\n")[0]?.trim() ?? "";
 	return line.length > 40 ? `${line.slice(0, 40)}…` : line;
 }
-
 export { withSubagentOwner } from "./subagent-owner.js";
-
 export const SUBAGENT_ACTIONS = [
 	"spawn",
 	"complete",
@@ -209,9 +205,9 @@ export type SubagentAction = (typeof SUBAGENT_ACTIONS)[number];
 
 /** Compact action signature: the single place documenting parameters, so field schemas stay prose-free. */
 export const MANAGEMENT_ACTION_SIGNATURE =
-	"spawn(prompt,type?,key? | tasks[{key,prompt,type?,template?,model?,thinking?,isolation?,persist?,notifyOnDone?}]) | " +
+	"spawn(prompt,type?,key?,engine? | tasks[{key,prompt,type?,template?,model?,thinking?,isolation?,persist?,notifyOnDone?,engine?}]) | " +
 	"steer/answer(runId,message,requestId?) | complete(summary,evidence{files?,commands?,none?,blocked?}) | consult(message) | " +
-	"escalate(runId,requestId) | get_result/stop/resume(runId,message?) | wait_all/dismiss(runIds? keys accepted) | " +
+	"escalate(runId,requestId) | get_result/stop/resume(runId,message?) | wait_all/dismiss(runIds?) | " +
 	"handoff(toRunId,payload) | list(kind?) | templates";
 
 /**
@@ -318,7 +314,7 @@ export function makeSubagentTool(
 			? host.listTemplates().find((t) => t.name === spec.templateName)
 			: undefined;
 		const securityMode = resolveSecurityMode(spec.type, matchedTemplate);
-		const extra = buildSpawnExtra(securityMode, spec.sessionDir) as SubagentSpawnExtra | undefined;
+		const extra = buildSpawnExtra(securityMode, spec.sessionDir, spec.engine) as SubagentSpawnExtra | undefined;
 		const spawnArgs: [
 			string,
 			string,
@@ -465,13 +461,14 @@ export function makeSubagentTool(
 						isolation: Type.Optional(Type.String({ enum: ["worktree", "none"] })),
 						persist: Type.Optional(Type.Boolean()),
 						notifyOnDone: Type.Optional(Type.Unsafe<boolean | "manual">({ type: ["boolean", "string"] })),
+						engine: Type.Optional(Type.String()),
 						cwd: Type.Optional(Type.String()),
 						sessionDir: Type.Optional(Type.String()),
 					}),
 				),
 			),
 			brief: Type.Optional(delegationBriefSchema),
-			message: Type.Optional(Type.String({ description: "Steer/consult/answer text." })),
+			message: Type.Optional(Type.String({ description: "Message." })),
 			summary: Type.Optional(Type.String()),
 			evidence: Type.Optional(
 				Type.Object({
@@ -486,11 +483,12 @@ export function makeSubagentTool(
 			runIds: Type.Optional(Type.Array(Type.String())),
 			toRunId: Type.Optional(Type.String()),
 			requestId: Type.Optional(Type.String()),
-			type: Type.Optional(Type.String({ description: "Role/template (explore, implement, review, general)." })),
+			type: Type.Optional(Type.String({ description: "Role/template." })),
 			template: Type.Optional(Type.String()),
 			model: Type.Optional(Type.String()),
 			thinking: Type.Optional(Type.String({ enum: [...THINKING_LEVELS] })),
 			notifyOnDone: Type.Optional(Type.Unsafe<boolean | "manual">({ type: ["boolean", "string"] })),
+			engine: Type.Optional(Type.String()),
 			cwd: Type.Optional(Type.String()),
 			sessionDir: Type.Optional(Type.String()),
 			persist: Type.Optional(Type.Boolean()),
@@ -679,6 +677,7 @@ export function makeSubagentTool(
 									model: p.model,
 									thinking: p.thinking,
 									isolation: p.isolation,
+									engine: p.engine,
 									cwd: p.cwd,
 									sessionDir: p.sessionDir,
 									persist: p.persist,
@@ -798,7 +797,8 @@ export function makeSubagentTool(
 					const subagentType = single.type;
 					const matchedTemplate = templateName ? host.listTemplates().find((t) => t.name === templateName) : undefined;
 					const securityMode = resolveSecurityMode(subagentType, matchedTemplate);
-					const extra = buildSpawnExtra(securityMode, single.sessionDir) as SubagentSpawnExtra | undefined;
+					const extra = buildSpawnExtra(securityMode, single.sessionDir, single.engine) as
+						SubagentSpawnExtra | undefined;
 
 					try {
 						const spawnArgs: [

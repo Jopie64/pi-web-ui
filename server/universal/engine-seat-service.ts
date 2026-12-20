@@ -96,6 +96,8 @@ export abstract class EngineSeatService implements EngineService {
 	onQuit?: () => boolean;
 	onRunEvent?: (event: PluginRunEvent) => void;
 	onConversationChanged?: () => void;
+	/** 跨引擎子代理完成通知：父对话在别的引擎（pi）时，交给宿主桥投递。 */
+	crossEngineDeliver?: (parentId: string, text: string) => Promise<boolean> | boolean;
 
 	constructor(opts: EngineSeatServiceOptions) {
 		this.cwd = opts.cwd;
@@ -134,6 +136,7 @@ export abstract class EngineSeatService implements EngineService {
 				onQuit: () => this.onQuit?.() ?? false,
 				onRunEvent: (event) => this.onRunEvent?.(event),
 				onConversationChanged: () => this.onConversationChanged?.(),
+				crossEngineDeliver: this.crossEngineDeliver,
 				elsewhere: () => listSeatElsewhere(this.sessions, clientId),
 				isHeldElsewhere: (convId) => isSeatHeldByOther(this.sessions, clientId, convId),
 				schedulerStore: () => this.schedulerStore,

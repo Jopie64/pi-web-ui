@@ -379,6 +379,8 @@ export class UniversalSession implements DispatchSession {
 	private readonly driverFactory?: DriverFactory;
 	private onRunEvent?: (event: PluginRunEvent) => void;
 	private onConversationChanged?: () => void;
+	/** 跨引擎子代理完成通知：父对话不在本引擎时交给宿主桥（pi 的运行时）。 */
+	private readonly crossEngineDeliver?: (parentId: string, text: string) => Promise<boolean> | boolean;
 	/**
 	 * 别处持有方投影（宿主注入）：本引擎里**别的席位**还开着的对话。
 	 * 引擎自己那份 `conversations` 帧是逐席位的，没有这张表就永远看不到「同一引擎、另一个页面开着」的会话
@@ -431,6 +433,8 @@ export class UniversalSession implements DispatchSession {
 		onQuit?: () => boolean;
 		onRunEvent?: (event: PluginRunEvent) => void;
 		onConversationChanged?: () => void;
+		/** 跨引擎子代理完成通知：父对话在别的引擎（pi）时，交给宿主桥投递。 */
+		crossEngineDeliver?: (parentId: string, text: string) => Promise<boolean> | boolean;
 		/** 别处持有方投影（宿主注入：本引擎里别的席位还开着的对话）。 */
 		elsewhere?: () => ElsewhereRunning[];
 		/** 这条对话是不是**别的席位**的当前对话（新席位开局不许默默落上去，否则两个页面同时写同一份）。 */
@@ -463,6 +467,7 @@ export class UniversalSession implements DispatchSession {
 		this.onQuit = opts.onQuit;
 		this.onRunEvent = opts.onRunEvent;
 		this.onConversationChanged = opts.onConversationChanged;
+		this.crossEngineDeliver = opts.crossEngineDeliver;
 		this.elsewhereProvider = opts.elsewhere;
 		this.internalMcpUrl = opts.internalMcpUrl;
 		this.askWaiter = createAskUserWaiter({
@@ -489,7 +494,7 @@ export class UniversalSession implements DispatchSession {
 		this.lang = opts.lang ?? "zh";
 		this.subagentNotices = createSubagentNotices({
 			now: () => Date.now(),
-			deliver: (parentId, text) => this.noteConversation(parentId, text),
+			deliver: (parentId, text) => this.deliverSubagentNotice(parentId, text),
 			markNotified: (runId) => this.markSubagentNotified(runId),
 			markNotifyFailed: (runId, reason) => this.markSubagentNotifyFailed(runId, reason),
 			// 会话字段就是本引擎的持久半边：已通知 / 已按终态失败留痕的 run 不再通告。
@@ -3354,6 +3359,19 @@ export class UniversalSession implements DispatchSession {
 
 	private emitConversations(): UniversalConversation[] {
 		const allList = this.sessionConversations(this.cwd);
+		// 跨引擎子代理（父是 pi 会话、cwd 在别的项目）：不在本席位当前 cwd 的列表里，
+		// 也要带进会话帧（summary 的 cwd 用本席位 cwd → 归到父行所在项目），否则左栏整条消失。
+		try {
+			const have = new Set(allList.map((c) => c.id));
+			for (const extra of this.store.listSubagentConversationsAcrossProjects?.() ?? []) {
+				if (have.has(extra.id)) continue;
+				if (!extra.isSubagent || !extra.subagentParentId) continue;
+				// 只捞「父不在通用引擎里」的（跨引擎）；通用引擎原生子会话归它自己项目管。
+				if (/^(uconv-|subconv-)/.test(String(extra.subagentParentId))) continue;
+				allList.push(extra);
+				have.add(extra.id);
+			}
+		} catch {}
 		const listed = allList.filter((c) => {
 			const isStreaming = Boolean(this.activeTurns.has(c.id) || c.subagentStreaming);
 			if (isStreaming || c.pinned || c.isSubagent || c.isEphemeral) return true;
@@ -5223,6 +5241,17 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	/**
+	 * 子代理完成通知的投递口：父对话在本引擎 → 照旧走 noteConversation；
+	 * 父对话在别的引擎（跨引擎子代理：父 id 是 pi 的对话 id）→ 交给宿主桥 `crossEngineDeliver`。
+	 */
+	async deliverSubagentNotice(parentId: string, text: string): Promise<void> {
+		const local = this.conversations.get(parentId) ?? this.resolveConversationAcrossProjects(parentId).conv;
+		if (local || typeof this.crossEngineDeliver !== "function") return this.noteConversation(parentId, text);
+		const handled = await this.crossEngineDeliver(parentId, text);
+		if (handled) return;
+		return this.noteConversation(parentId, text);
+	}
+	/**
 	 * 子代理完成通知的外投口（与 pi 引擎 `ClientRuntime.noteConversation` 同语义、同一个调用契约）：
 	 * 回合在跑 → 排队等本轮收尾（**绝不 abort 用户正在看的那一轮**）；空闲 → 开新一轮。
 	 * 投不进去（对话没了 / 只读 / 已释放）就抛错，让投递方记「未通知」而不是谎报已通知；
@@ -5467,6 +5496,7 @@ export class UniversalSession implements DispatchSession {
 					timestamp: now,
 				},
 			],
+			cwd: targetCwd,
 			isEphemeral: !persist,
 			isSubagent: true,
 			subagentType: effectiveType,
@@ -5478,6 +5508,7 @@ export class UniversalSession implements DispatchSession {
 			subagentNotifyOnDone: shouldAutoNotify(notifyOnDone),
 			subagentTemplate: template,
 			subagentModel: effectiveModel,
+			...(thinkingLevel ? { subagentThinking: thinkingLevel } : {}),
 			stats: this.emptyStats(),
 		};
 
@@ -5505,7 +5536,13 @@ export class UniversalSession implements DispatchSession {
 		return { convId };
 	}
 
-	private async runSubagent(convId: string, subDriver: BaseAgentDriver, prompt: string, cwd: string): Promise<void> {
+	private async runSubagent(
+		convId: string,
+		subDriver: BaseAgentDriver,
+		prompt: string,
+		cwd: string,
+		resumeExisting = false,
+	): Promise<void> {
 		const conv = this.conversations.get(convId);
 		if (!conv) return;
 		const generation = this.projectGeneration;
@@ -5648,7 +5685,8 @@ export class UniversalSession implements DispatchSession {
 		};
 
 		try {
-			if (subDriver.createSession) {
+			// 续跑（continueSubagent）已经 resumeSession 过原会话：别再 createSession 把它顶掉。
+			if (!resumeExisting && subDriver.createSession) {
 				const sid = await subDriver.createSession();
 				conv.driverSessionId = sid;
 			}
@@ -5900,14 +5938,91 @@ export class UniversalSession implements DispatchSession {
 		if (!conv || !conv.isSubagent) {
 			throw new Error(`Subagent ${convId} not found`);
 		}
-		conv.messages.push({
-			id: `u-${Date.now()}-${randomUUID().slice(0, 6)}`,
-			role: "user",
-			content: [{ type: "text", text: message }],
-			timestamp: Date.now(),
-		});
-		conv.updatedAt = Date.now();
-		this.flushSnapshot();
+		// 运行中的子代理：消息进消息表（现有行为，不打断本轮）；已收口的：真的续跑一轮。
+		if (conv.subagentStreaming || this.subagentDrivers.get(convId)) {
+			conv.messages.push({
+				id: `u-${Date.now()}-${randomUUID().slice(0, 6)}`,
+				role: "user",
+				content: [{ type: "text", text: message }],
+				timestamp: Date.now(),
+			});
+			conv.updatedAt = Date.now();
+			this.flushSnapshot();
+			return;
+		}
+		await this.continueSubagent(convId, message);
+	}
+	/**
+	 * 让一条已收口的宿主侧子代理再跑一轮（追加指示 / 继续干活）：
+	 * 新建它自己的 subDriver（有 driverSessionId 就 resumeSession 接回原 ACP 会话），
+	 * 消息作为新用户消息入列，子代理状态回到 running，走同一条 runSubagent 路径与完成通知。
+	 * 不改动父对话的 driver；event 收口后照常 notifySubagentSettled。
+	 */
+	async continueSubagent(convId: string, message: string): Promise<{ convId: string; resumed: boolean }> {
+		const conv = this.conversations.get(convId);
+		if (!conv || !conv.isSubagent) {
+			throw new Error(`Subagent ${convId} not found`);
+		}
+		if (this.disposed || this.switchingProject) throw new Error("session is disposed");
+		if (conv.subagentReadOnly) throw new Error(`Subagent ${convId} is read-only`);
+		if (conv.subagentStreaming || this.subagentDrivers.get(convId))
+			throw new Error(`Subagent ${convId} is still running`);
+		const text = typeof message === "string" ? message : String(message ?? "");
+		if (!text.trim()) throw new Error("continueSubagent requires a message");
+		const targetCwd = conv.cwd ?? this.cwd;
+		assertEngineWorkspaceSupported(this.sandboxes, targetCwd, this.engine);
+		if (!this.driverFactory) throw new Error("this engine cannot continue a finished subagent");
+		const subDriver = this.driverFactory(targetCwd);
+		try {
+			if (conv.subagentModel && typeof subDriver.setModel === "function") {
+				try {
+					await subDriver.setModel(conv.subagentModel);
+				} catch {}
+			}
+			// 思考档位必须原样接回：换档位等于换了请求配置（推理强度/缓存都不再命中），
+			// 续聊就只能白付一遍钱、拿一份和原来不一样的上下文。
+			if (conv.subagentThinking && typeof subDriver.setThinkingLevel === "function") {
+				try {
+					subDriver.setThinkingLevel(conv.subagentThinking);
+				} catch {}
+			}
+			let resumed = false;
+			if (conv.driverSessionId) {
+				// 续跑绝不能换线程：有旧引擎会话就必须严格接回（load/resume 失败直接报错，
+				// 不回落 session/new —— 否则同一份转录会横跨两个引擎线程，旧上下文全丢还看不出来）。
+				if (typeof subDriver.resumeSession !== "function")
+					throw new Error(`this engine cannot resume the finished subagent's session ${conv.driverSessionId}`);
+				await subDriver.resumeSession(conv.driverSessionId, { strict: true });
+				resumed = true;
+			}
+			conv.cwd = conv.cwd ?? targetCwd;
+			const now = Date.now();
+			conv.messages.push({
+				id: `u-${now}-${randomUUID().slice(0, 6)}`,
+				role: "user",
+				content: [{ type: "text", text }],
+				timestamp: now,
+			});
+			conv.updatedAt = now;
+			conv.subagentStreaming = true;
+			conv.subagentState = "running";
+			conv.subagentCanceled = false;
+			conv.subagentError = undefined;
+			// 上一轮已发过的完成通知必须清零：否则 isNoticeSettled 会拦住这一轮的新通知。
+			conv.subagentNotifyAt = undefined;
+			conv.subagentNotifyError = undefined;
+			this.subagentDrivers.set(convId, subDriver);
+			this.flushSnapshot();
+			void this.refreshSessions();
+			void this.runSubagent(convId, subDriver, text, targetCwd, resumed);
+			return { convId, resumed };
+		} catch (err) {
+			if (this.subagentDrivers.get(convId) === subDriver) this.subagentDrivers.delete(convId);
+			try {
+				void subDriver.dispose();
+			} catch {}
+			throw err;
+		}
 	}
 
 	async handoffSubagent(fromRunId: string, toRunId: string, payload: string): Promise<void> {

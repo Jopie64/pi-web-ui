@@ -681,12 +681,21 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 		return "";
 	}
 
-	async resumeSession(sessionId: string): Promise<void> {
+	/**
+	 * 严格恢复（2026-12-20）：开了它之后，存量 sessionId 的 `session/load` / `session/resume`
+	 * 一旦失败就直接报错，绝不回落 `session/new`。
+	 * 只有「继续一个已有子代理」这种不能换线程的场景才开：静默新建会让同一份对话转录
+	 * 横跨两个引擎线程，看起来连续、实际上下文全丢。
+	 */
+	private strictResume = false;
+
+	async resumeSession(sessionId: string, opts?: { strict?: boolean }): Promise<void> {
 		// Same engine session: keep the live connection (that is the point of keepalive).
 		if (this.gen && !this.gen.released && this.gen.slot.sessionId && this.gen.slot.sessionId !== sessionId) {
 			await this.releaseIfLive("superseded");
 		}
 		this.sessionId = sessionId;
+		if (opts && typeof opts === "object" && opts.strict === true) this.strictResume = true;
 	}
 
 	/**
@@ -1219,6 +1228,7 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 				// replays children parent-first, and a new session has none.
 				sink.onSubagentReset?.();
 				let sessionResult: Record<string, any> | undefined;
+				let openExistingError: unknown;
 				if (this.sessionId && canLoadSession) {
 					slot.origin = "replayed";
 					replaying = true;
@@ -1229,6 +1239,7 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 							SESSION_LOAD_TIMEOUT_MS,
 						)) ?? { sessionId: this.sessionId };
 					} catch (err) {
+						openExistingError = err;
 						// 任何失败都回落，不是只有 `-32601`：适配器升级、会话文件被清、换机恢复都会让存量
 						// `sessionId` 失效，一次失败就让这个对话永久不可用是不能接受的。
 						// 只有「方法不存在」是二进制级事实，记下来供后续回合与重放复用（单向）。
@@ -1246,10 +1257,20 @@ export abstract class AcpAgentDriver extends BaseAgentDriver {
 							...sessionParams,
 							sessionId: this.sessionId,
 						})) ?? { sessionId: this.sessionId };
-					} catch {
+					} catch (err) {
+						openExistingError = err;
 						// resume 也失效：降到 session/new，绝不让一轮卡在「引擎会话已经不存在」。
 						sessionResult = undefined;
 					}
+				}
+				if (!sessionResult && this.strictResume && this.sessionId) {
+					// 严格恢复：存量会话拉不回来就停在这里——不许拿 session/new 顶替（会把同一份转录
+					// 劈成两个引擎线程，旧上下文全丢而界面毫无察觉）。
+					const why =
+						openExistingError instanceof Error
+							? openExistingError.message
+							: String(openExistingError ?? "该引擎未广告任何恢复能力");
+					throw new Error(`${this.acpLabel} 无法恢复引擎会话 ${this.sessionId}：${why}（严格模式下不会自动新建会话）`);
 				}
 				if (!sessionResult) {
 					slot.origin = "fresh";

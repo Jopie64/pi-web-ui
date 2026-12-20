@@ -31,6 +31,7 @@ describe("conversation compatibility", () => {
 			"model",
 			"thinking",
 			"notifyOnDone",
+			"engine",
 			"cwd",
 			"sessionDir",
 			"persist",

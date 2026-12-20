@@ -8,6 +8,7 @@ import type { GoalRunPort } from "../contracts/goals.js";
 import type { GoalRunSinks } from "../domains/goals/index.js";
 import type { ServerLang } from "../i18n.js";
 import type { HostFaceFactories } from "./host-faces.js";
+import type { ExternalSubagentBridge } from "./subagent-runtime.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { TerminalManagerLike } from "../engine-service.js";
 import type { CoreMcpProjectsPort } from "../contracts/plugins.js";
@@ -70,6 +71,8 @@ export interface CoreEngineOptions extends HostFaceFactories {
 	agentDir?: string;
 	/** 孤儿运行时过户给新 clientId 时的回调（让宿主把按 clientId 索引的视图/映射一起迁移）。 */
 	onClientAdopted?(oldId: string, newId: string): void;
+	/** 跨引擎子代理桥（宿主注入）：pi 的 conversation 工具 spawn 带 `engine` 参数时把子代理派到别的引擎。 */
+	externalSubagents?: ExternalSubagentBridge;
 	/** 跨引擎同项目并行对话查询（宿主汇总其他引擎的运行者），供 `checkParallelWork` 弹出 UI 并行提醒。 */
 	externalParallelPeers?: (
 		cwd: string,

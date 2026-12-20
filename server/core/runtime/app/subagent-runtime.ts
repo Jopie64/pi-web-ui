@@ -36,6 +36,10 @@ import {
 	sessionIdFromSessionFile,
 } from "../subagent-link.js";
 
+import { createExternalSubagentSupport, type ExternalSubagentBridge } from "./subagent-external.js";
+import { createSubagentSnapshots } from "./subagent-snapshots.js";
+export type { ExternalSubagentBridge };
+
 export interface SubagentRuntimeOptions {
 	runtime: ClientRuntime;
 	sessions: SessionRegistry;
@@ -47,6 +51,8 @@ export interface SubagentRuntimeOptions {
 	findRuntime?: (clientId: string) => ClientRuntime | undefined;
 	/** 跨对话协作（`handoff` 走它的 send 通道）：与 `communicate` 工具同一支宿主。 */
 	communication?: CommunicationHostBundle;
+	/** 跨引擎子代理桥：spawn `engine` 非本引擎时走到它。 */
+	externalSubagents?: ExternalSubagentBridge;
 }
 
 /** 账本状态与协议状态是两套词表：这里是唯一的翻译点（`canceled` 对应「被停掉」）。 */
@@ -69,6 +75,8 @@ export interface SubagentRuntime {
 	rehydrate(onlyParentId?: string): Promise<string[]>;
 	/** 冷恢复：communicate 目标不在内存里时，按账本 + 转录把它挂回来（支持 runId / 转录 uuid）。 */
 	revive(id: string): Promise<Conversation | undefined>;
+	/** 跨引擎子代理挂靠的父对话 id（它们要固定占一行：子行在别的引擎的会话表里，父行不能被历史行顶掉）。 */
+	externalParentIds(): Set<string>;
 }
 
 /**
@@ -84,6 +92,8 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 			...(options.fanoutMax === undefined ? {} : { fanoutMax: options.fanoutMax }),
 			...(options.depthMax === undefined ? {} : { depthMax: options.depthMax }),
 		});
+
+	const external = createExternalSubagentSupport({ runtime, bridge: options.externalSubagents });
 
 	/**
 	 * 运行面的成员判定：**派发出来的**就是运行（`subagent` 一次性运行 / `child` 由对话派生的普通对话）。
@@ -208,70 +218,12 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		templateRows,
 		sendWarning,
 	});
-	const snapshotOf = (conv: Conversation, owner: ClientRuntime = runtime): SubagentSnapshot => {
-		const record = registry.get(conv.id);
-		const opened = owner.options.sessions?.get(conv.id);
-		const modelKey = modelKeyOf(opened?.session.model);
-		const model = modelKey ? `${modelKey.provider}/${modelKey.id}` : undefined;
-		const thinkingLevel = opened?.session.thinkingLevel;
-		const messages = opened?.session.messages ?? [];
-		return {
-			convId: conv.id,
-			type: record?.type ?? "general",
-			title: record?.title ?? conv.meta.title,
-			prompt: record?.prompt ?? conv.meta.title,
-			state: toWireState(record?.state),
-			streaming: conv.phase === "running",
-			messageCount: messages.length,
-			output: opened?.session.getLastAssistantText?.() ?? "",
-			parentId: record?.parentId || conv.meta.parentId || undefined,
-			// 「已落盘」= 这条对话有转录（`ephemeral` 是存储事实的唯一所有者）。
-			// 别再按 `sessionFile` 反推：那是运行观测，会话一开就有值，会把账本与 `dismiss` 守卫一起骗过去。
-			persisted: !conv.ephemeral,
-			...(model ? { model } : {}),
-			...(thinkingLevel ? { thinkingLevel } : {}),
-			// No activity floor on the pi path: this registry has no `updatedAt`
-			// (only startedAt/settledAt), so the surface derives from message
-			// timestamps only — unlike universal, whose `conv.updatedAt` is
-			// touched per sink event. Semantics: see `deriveSubagentActivity`.
-			...deriveSubagentActivity(messages),
-			...(record?.error ? { error: record.error } : {}),
-		};
-	};
-
-	const snapshots: SubagentSnapshotSource = {
-		get: (id) => {
-			const conv = runtime.registry.get(id);
-			if (conv) return isRun(conv) ? snapshotOf(conv, runtime) : undefined;
-			if (options.getRuntimes) {
-				for (const other of options.getRuntimes()) {
-					if (other === runtime) continue;
-					const otherConv = other.registry.get(id);
-					if (otherConv && isRun(otherConv)) return snapshotOf(otherConv, other);
-				}
-			}
-			return undefined;
-		},
-		list: () => {
-			const own = runtime.registry
-				.list()
-				.filter(isRun)
-				.map((c) => snapshotOf(c, runtime));
-			if (!options.getRuntimes) return own;
-			const seen = new Set(own.map((s) => s.convId));
-			for (const other of options.getRuntimes()) {
-				if (other === runtime) continue;
-				for (const child of other.registry.list().filter(isRun)) {
-					if (!seen.has(child.id)) {
-						seen.add(child.id);
-						own.push(snapshotOf(child, other));
-					}
-				}
-			}
-			return own;
-		},
-	};
-
+	const snapshots = createSubagentSnapshots({
+		runtime,
+		registry,
+		...(options.getRuntimes ? { getRuntimes: options.getRuntimes } : {}),
+		external,
+	});
 	const findSubagentTarget = (id: string): { owner: ClientRuntime; conv?: Conversation } => {
 		const own = runtime.registry.get(id);
 		if (own) return { owner: runtime, conv: own };
@@ -319,6 +271,10 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 			}
 		}
 
+		const wantedEngine = typeof spec.extra?.engine === "string" ? spec.extra.engine.trim() : "";
+		if (wantedEngine && wantedEngine !== "pi" && wantedEngine !== "keel") {
+			return external.spawnForEngine(spec, wantedEngine, parentId);
+		}
 		const runId = `sa-${randomUUID().slice(0, 8)}`;
 		const childSessionDir = resolveChildSessionDir({
 			parentSessionFile: ownerRuntime.registry.get(parentId)?.meta.sessionFile,
@@ -400,18 +356,23 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		spawnChild,
 		reopenRun,
 	});
+	const registryInput = external.wrapRegistry(registry);
 	const host = createSubagentToolHost({
-		registry,
+		registry: registryInput,
 		snapshots,
 		now: options.now,
 		spawn: spawnChild,
 		stop: async (id) => {
+			if (external.handles(id)) return external.stop(id);
 			endSubagent(id, { state: "stopped" });
 		},
 		fail: async (id, error) => {
+			if (external.handles(id)) return external.stop(id);
 			endSubagent(id, { state: "failed", error });
 		},
 		steer: async (id, message): Promise<SubagentSteerReceipt> => {
+			const externalReceipt = await external.steer(id, message);
+			if (externalReceipt) return externalReceipt;
 			const { owner, conv } = findSubagentTarget(id);
 			const opened = owner.options.sessions?.get(id);
 			if (!conv || !conv.acceptsTurns || !opened) return { state: "missed" };
@@ -577,6 +538,8 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		rehydrate: (onlyParentId) => managed.rehydrate(onlyParentId),
 		/** 冷恢复：communicate 目标不在内存里时，按帐本 + 转录把它挂回来（支持 runId / 转录 uuid）。 */
 		revive: (id) => managed.revive(id),
+		/** 跨引擎子代理挂靠的父对话 id（子行在别的引擎会话表里，父行不能被历史行顶掉）。 */
+		externalParentIds: () => external.parentIds(),
 		/** 返工：把已收口的 run 重新挂回在跑（唯一实现在 `reopenRun`，调用方只选意图）。 */
 		reopen: (conversationId, reason) => reopenRun(conversationId, reason ?? "resume"),
 		settle: (conversationId, outcome, error) => {

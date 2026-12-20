@@ -61,6 +61,8 @@ export interface UniversalConversation {
 	subagentNotifyError?: string;
 	subagentTemplate?: SubagentTemplate;
 	subagentModel?: string;
+	/** 派发时的思考档位：续聊（continueSubagent）要原样接回，换档会换掉请求配置 / 缓存命中。 */
+	subagentThinking?: string;
 	subagentHandoffTo?: string[];
 	subagentHandoffFrom?: string[];
 	/** True for a native (engine-side) subagent session: view only, never prompted by the client. */

@@ -30,7 +30,7 @@ import { createHostModelPusher } from "./host-model-pusher.js";
 import type { TerminalHost } from "../domains/terminals/index.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
 import { lazyCatalogResolve } from "../domains/tools/lazy-state.js";
-import { createSubagentRuntime, type SubagentRuntime } from "./subagent-runtime.js";
+import { createSubagentRuntime, type ExternalSubagentBridge, type SubagentRuntime } from "./subagent-runtime.js";
 import { buildClientFrames, buildNativeCliPort, type CoreNativeCliSinks } from "./host-frames.js";
 export type { CoreNativeCliSinks };
 import type { SessionRegistry } from "./session-registry.js";
@@ -57,7 +57,6 @@ function approvalPolicyState(conv: Conversation | undefined): UiApprovalPolicySt
 		categories: policy ? [...policy.categories.values()] : [],
 	};
 }
-
 /**
  * 宿主实现 `PluginsPort` 时要拼的几块现成东西：本客户端的帧出口、当前工作目录、语言、设置名单。
  * `reloadSession` 是内核自己才能做的事（技能目录只在开会话时扫描），所以由这里反向提供。
@@ -75,7 +74,6 @@ export interface CorePluginsSinks {
 	getDisabledPlugins(): readonly string[] | undefined;
 	setDisabledPlugins(next: string[]): Promise<void>;
 }
-
 /** 宿主实现 `FilesPort` 时要拼的几块：帧出口 + 工作区线径根。 */ export interface CoreFilesSinks {
 	emit(msg: ServerMessage): void;
 	isDisposed(): boolean;
@@ -316,6 +314,7 @@ export interface HostFaceDeps extends HostFaceFactories {
 	subagentsRegistry?: import("../domains/subagents/registry.js").SubagentRegistry;
 	/** 跨对话协作宿主（与 `communicate` 工具同一支）：子代理 `handoff` 的 send 通道。 */
 	communication?: import("./communication-host.js").CommunicationHostBundle;
+	externalSubagents?: ExternalSubagentBridge;
 	getRuntimes?: () => Iterable<ClientRuntime>;
 	findRuntime?: (clientId: string) => ClientRuntime | undefined;
 	/** 模式开关的唯一切换点（写工具门禁与快照投影都读它）。 */
@@ -541,6 +540,7 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 		now: () => Date.now(),
 		...(deps.communication ? { communication: deps.communication } : {}),
 		...(deps.subagentsRegistry ? { registry: deps.subagentsRegistry } : {}),
+		...(deps.externalSubagents ? { externalSubagents: deps.externalSubagents } : {}),
 		...(deps.getRuntimes ? { getRuntimes: deps.getRuntimes } : {}),
 		...(deps.findRuntime ? { findRuntime: deps.findRuntime } : {}),
 	});

@@ -166,7 +166,6 @@ export class ClientRuntime {
 	optionalFrames(): ClientFrames | undefined {
 		return this.frames;
 	}
-
 	/** 工作树全貌（工作树域的发布口写它，快照组帧读它）。 */
 	currentWorktreeInfo(): WorktreeInfo | null {
 		return this.worktreeInfo;
@@ -210,6 +209,7 @@ export class ClientRuntime {
 				: {}),
 			...(this.options.isAllowedPath ? { isAllowedPath: this.options.isAllowedPath } : {}),
 			...(this.options.hasQuestionOf ? { hasQuestionOf: this.options.hasQuestionOf } : {}),
+			hasExternalSubagentChild: this.options.hasExternalSubagentChild,
 			...(this.options.elsewhere ? { elsewhere: this.options.elsewhere } : {}),
 			...(this.options.findSessionOwner ? { findSessionOwner: this.options.findSessionOwner } : {}),
 			...(this.options.takeOverElsewhere ? { takeOverElsewhere: this.options.takeOverElsewhere } : {}),

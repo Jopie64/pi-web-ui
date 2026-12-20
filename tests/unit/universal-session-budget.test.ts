@@ -86,8 +86,10 @@ const SESSION = join(ROOT, "server", "universal", "universal-session.ts");
  * 并复用现有收口/通知路径；判定与计数本体在 `server/core/runtime/subagent-stall.ts`。
  * 2026-12-16：宿主扩展思考档位不落持久化（+1）与快照投影 `bgTaskWakeMode`（+1），5991 → 5993：
  * 两处都只是既有判断 / 投影的一行接线，判据本体在 `thinking-levels.ts` 与 `settings-normalize.ts`。
+ * 2026-12-20：跨引擎子代理（严格 ACP 续聊/子代理字段/跨项目可见性）在会话对象上多存几项状态（+115），
+ * 5993 → 6108；桥接驱动与子代理查询逻辑本体在 acp-driver / engine-seat-service / universal-session 的既有方法里。
  */
-const BUDGET = 5993;
+const BUDGET = 6108;
 
 function lines(path: string): number {
 	// 与 `wc -l` 同口径（只数换行），文档里的基线数字才对得上。

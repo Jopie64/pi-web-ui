@@ -141,6 +141,8 @@ export interface ConversationFrameFact {
 	isEphemeral?: boolean;
 	/** 带家谱的持久子会话（`kind: "child"` + `parentId`）：固定占一行（见 `conversationRowKind`）。 */
 	subagentChild?: boolean;
+	/** 挂着跨引擎子代理的父对话：固定占一行（子行在别的引擎的会话表里，父行不能被历史行顶掉）。 */
+	externalSubagentParent?: boolean;
 	/**
 	 * CLI 对话的实时投影（配置 / 终端 id / 状态）：左栏靠它把运行中的 CLI 行画成在跑 / 等你回话。
 	 * 不是 CLI 对话就不给（不编默认相位）。
@@ -182,6 +184,8 @@ function inRunningList(fact: ConversationFrameFact, state: ConversationFrameStat
 	// 带家谱的持久子会话（`child` + `parentId`）也固定占一行：落盘了但仍挂在父对话下面，
 	// 若让它走历史行，父子关系在左栏就丢了（`rowKind` 见 `conversationRowKind`）。
 	if (fact.subagentChild === true) return true;
+	// 挂着跨引擎子代理的父对话：也固定占一行（子行在别的引擎的会话表里，父行不能被历史行顶掉）。
+	if (fact.externalSubagentParent === true) return true;
 	if (fact.id !== activeId) return false;
 	if (fact.botId) return true;
 	if (fact.title !== DEFAULT_CONV_TITLE) return true;
@@ -251,7 +255,7 @@ export function buildConversationsFrame(input: ConversationsFrameInput): ServerM
 	}
 	const conversations: ConversationSummary[] = [];
 	for (const fact of input.conversations) {
-		const forced = parents.has(fact.id);
+		const forced = parents.has(fact.id) || fact.externalSubagentParent === true;
 		if (!forced && !visible.has(fact.id)) continue;
 		conversations.push(summaryOfConversation(fact, stateOf(fact.id), forced));
 	}

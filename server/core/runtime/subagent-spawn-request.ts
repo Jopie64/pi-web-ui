@@ -25,6 +25,8 @@ export interface SubagentSpawnRequest {
 	cwd?: string;
 	/** 子会话转录落点（相对路径相对父会话目录解析）。 */
 	sessionDir?: string;
+	/** 子代理跑在哪个引擎（缺省 = 本引擎；填别的引擎走跨引擎子代理）。 */
+	engine?: string;
 	persist?: boolean;
 	notifyOnDone?: boolean | "manual";
 }
@@ -40,6 +42,7 @@ export interface NormalizedSpawnSpec {
 	/** 原样透传的显式 cwd；工具边解析后回写生效路径（见 subagents.ts）。 */
 	cwd?: string;
 	sessionDir?: string;
+	engine?: string;
 	persist?: boolean;
 	notifyOnDone?: boolean | "manual";
 }
@@ -135,6 +138,7 @@ export function createSpawnRequestNormalizer(
 			};
 		}
 		const model = typeof request.model === "string" && request.model.trim() ? request.model.trim() : undefined;
+		const engineRaw = typeof request.engine === "string" ? request.engine.trim() : "";
 		// schema 里不给 notifyOnDone 写 enum（联合类型 + enum 会被 Moonshot 等供应商判成非法 schema，
 		// 整轮请求 400），约束落到这里：只有 false / "manual" 有意义，其余按默认（通知）处理。
 		const rawNotify: unknown = request.notifyOnDone;
@@ -148,6 +152,7 @@ export function createSpawnRequestNormalizer(
 				model,
 				thinking,
 				isolationMode: rawIsolation === "worktree" || rawIsolation === "none" ? rawIsolation : undefined,
+				engine: engineRaw || undefined,
 				cwd: typeof request.cwd === "string" ? request.cwd : undefined,
 				sessionDir:
 					typeof request.sessionDir === "string" && request.sessionDir.trim() ? request.sessionDir.trim() : undefined,
@@ -162,9 +167,11 @@ export function createSpawnRequestNormalizer(
 export function buildSpawnExtra(
 	securityMode: "normal" | "read-only" | "no-write" | string,
 	sessionDir?: string,
-): { securityMode?: string; sessionDir?: string } | undefined {
-	const extra: { securityMode?: string; sessionDir?: string } = {};
+	engine?: string,
+): { securityMode?: string; sessionDir?: string; engine?: string } | undefined {
+	const extra: { securityMode?: string; sessionDir?: string; engine?: string } = {};
 	if (securityMode !== "normal") extra.securityMode = securityMode;
 	if (typeof sessionDir === "string" && sessionDir.trim()) extra.sessionDir = sessionDir.trim();
+	if (typeof engine === "string" && engine.trim()) extra.engine = engine.trim();
 	return Object.keys(extra).length > 0 ? extra : undefined;
 }
