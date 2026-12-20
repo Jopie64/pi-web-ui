@@ -37,3 +37,4 @@ export async function resolveLeadingSessionFile(input: LeadingSessionInput): Pro
 	}
 	return recent;
 }
+export { sessionIdFromSessionFile as convIdFromFile } from "../subagent-link.js";

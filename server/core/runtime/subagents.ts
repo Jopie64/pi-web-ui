@@ -9,6 +9,7 @@ import {
 	createSpawnRequestNormalizer,
 	type NormalizedSpawnSpec,
 	type SubagentSpawnRequest,
+	buildSpawnExtra,
 } from "./subagent-spawn-request.js";
 import { applyLaunchCwd } from "./launch-cwd.js";
 import { computeWaitCapMs, subagentStallThresholdMs } from "./subagent-timeouts.js";
@@ -316,7 +317,7 @@ export function makeSubagentTool(
 			? host.listTemplates().find((t) => t.name === spec.templateName)
 			: undefined;
 		const securityMode = resolveSecurityMode(spec.type, matchedTemplate);
-		const extra: SubagentSpawnExtra | undefined = securityMode !== "normal" ? { securityMode } : undefined;
+		const extra = buildSpawnExtra(securityMode, spec.sessionDir) as SubagentSpawnExtra | undefined;
 		const spawnArgs: [
 			string,
 			string,
@@ -464,11 +465,12 @@ export function makeSubagentTool(
 						persist: Type.Optional(Type.Boolean()),
 						notifyOnDone: Type.Optional(Type.Unsafe<boolean | "manual">({ type: ["boolean", "string"] })),
 						cwd: Type.Optional(Type.String()),
+						sessionDir: Type.Optional(Type.String()),
 					}),
 				),
 			),
 			brief: Type.Optional(delegationBriefSchema),
-			message: Type.Optional(Type.String({ description: "Steer instruction, consult question, or answer text." })),
+			message: Type.Optional(Type.String({ description: "Steer/consult/answer text." })),
 			summary: Type.Optional(Type.String()),
 			evidence: Type.Optional(
 				Type.Object({
@@ -489,6 +491,7 @@ export function makeSubagentTool(
 			thinking: Type.Optional(Type.String({ enum: [...THINKING_LEVELS] })),
 			notifyOnDone: Type.Optional(Type.Unsafe<boolean | "manual">({ type: ["boolean", "string"] })),
 			cwd: Type.Optional(Type.String()),
+			sessionDir: Type.Optional(Type.String()),
 			persist: Type.Optional(Type.Boolean()),
 			isolation: Type.Optional(Type.String({ enum: ["worktree", "none"] })),
 			kind: Type.Optional(Type.String({ enum: ["all", "subagent", "persistent"] })),
@@ -676,6 +679,7 @@ export function makeSubagentTool(
 									thinking: p.thinking,
 									isolation: p.isolation,
 									cwd: p.cwd,
+									sessionDir: p.sessionDir,
 									persist: p.persist,
 									notifyOnDone: p.notifyOnDone,
 								},
@@ -793,7 +797,7 @@ export function makeSubagentTool(
 					const subagentType = single.type;
 					const matchedTemplate = templateName ? host.listTemplates().find((t) => t.name === templateName) : undefined;
 					const securityMode = resolveSecurityMode(subagentType, matchedTemplate);
-					const extra: SubagentSpawnExtra | undefined = securityMode !== "normal" ? { securityMode } : undefined;
+					const extra = buildSpawnExtra(securityMode, single.sessionDir) as SubagentSpawnExtra | undefined;
 
 					try {
 						const spawnArgs: [

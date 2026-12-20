@@ -32,6 +32,7 @@ describe("conversation compatibility", () => {
 			"thinking",
 			"notifyOnDone",
 			"cwd",
+			"sessionDir",
 			"persist",
 			"isolation",
 			"kind",

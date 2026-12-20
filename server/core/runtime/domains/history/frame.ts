@@ -27,6 +27,8 @@ export interface RefreshSessionsInput {
 	/** 上一轮的续扫状态：给了就只读各文件新增部分。 */
 	state?: ReadonlyMap<string, SessionListScanState>;
 	limit?: number;
+	/** 按 mtime 看前 N 条之外多看几条（前 N 条里 cwd 对不上的条目才不会被当成「就是这些了」）。 */
+	scanOverscan?: number;
 	/** 钉子查询（`client-state` 按会话归属 cwd 记账）；缺省 = 帧里不带 `pinned`。 */
 	isPinned?(cwd: string, sessionFile: string): boolean;
 	/**
@@ -71,6 +73,13 @@ export function sessionSummaryOf(
 		cwd: entry.cwd,
 		// CLI 转录要带引擎配置：左栏靠它把这一行当 CLI 行（reconnect / stop / 相位都得先认出它是 CLI）。
 		...(entry.nativeCli ? { nativeCli: entry.nativeCli } : {}),
+		// 子代理家谱（子会话转录里的 `keel/subagent-link`）：历史行也带父子边，重启后能认亲。
+		...(entry.subagentParentSessionFile ? { subagentParentSessionFile: entry.subagentParentSessionFile } : {}),
+		...(entry.subagentParentSessionId ? { subagentParentSessionId: entry.subagentParentSessionId } : {}),
+		...(typeof entry.subagentDepth === "number" ? { subagentDepth: entry.subagentDepth } : {}),
+		...(typeof entry.subagentChildCount === "number" && entry.subagentChildCount > 0
+			? { subagentChildCount: entry.subagentChildCount }
+			: {}),
 		...(isPinned?.(entry.cwd, entry.sessionFile) ? { pinned: true } : {}),
 	};
 }
@@ -90,6 +99,7 @@ export async function refreshSessions(input: RefreshSessionsInput): Promise<Refr
 		root: input.root,
 		state: input.state,
 		limit: input.limit,
+		...(input.scanOverscan !== undefined ? { scanOverscan: input.scanOverscan } : {}),
 		...(input.matchCwd ? { matchCwd: input.matchCwd } : {}),
 	});
 	// 读不到 ≠ 没有：`skipped` 轮次不发帧，让客户端按「超时 / 重试」处理（未知状态必须能重来）。
@@ -129,6 +139,8 @@ export interface ConversationFrameFact {
 	hasHistoryRow?: boolean;
 	/** 临时对话（不落盘）：一直占「运行的对话」一行，转正后才交给历史行。 */
 	isEphemeral?: boolean;
+	/** 带家谱的持久子会话（`kind: "child"` + `parentId`）：固定占一行（见 `conversationRowKind`）。 */
+	subagentChild?: boolean;
 	/**
 	 * CLI 对话的实时投影（配置 / 终端 id / 状态）：左栏靠它把运行中的 CLI 行画成在跑 / 等你回话。
 	 * 不是 CLI 对话就不给（不编默认相位）。
@@ -167,6 +179,9 @@ function inRunningList(fact: ConversationFrameFact, state: ConversationFrameStat
 	if (fact.isStreaming || fact.completionPending || fact.hasQuestion) return true;
 	// 一次性子代理固定占一行（它不会有历史行）；`parentId` 是树边，不靠它出行。
 	if (fact.kind === "subagent") return true;
+	// 带家谱的持久子会话（`child` + `parentId`）也固定占一行：落盘了但仍挂在父对话下面，
+	// 若让它走历史行，父子关系在左栏就丢了（`rowKind` 见 `conversationRowKind`）。
+	if (fact.subagentChild === true) return true;
 	if (fact.id !== activeId) return false;
 	if (fact.botId) return true;
 	if (fact.title !== DEFAULT_CONV_TITLE) return true;
@@ -195,6 +210,7 @@ function summaryOfConversation(
 			completionPending: fact.completionPending,
 			hasQuestion: fact.hasQuestion,
 			isSubagent,
+			subagentChild: fact.subagentChild === true,
 			pinned: state.pinned,
 			isEphemeral: fact.isEphemeral === true,
 			hasHistoryRow: fact.hasHistoryRow === true,
@@ -202,6 +218,8 @@ function summaryOfConversation(
 		}),
 		...(fact.isEphemeral ? { isEphemeral: true as const } : {}),
 		...(fact.parentId ? { parentId: fact.parentId } : {}),
+		// 持久子会话标记（客户端拿它把子会话的 × 换成「删除会话」）。
+		...(fact.subagentChild === true ? { subagentChild: true as const } : {}),
 		...(fact.completionPending ? { completionPending: true as const } : {}),
 		...(fact.hasQuestion ? { hasQuestion: true as const } : {}),
 		...(fact.sessionId ? { sessionId: fact.sessionId } : {}),

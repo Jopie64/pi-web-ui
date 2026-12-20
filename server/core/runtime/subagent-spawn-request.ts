@@ -23,6 +23,8 @@ export interface SubagentSpawnRequest {
 	isolation?: string;
 	/** 单项启动目录（扇出时每项一份）：原样保留(含空白)，归一化/校验在 launch-cwd.ts。 */
 	cwd?: string;
+	/** 子会话转录落点（相对路径相对父会话目录解析）。 */
+	sessionDir?: string;
 	persist?: boolean;
 	notifyOnDone?: boolean | "manual";
 }
@@ -37,6 +39,7 @@ export interface NormalizedSpawnSpec {
 	isolationMode?: "worktree" | "none";
 	/** 原样透传的显式 cwd；工具边解析后回写生效路径（见 subagents.ts）。 */
 	cwd?: string;
+	sessionDir?: string;
 	persist?: boolean;
 	notifyOnDone?: boolean | "manual";
 }
@@ -146,9 +149,22 @@ export function createSpawnRequestNormalizer(
 				thinking,
 				isolationMode: rawIsolation === "worktree" || rawIsolation === "none" ? rawIsolation : undefined,
 				cwd: typeof request.cwd === "string" ? request.cwd : undefined,
+				sessionDir:
+					typeof request.sessionDir === "string" && request.sessionDir.trim() ? request.sessionDir.trim() : undefined,
 				persist: request.persist,
 				notifyOnDone,
 			},
 		};
 	};
+}
+
+/** 把安全模式与显式会话目录收成 spawn extra（单发和 tasks[] 共用）。 */
+export function buildSpawnExtra(
+	securityMode: "normal" | "read-only" | "no-write" | string,
+	sessionDir?: string,
+): { securityMode?: string; sessionDir?: string } | undefined {
+	const extra: { securityMode?: string; sessionDir?: string } = {};
+	if (securityMode !== "normal") extra.securityMode = securityMode;
+	if (typeof sessionDir === "string" && sessionDir.trim()) extra.sessionDir = sessionDir.trim();
+	return Object.keys(extra).length > 0 ? extra : undefined;
 }

@@ -22,6 +22,7 @@ import { isRunKind, type Conversation } from "../kernel/conversation/index.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { SessionRegistry } from "./session-registry.js";
 import { createSubagentModelChoice } from "./subagent-model-choice.js";
+import { resolveChildSessionDir, writeSpawnLineage } from "../subagent-lineage-write.js";
 
 export interface SubagentRuntimeOptions {
 	runtime: ClientRuntime;
@@ -303,11 +304,18 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		}
 
 		const runId = `sa-${randomUUID().slice(0, 8)}`;
+		const childSessionDir = resolveChildSessionDir({
+			parentSessionFile: ownerRuntime.registry.get(parentId)?.meta.sessionFile,
+			extraSessionDir: spec.extra?.sessionDir,
+			spawnCwd: spec.cwd,
+			fallbackCwd: runtime.cwd,
+		});
 		const child = ownerRuntime.openChildConversation({
 			id: runId,
 			parentId,
 			title: spec.prompt.split("\n")[0]?.slice(0, 40) ?? spec.prompt.slice(0, 40),
 			cwd: spec.cwd,
+			...(childSessionDir ? { sessionDir: childSessionDir } : {}),
 			// 派发意图**只在这里**落成对话身份：不传 = 一次性运行（内存、不进历史）。
 			...(spec.persist === true ? { persist: true } : {}),
 		});
@@ -323,6 +331,7 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 			{
 				runId: child.id,
 				parentRunId: parentId,
+				parentSessionFile: ownerRuntime.registry.get(parentId)?.meta.sessionFile,
 				cwd: child.meta.cwd,
 				type: spec.type,
 				title: child.meta.title,
@@ -342,6 +351,7 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		try {
 			const sessionRegistry = ownerRuntime.options.sessions ?? sessions;
 			const opened = await sessionRegistry.ensure(child);
+			writeSpawnLineage(registry, sessionRegistry, parentId, child, opened, spec.type, options.now());
 			// 子代理会话的模型与档位必须在第一轮之前落到 SDK 会话上：先设模型再设档位，否则跑的是 SDK 默认配置。
 			await applyModel(opened.session, ownerRuntime, parentId, spec);
 			applyThinkingLevel(opened.session, parentId, spec);

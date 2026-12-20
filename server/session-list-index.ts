@@ -98,7 +98,8 @@ function isScanState(value: unknown): value is SessionListScanState {
 		typeof s.lastActivityTime === "number" &&
 		(s.name === undefined || typeof s.name === "string") &&
 		(s.parentSessionPath === undefined || typeof s.parentSessionPath === "string") &&
-		(s.nativeCli === undefined || (typeof s.nativeCli === "object" && s.nativeCli !== null))
+		(s.nativeCli === undefined || (typeof s.nativeCli === "object" && s.nativeCli !== null)) &&
+		(s.subagentLink === undefined || (typeof s.subagentLink === "object" && s.subagentLink !== null))
 	);
 }
 

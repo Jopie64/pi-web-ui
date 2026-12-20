@@ -1946,6 +1946,12 @@ export interface SessionSummary {
 	pinned?: boolean;
 	unread?: boolean;
 	parentSessionPath?: string;
+	/** 子代理家谱（`keel/subagent-link`）：历史行也带父子边。 */
+	subagentParentSessionFile?: string;
+	subagentParentSessionId?: string;
+	subagentDepth?: number;
+	/** 父会话自己的子代理登记数（`keel/subagent-child`）。 */
+	subagentChildCount?: number;
 }
 
 export interface MessageAnchor {
@@ -2695,6 +2701,8 @@ export interface ConversationSummary {
 	questionId?: string;
 	questionTitle?: string;
 	isEphemeral?: boolean;
+	/** 带家谱的持久子会话（`kind: "child"` + `parentId`）：固定占一行、客户端把 × 当「删除会话」。 */
+	subagentChild?: boolean;
 	pinned?: boolean;
 	hasUserTerminals?: boolean;
 	forkFrom?: {

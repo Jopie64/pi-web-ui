@@ -44,6 +44,8 @@ export function buildClientFrames(opts: {
 			transport,
 			state: runtime.historyState(),
 			limit,
+			// 按 mtime 看前 N 条之外多看几条：前 N 条里 cwd 对不上的条目才不会被当成「就是这些了」。
+			scanOverscan: 4,
 			isCurrent: () => runtime.shouldDeliverSessionFrame(targetCwd, generation),
 			...pinned,
 		});

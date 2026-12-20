@@ -21,6 +21,8 @@ export type { SubagentSecurityMode };
 export interface SubagentSpawnExtra {
 	allowedTools?: string[];
 	securityMode?: SubagentSecurityMode;
+	/** 子会话转录落点（跟着主会话同一会话文件夹；显式给就按它（相对路径相对父会话目录解析））。 */
+	sessionDir?: string;
 }
 
 const READONLY_ROLE_KEYWORDS = ["explore", "scout", "research", "oracle", "librarian", "reader"];

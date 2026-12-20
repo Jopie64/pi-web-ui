@@ -42,6 +42,7 @@ import type { RemoteSdkOperationsFactory } from "../contracts/remote-ops.js";
 import type { SubagentRuntime } from "./subagent-runtime.js";
 import type { HostFaces } from "./host-faces.js";
 import { restoreTranscriptTitle } from "./host-frames.js";
+import { restoreSubagentLink } from "../subagent-link.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { PluginToolsBinder } from "./plugin-tools-binder.js";
 import type { PluginAgentToolFilter } from "../adapters/tools/plugin-agent-tools.js";
@@ -482,6 +483,9 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				const runtime = deps.getRuntime();
 				const faces = deps.getFaces();
 				const sessionFile = opened.sessionFile ?? conv.meta.sessionFile;
+				// 家谱落盘：从子会话转录里读回父子边（完成 / 切走 / 重启后重开历史子会话时，
+				// parentId 与 child 身份装回对话对象；运行中派发的路径自带 parentId，这里不动）。
+				restoreSubagentLink(conv, opened);
 				restoreTranscriptTitle(conv, opened.title, runtime.options.clock.now());
 				// 上次压缩在进程死掉时没走完（#1042）：打开时提示一句，读完即删（只说一次）。
 				const interruptedNotice = interruptedCompactionNotice(deps.compactionMarker, sessionFile);

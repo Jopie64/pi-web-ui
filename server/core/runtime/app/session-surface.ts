@@ -244,6 +244,9 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 				...(isDraftEphemeral(conv.meta.kind, conv.ephemeral) ? { isEphemeral: true } : {}),
 				...(nativeCli ? { nativeCli } : {}),
 				...(conv.meta.parentId ? { parentId: conv.meta.parentId } : {}),
+				// 带家谱的持久子会话（`child` + `parentId`）：固定占一行（见 `conversationRowKind`），
+				// 不然它会被历史行顶掉、丢掉父子边。
+				...(conv.meta.kind === "child" && conv.meta.parentId ? { subagentChild: true } : {}),
 				...(opened?.sessionId ? { sessionId: opened.sessionId } : {}),
 				...(conv.meta.sessionFile ? { sessionFile: conv.meta.sessionFile } : {}),
 				...(conv.meta.botId ? { botId: conv.meta.botId } : {}),

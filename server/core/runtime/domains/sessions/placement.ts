@@ -29,5 +29,8 @@ export function transcriptPlacementOf(conv: Conversation, env: TranscriptPlaceme
 	if (conv.ephemeral && conv.meta.sessionFile === undefined) return { kind: "memory" };
 	const botId = conv.meta.kind === "bot" ? conv.meta.botId : undefined;
 	if (botId) return { kind: "dir", dir: env.botSessionDir?.(botId) };
+	// 显式给出的会话文件夹（子代理默认跟主会话同目录，或 spawn 时 sessionDir 覆盖）。
+	if (typeof conv.meta.sessionDir === "string" && conv.meta.sessionDir.trim())
+		return { kind: "dir", dir: conv.meta.sessionDir.trim() };
 	return { kind: "dir" };
 }
