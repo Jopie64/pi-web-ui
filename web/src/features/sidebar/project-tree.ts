@@ -34,6 +34,9 @@ export type ProjectBlockDraft =
 /** 已排好序、带稳定 key 的块（`key` 来自排序单源，React 列表与动画都认它）。 */
 export type ProjectTreeBlock = ProjectBlockDraft & { key: number };
 
+/** 左栏内部会话行：附带 `attachHistorySubagentCounts` 算出的家谱后代总数（不给服务端 / 协议）。 */
+export type SidebarSessionSummary = SessionSummary & { subagentTotalCount?: number };
+
 export interface ProjectTreeEntry {
 	serverHasMore: boolean;
 	p: ProjectSummary;
@@ -42,7 +45,7 @@ export interface ProjectTreeEntry {
 	isCollapsed: boolean;
 	isLoadingSessions: boolean;
 	pRunningRows: ConvRowItem[];
-	idleSessions: SessionSummary[];
+	idleSessions: SidebarSessionSummary[];
 	orderedBlocks: ProjectTreeBlock[];
 	maxVisible: number;
 	hasMore: boolean;
@@ -232,7 +235,7 @@ export interface ProjectRowSource {
 	/** 本项目从 `conversations` 通道拿到的那一批（已按 cwd 分组）。 */
 	pConvsAll: RowConv[];
 	/** 本项目的历史会话：`projectSessions[pNorm]`，活动项目可回落到全局 `sessions`。 */
-	pRawSessions: SessionSummary[];
+	pRawSessions: SidebarSessionSummary[];
 	orderScope: string;
 	/** 磁盘上真的有这条历史行（旧服务端的 `hasHistoryRow` 事实来源）。 */
 	hasDiskRow: (c: RowConv) => boolean;
@@ -275,6 +278,257 @@ function ownsOpenRow(source: ProjectRowSource, c: RowConv): boolean {
 	);
 }
 
+/** 路径 / id 归一化键：家谱匹配同时认大小写不敏感的路径与两种 id 叫法。 */
+function subagentKeyPath(value: unknown): string {
+	return typeof value === "string" ? value.toLowerCase().replace(/\\/g, "/").trim() : "";
+}
+
+type SessionLookupShape = { path?: string; sessionId?: string; id?: string };
+
+function sessionLinkKeysOf(s: SessionLookupShape | undefined): string[] {
+	const keys: string[] = [];
+	if (!s) return keys;
+	if (s.path) {
+		keys.push(`f:${subagentKeyPath(s.path)}`);
+		// 历史行可能只有转录路径（没有 sessionId/id 字段）：从 `<ts>_<uuid>.jsonl` 里取出 uuid 参与匹配，
+		// 跨引擎子对话的 parentId 指向父会话 uuid，才能计入父行徽标。
+		const m = String(s.path).match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i);
+		if (m?.[1]) keys.push(`id:${m[1].toLowerCase()}`);
+	}
+	if (s.sessionId) keys.push(`id:${s.sessionId}`);
+	if (s.id) keys.push(`id:${s.id}`);
+	return keys;
+}
+
+/**
+ * 历史行带家谱计数：
+ * - 挂在父会话/父对话下的持久子会话（`subagentParentSessionFile/Id`）→ 父会话行的“有孩子”徽标与折叠；
+ * - 跨引擎子对话行（运行行里的 child，`parentId` 指向历史会话）→ 也计入父历史行徽标。
+ * 还负责给每个父会话行写 `__subN` 等价的 `subagentTotalCount`（历史子会话 + 跨引擎子对话）。
+ */
+export function attachHistorySubagentCounts(
+	rows: ConvRowItem[],
+	sessions: SidebarSessionSummary[],
+	collapsedSubagents: Set<string>,
+): SidebarSessionSummary[] {
+	const byKey = new Map<string, number[]>();
+	for (let i = 0; i < sessions.length; i++) {
+		const s = sessions[i];
+		if (!s) continue;
+		const keys: string[] = [];
+		if (s.subagentParentSessionFile) keys.push(`f:${subagentKeyPath(s.subagentParentSessionFile)}`);
+		if (s.subagentParentSessionId) keys.push(`id:${s.subagentParentSessionId}`);
+		for (const k of keys) {
+			const list = byKey.get(k);
+			if (list) list.push(i);
+			else byKey.set(k, [i]);
+		}
+	}
+	const collectDescendants = (keys: string[]): Set<number> => {
+		const seen = new Set<number>();
+		const stack: number[] = [];
+		for (const k of keys) {
+			const list = byKey.get(k);
+			if (list) for (const j of list) stack.push(j);
+		}
+		while (stack.length > 0) {
+			const j = stack.pop()!;
+			if (seen.has(j)) continue;
+			seen.add(j);
+			for (const k of sessionLinkKeysOf(sessions[j])) {
+				const list = byKey.get(k);
+				if (list) for (const j2 of list) stack.push(j2);
+			}
+		}
+		return seen;
+	};
+	for (const row of rows) {
+		const c = row?.c;
+		if (!c) continue;
+		const keys: string[] = [];
+		if (c.id) keys.push(`id:${c.id}`);
+		if (c.sessionId) keys.push(`id:${c.sessionId}`);
+		if (c.sessionFile) keys.push(`f:${subagentKeyPath(c.sessionFile)}`);
+		const seen = collectDescendants(keys);
+		if (seen.size > 0) {
+			row.hasKids = true;
+			row.descendantCount = (row.descendantCount || 0) + seen.size;
+			if (collapsedSubagents?.has?.(c.id)) row.isCollapsed = true;
+		}
+	}
+	const convKid = new Map<string, number>();
+	for (const row of rows) {
+		const c = row?.c;
+		if (!c || !c.parentId || (row.depth || 0) > 0) continue;
+		convKid.set(c.parentId, (convKid.get(c.parentId) || 0) + 1);
+	}
+	for (const session of sessions) {
+		if (!session) continue;
+		const seen = collectDescendants(sessionLinkKeysOf(session));
+		let ck = convKid.get(session.sessionId || "") || convKid.get((session as SessionLookupShape).id || "") || 0;
+		if (!ck) {
+			for (const k of sessionLinkKeysOf(session)) {
+				if (!k.startsWith("id:")) continue;
+				const v = convKid.get(k.slice(3));
+				if (v) {
+					ck = v;
+					break;
+				}
+			}
+		}
+		if (seen.size > 0 || (session.subagentChildCount || 0) > 0 || ck > 0) {
+			session.subagentTotalCount = Math.max(seen.size, session.subagentChildCount || 0) + ck;
+		}
+	}
+	return sessions;
+}
+
+/** 顶层历史行的可见集合：只数一级会话（子代理行跟着父块走，不占分页名额）。 */
+export function visibleHistoryBlocks(
+	blocks: ProjectTreeBlock[],
+	topVisible: ReadonlySet<SessionSummary>,
+): ProjectTreeBlock[] {
+	const out = new Set<ProjectTreeBlock>();
+	let attached = true;
+	for (const block of blocks) {
+		if (block.kind === "conversation") {
+			out.add(block);
+			attached = true;
+			continue;
+		}
+		const t = block.target;
+		if (t.subagentParentSessionId || t.subagentParentSessionFile) {
+			if (attached) out.add(block);
+			continue;
+		}
+		if (topVisible.has(t)) {
+			out.add(block);
+			attached = true;
+		} else {
+			attached = false;
+		}
+	}
+	return blocks.filter((block) => out.has(block));
+}
+
+/**
+ * 家谱嵌套：历史子会话块 / 跨引擎子对话块 挂到父块后面（父块若在折叠集合里则整组隐藏）。
+ * 侧栏是扁平块列表，嵌套关系靠顺序 + 行缩进深度表达；父块保留时整族一起出现。
+ */
+function nestSubagentBlocks(blocks: ProjectTreeBlock[], collapsed?: Set<string>): ProjectTreeBlock[] {
+	const index = new Map<string, number[]>();
+	const add = (key: string, idx: number) => {
+		const list = index.get(key);
+		if (list) list.push(idx);
+		else index.set(key, [idx]);
+	};
+	for (let i = 0; i < blocks.length; i++) {
+		const b = blocks[i];
+		const keys = new Set<string>();
+		if (b.kind === "conversation") {
+			for (const row of b.rows || []) {
+				const c = row?.c;
+				if (!c) continue;
+				if (c.id) keys.add(`id:${c.id}`);
+				if (c.sessionId) keys.add(`id:${c.sessionId}`);
+				if (c.sessionFile) keys.add(`f:${subagentKeyPath(c.sessionFile)}`);
+			}
+		} else {
+			const t = b.target as SidebarSessionSummary & { id?: string };
+			if (t.path) keys.add(`f:${subagentKeyPath(t.path)}`);
+			if (t.sessionId) keys.add(`id:${t.sessionId}`);
+			if (t.id) keys.add(`id:${t.id}`);
+			// 历史行只有 path：从 <ts>_<uuid>.jsonl 里取出会话 uuid，跨引擎子对话的 parentId 才认得上。
+			const pm = t.path
+				? String(t.path).match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i)
+				: null;
+			if (pm) keys.add(`id:${pm[1].toLowerCase()}`);
+		}
+		for (const k of keys) add(k, i);
+	}
+	const parent = new Array<number>(blocks.length).fill(-1);
+	for (let i = 0; i < blocks.length; i++) {
+		const b = blocks[i];
+		if (b.kind !== "session") {
+			if (b.kind !== "conversation") continue;
+			const row = (b.rows || [])[0];
+			if (!row) continue;
+			const c = row.c as ConversationSummary & { subagentParentSessionId?: string };
+			const pid = c.parentId || c.subagentParentSessionId;
+			if (!pid) continue;
+			const candidates = index.get(`id:${pid}`);
+			if (!candidates) continue;
+			const p = candidates.find((j) => j !== i && blocks[j] && blocks[j].kind === "session");
+			if (p !== undefined) {
+				parent[i] = p;
+				if (!row.depth) row.depth = 1 + ((blocks[p].target as SidebarSessionSummary).subagentDepth || 0);
+			}
+			continue;
+		}
+		const t = b.target;
+		const keys: string[] = [];
+		if (t.subagentParentSessionFile) keys.push(`f:${subagentKeyPath(t.subagentParentSessionFile)}`);
+		if (t.subagentParentSessionId) keys.push(`id:${t.subagentParentSessionId}`);
+		for (const k of keys) {
+			const list = index.get(k);
+			if (!list) continue;
+			const p = list.find((j) => j !== i);
+			if (p !== undefined) {
+				parent[i] = p;
+				break;
+			}
+		}
+	}
+	// 断开环：父链绕回自己就把这条的父边丢掉。
+	for (let i = 0; i < blocks.length; i++) {
+		let p = parent[i];
+		let steps = 0;
+		while (p >= 0 && steps < blocks.length) {
+			if (p === i) {
+				parent[i] = -1;
+				break;
+			}
+			p = parent[p];
+			steps++;
+		}
+	}
+	const children = new Map<number, number[]>();
+	for (let i = 0; i < blocks.length; i++) {
+		const p = parent[i];
+		if (p >= 0) {
+			const list = children.get(p);
+			if (list) list.push(i);
+			else children.set(p, [i]);
+		}
+	}
+	const out: ProjectTreeBlock[] = [];
+	const seen = new Set<number>();
+	const blocked = new Set<number>();
+	const mark = (i: number) => {
+		if (blocked.has(i)) return;
+		blocked.add(i);
+		for (const child of children.get(i) ?? []) mark(child);
+	};
+	const emit = (i: number) => {
+		if (seen.has(i) || blocked.has(i)) return;
+		seen.add(i);
+		const b = blocks[i];
+		out.push(b);
+		const kids = children.get(i);
+		if (!kids) return;
+		const isCollapsed = collapsed?.has?.(
+			b.kind === "conversation"
+				? ((b.target as ConversationSummary & { id?: string })?.id ?? "")
+				: ((b.target as SessionSummary & { path?: string })?.path ?? ""),
+		);
+		if (isCollapsed) for (const child of kids) mark(child);
+		else for (const child of kids) emit(child);
+	};
+	for (let i = 0; i < blocks.length; i++) if (parent[i] < 0) emit(i);
+	for (let i = 0; i < blocks.length; i++) if (!seen.has(i) && !blocked.has(i)) emit(i);
+	return out;
+}
+
 /**
  * 一个项目的行集合：谁出运行行、谁出历史行、各自按什么顺序。
  * 只读传入的事实 + 排序单源；唯一写的是 `source.claimed`（跨项目去重账）。
@@ -310,6 +564,7 @@ export function resolveProjectRows(source: ProjectRowSource): ProjectRowSets {
 		false,
 	);
 
+	attachHistorySubagentCounts(pRunningRows, idleSessions, source.collapsedSubagents);
 	return { openRowConvs, pRunningRows, idleSessions };
 }
 
@@ -318,6 +573,7 @@ export function buildProjectBlocks(
 	rows: ConvRowItem[],
 	idleSessions: SessionSummary[],
 	orderScope: string,
+	collapsedSubagents?: Set<string>,
 ): ProjectTreeBlock[] {
 	const drafts: ProjectBlockDraft[] = [];
 	for (const row of rows) {
@@ -326,9 +582,12 @@ export function buildProjectBlocks(
 		else drafts.push({ kind: "conversation", target: row.c, rows: [row] });
 	}
 	for (const session of idleSessions) drafts.push({ kind: "session", target: session });
-	return conversationOrder
-		.sort(orderScope, drafts, (block) => block.target, false)
-		.map((block) => ({ ...block, key: conversationOrder.key(orderScope, block.target) }));
+	return nestSubagentBlocks(
+		conversationOrder
+			.sort(orderScope, drafts, (block) => block.target, false)
+			.map((block) => ({ ...block, key: conversationOrder.key(orderScope, block.target) })),
+		collapsedSubagents,
+	);
 }
 
 /** 项目头部的两个计数：真的在跑的有几条、未读有几条（未读与「在跑」互斥）。 */
@@ -338,14 +597,13 @@ export function countProjectActivity(input: {
 	idleSessions: SessionSummary[];
 	checkUnread: CheckUnread;
 }): { actuallyRunning: number; unread: number } {
-	const actuallyRunning = input.rows.filter(
-		(r) =>
-			r.c.isStreaming ||
-			r.hasStreaming ||
-			r.c.hasQuestion ||
-			r.hasQuestion ||
-			r.c.completionPending ||
-			Boolean(r.c.nativeCli && nativeCliRowState(r.c.nativeCli, r.c.error) === "busy"),
+	// 折叠子代理时 pRunningRows 里看不到被折叠的行；「在跑」计数必须按合并会话算，折叠不影响计数。
+	const actuallyRunning = input.openRowConvs.filter(
+		(c) =>
+			c.isStreaming ||
+			c.hasQuestion ||
+			c.completionPending ||
+			Boolean(c.nativeCli && nativeCliRowState(c.nativeCli, c.error) === "busy"),
 	).length;
 	const unreadRunning = input.openRowConvs.filter(
 		(c) =>
@@ -460,9 +718,12 @@ export function buildProjectTreeModel({
 			isLoadingSessions: pStateSessions === undefined && loadingProjects.has(pNorm) && pRawSessions.length === 0,
 			pRunningRows,
 			idleSessions,
-			orderedBlocks: buildProjectBlocks(pRunningRows, idleSessions, source.orderScope),
+			orderedBlocks: buildProjectBlocks(pRunningRows, idleSessions, source.orderScope, collapsedSubagents),
 			maxVisible,
-			hasMore: !isCollapsed && (idleSessions.length > maxVisible || serverHasMore),
+			hasMore:
+				!isCollapsed &&
+				(idleSessions.filter((s) => !s.subagentParentSessionId && !s.subagentParentSessionFile).length > maxVisible ||
+					serverHasMore),
 			actuallyRunningCount: actuallyRunning,
 			unreadCount: unread,
 		};

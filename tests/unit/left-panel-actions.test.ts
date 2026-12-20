@@ -930,7 +930,7 @@ describe("LeftPanel 子代理树", () => {
 
 		expect(container.querySelector(".lp-tree-caret")).toBeNull();
 		expect(badge).not.toBeNull();
-		expect(badge?.textContent?.trim()).toBe("1");
+		expect(badge?.textContent?.trim()).toBe("▸ 1");
 		expect(badge?.getAttribute("aria-expanded")).toBe("false");
 		expect(titles()).toEqual(["父会话"]);
 

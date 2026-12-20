@@ -37,9 +37,9 @@ export function SubagentTreeBadge({
 }: {
 	count: number;
 	isCollapsed: boolean;
-	hasStreaming: boolean;
-	hasQuestion: boolean;
-	hasError: boolean;
+	hasStreaming?: boolean;
+	hasQuestion?: boolean;
+	hasError?: boolean;
 	onToggle: () => void;
 }) {
 	const t = useT();
@@ -57,6 +57,10 @@ export function SubagentTreeBadge({
 			onClick={(e) => {
 				e.stopPropagation();
 				onToggle();
+				// 点完移交焦点：否则浏览器焦点留在徽标上，依赖 focus-within 的按钮组不会收起。
+				try {
+					e.currentTarget.blur();
+				} catch {}
 			}}
 			onKeyDown={(e) => {
 				if (e.key !== "Enter" && e.key !== " ") return;
@@ -74,7 +78,10 @@ export function SubagentTreeBadge({
 			) : hasError ? (
 				<span className="subagent-dot error" aria-hidden="true" />
 			) : null}
-			<span className="subagents-count-text">{count}</span>
+			<span className="subagents-count-text">
+				{isCollapsed ? "▸ " : "▾ "}
+				{count}
+			</span>
 		</span>
 	);
 }

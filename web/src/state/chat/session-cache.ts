@@ -94,18 +94,37 @@ export function isSessionMatchingProject(
 ): boolean {
 	if (!sessionOrPath || !projectPath) return true;
 
-	if (typeof sessionOrPath === "object" && sessionOrPath.cwd) {
-		return normalizeSessionPathKey(sessionOrPath.cwd) === normalizeSessionPathKey(projectPath);
+	const normProject = normalizeSessionPathKey(projectPath);
+	// cwd 能直接对上就是本项目；对不上时继续按会话文件实际所在的会话文件夹判（挪过目录的会话 / 跨项目子代理）。
+	if (
+		typeof sessionOrPath === "object" &&
+		sessionOrPath.cwd &&
+		normalizeSessionPathKey(sessionOrPath.cwd) === normProject
+	) {
+		return true;
 	}
 
 	const sessionPath = typeof sessionOrPath === "object" ? sessionOrPath.path : sessionOrPath;
-	if (!sessionPath) return true;
-	if (sessionPath.startsWith("conv:") || sessionPath.startsWith("virtual:")) return true;
+	if (!sessionPath || sessionPath.startsWith("conv:") || sessionPath.startsWith("virtual:")) {
+		// 既没有文件路径可判，cwd 又对不上：不能 fail-open 成「每个项目都认领」。
+		return (
+			typeof sessionOrPath === "object" &&
+			Boolean(sessionOrPath.cwd) &&
+			normalizeSessionPathKey(sessionOrPath.cwd!) === normProject
+		);
+	}
 
 	const normS = sessionPath.toLowerCase().replace(/\\/g, "/");
 	const { sdkSlug1, sdkSlugRoot, sdkSlug2 } = projectMatcher(projectPath);
 
-	if (!normS.includes("/")) return true;
+	if (!normS.includes("/")) {
+		// 裸 token 路径（`conv-beta-1` 这类进程内 id）：对象带着对不上的 cwd 时不能 fail-open，
+		// 否则别的项目的会话会被当前项目认领；不带 cwd 的老字符串调用保留原语义。
+		if (typeof sessionOrPath === "object" && sessionOrPath.cwd) {
+			return normalizeSessionPathKey(sessionOrPath.cwd) === normProject;
+		}
+		return true;
+	}
 
 	// The per-project slug dir is authoritative. Check it before the path-prefix rule: the agent's
 	// sessions dir usually lives under the home directory, so a project opened at `~` would otherwise
@@ -122,7 +141,8 @@ export function isSessionMatchingProject(
 		);
 	}
 
-	// No slug dir (custom session dir): there is no reliable owner signal in the path; keep it.
+	// 没有 slug 目录（自定义会话目录）：对象带着对不上的 cwd 时不能认领；没有 cwd 的老调用保持原语义。
+	if (typeof sessionOrPath === "object" && sessionOrPath.cwd) return false;
 	return true;
 }
 
