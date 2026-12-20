@@ -24,7 +24,10 @@ export interface ExternalSubagentBridge {
 		persist?: boolean;
 		title?: string;
 	}) => Promise<{ convId?: string } | undefined>;
-	get(id: string, clientId?: string): SubagentSnapshot | undefined;
+	get(
+		id: string,
+		clientId?: string,
+	): SubagentSnapshot | { convId: string; detached: true; parentId?: undefined } | undefined;
 	steer?(
 		id: string,
 		message: string,
@@ -72,11 +75,16 @@ export function createExternalSubagentSupport(input: {
 
 	const snapshot = (id: string): SubagentSnapshot | undefined => {
 		let meta = externalRuns.get(id);
-		let snap: SubagentSnapshot | undefined;
+		let snap: SubagentSnapshot | { convId: string; detached: true; parentId?: undefined } | undefined;
 		try {
 			snap = bridge?.get?.(id, runtime.clientId);
 		} catch {
 			snap = undefined;
+		}
+		// 脱离父子关系后通用引擎的会话仍在、但已经没有父边：不能再当子代理列给父对话。
+		if (snap && "detached" in snap) {
+			externalRuns.delete(id);
+			return undefined;
 		}
 		if (!meta) {
 			// 重启后 externalRuns 清空：宿主桥还能查到子代理快照（已落盘的跨引擎子会话）就照常认它。

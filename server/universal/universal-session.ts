@@ -3176,6 +3176,83 @@ export class UniversalSession implements DispatchSession {
 		}
 	}
 
+	/**
+	 * 脱离父子关系：把一条子代理会话恢复成普通独立会话（清 subagent 标记与父边，
+	 * 迁到当前项目的会话桶里，落盘文件仍是同一份消息）。刷新 / 重启后不再挂回父行。
+	 */
+	async detachSubagent(input: string | { id?: string } = {}): Promise<void> {
+		const id = typeof input === "string" ? input : typeof input?.id === "string" ? input.id : undefined;
+		if (!id) {
+			this.emitNotice("error", "缺少要脱离的会话 ID", "Missing conversation id to detach");
+			return;
+		}
+		let conv = this.conversations.get(id);
+		let oldCwd = conv?.cwd ?? this.cwd;
+		if (!conv) {
+			try {
+				const found = this.store.findConversationById(id);
+				if (found) {
+					conv = found.conv;
+					oldCwd = found.cwd ?? conv.cwd ?? oldCwd;
+				}
+			} catch {}
+		}
+		if (!conv) {
+			this.emitNotice("error", "找不到该子代理会话", "Subagent conversation not found");
+			return;
+		}
+		if (!conv.isSubagent && !conv.subagentParentId) {
+			this.emitNotice("info", "这条会话本来就不在父子关系中", "That conversation is not attached to a parent");
+			return;
+		}
+		if (conv.subagentStreaming || this.subagentDrivers.has(id)) {
+			this.emitNotice(
+				"warning",
+				"子代理还在运行，先等它结束或停止再脱离父子关系",
+				"The subagent is still running — wait for it to finish or stop it before detaching",
+			);
+			return;
+		}
+		const previous = { ...conv };
+		conv.isSubagent = false;
+		conv.subagentParentId = undefined;
+		conv.subagentType = undefined;
+		conv.subagentPrompt = undefined;
+		conv.subagentState = undefined;
+		conv.subagentStreaming = false;
+		conv.subagentNotifyOnDone = undefined;
+		conv.subagentCanceled = undefined;
+		conv.subagentNotifyAt = undefined;
+		conv.subagentError = undefined;
+		conv.subagentReadOnly = undefined;
+		const newCwd = this.cwd;
+		conv.cwd = newCwd;
+		conv.updatedAt = Date.now();
+		this.conversations.set(id, conv);
+		try {
+			await this.store.saveConversation(newCwd, conv);
+			if (oldCwd && normalizePathKey(oldCwd) !== normalizePathKey(newCwd)) {
+				await this.store.deleteConversation(oldCwd, id);
+			}
+		} catch (error) {
+			for (const key of Object.keys(conv)) {
+				if (!(key in previous)) delete (conv as unknown as Record<string, unknown>)[key];
+			}
+			Object.assign(conv, previous);
+			const message = error instanceof Error ? error.message : String(error);
+			this.emitNotice("error", `脱离父子关系失败：${message}`, `Failed to detach from parent: ${message}`);
+			return;
+		}
+		this.emitConversations();
+		this.flushSnapshot();
+		void this.refreshSessions();
+		this.emitNotice(
+			"info",
+			"已脱离父子关系，现在是独立会话",
+			"Detached from the parent — this is now an independent conversation",
+		);
+	}
+
 	async pinSession(path: string, pinned: boolean): Promise<void> {
 		const targetId = path.trim() || this.activeConvId;
 		await this.setConversationPinned(targetId, pinned);

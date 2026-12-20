@@ -89,7 +89,7 @@ describe("domains/engine-extras · 引擎专属成员的转发", () => {
 		);
 		expect(missingRequired).toEqual([]);
 		// 成员总数是手数出来的快照：新增/删除 `DispatchSession` 成员就改这里（不是魔法值，是提醒）。
-		// 186 → 187：迁移带进 `handoffConversation`（会话移交）。
-		expect(DISPATCH_SURFACE.length).toBe(187);
+		// 186 → 187：迁移带进 `handoffConversation`（会话移交）；187 → 188：新增 `detachSubagent`（脱离父子关系，可选）。
+		expect(DISPATCH_SURFACE.length).toBe(188);
 	});
 });

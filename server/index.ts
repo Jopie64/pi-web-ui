@@ -2811,7 +2811,19 @@ const externalSubagentsBridge = {
 	},
 	get: (convId: string, clientId?: string) => {
 		const hit = findExternalSubagentSession(convId, clientId);
-		if (!hit) return undefined;
+		if (!hit) {
+			// 已脱离父子关系的会话仍在通用引擎里（isSubagent=false）：回一个「无父边」标记，
+			// 让 pi 侧把 externalRuns 里的陈旧登记清掉，不再当成子代理列给父对话。
+			for (const [, svc] of externalEngineEntries()) {
+				const seats = seatSessionsOf(svc);
+				if (!seats) continue;
+				for (const session of seats.values()) {
+					const conv = session.conversations?.get?.(convId);
+					if (conv && !conv.isSubagent) return { convId, detached: true as const, parentId: undefined };
+				}
+			}
+			return undefined;
+		}
 		try {
 			return typeof hit.session.subagentToSnapshot === "function"
 				? hit.session.subagentToSnapshot(hit.conv)
@@ -4439,6 +4451,7 @@ wss.on("connection", (ws) => {
 				msg.type === "stop_subagent" ||
 				msg.type === "rename_conversation" ||
 				msg.type === "pin_conversation" ||
+				msg.type === "detach_subagent" ||
 				msg.type === "delete_session" ||
 				msg.type === "delete_project_sessions" ||
 				msg.type === "rename_session" ||

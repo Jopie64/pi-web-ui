@@ -39,6 +39,7 @@ export function useSessionMenu({
 		msg:
 			| { type: "take_over_conversation"; owner: string; id: string }
 			| { type: "dismiss_finished_subagents"; parentId?: string }
+			| { type: "detach_subagent"; id?: string; path?: string; engine?: ConversationSummary["engine"] }
 			| { type: "dismiss_conversation"; id: string; withFinishedSubagents?: boolean; force?: boolean; owner?: string }
 			| { type: "persist_conversation"; id: string }
 			| { type: "pin_session"; path: string; pinned: boolean }
@@ -119,6 +120,21 @@ export function useSessionMenu({
 					const pinTarget = conversations.find((c) => c.id === scopeId);
 					if (!pinTarget || pinTarget.isSubagent) return { ...entry, hidden: true };
 					return pinTarget.pinned ? { ...entry, label: t("unpinConversation") } : entry;
+				}
+				if (entry.id === "host:conv-detach") {
+					let canDetach = false;
+					if (target.kind === "history" && target.id) {
+						const sess = sessions.find((s) => s.path === target.id);
+						canDetach = Boolean(sess && (sess.subagentParentSessionId || sess.subagentParentSessionFile));
+					} else if (target.kind === "running" && scopeId) {
+						const conv = conversations.find((c) => c.id === scopeId);
+						canDetach = Boolean(
+							conv &&
+							conv.parentId &&
+							(conv.subagentChild === true || (conv.isSubagent && Boolean(conv.engine) && conv.engine !== "pi")),
+						);
+					}
+					return canDetach ? entry : { ...entry, hidden: true };
 				}
 				if (entry.id === "host:conv-persist") {
 					if (!scopeId) return { ...entry, hidden: true };
@@ -236,6 +252,23 @@ export function useSessionMenu({
 				if (scopeId) {
 					const cur = conversations.find((c) => c.id === scopeId);
 					panelSend({ type: "pin_conversation", id: scopeId, pinned: !cur?.pinned });
+				}
+				return;
+			}
+			if (entry.id === "host:conv-detach") {
+				if (target.kind === "history" && target.id) {
+					if (window.confirm(t("detachSubagentConfirm"))) {
+						panelSend({ type: "detach_subagent", path: target.id });
+					}
+				} else if (scopeId) {
+					const conv = conversations.find((c) => c.id === scopeId);
+					if (window.confirm(t("detachSubagentConfirm"))) {
+						panelSend({
+							type: "detach_subagent",
+							id: scopeId,
+							...(conv?.engine ? { engine: conv.engine } : {}),
+						});
+					}
 				}
 				return;
 			}

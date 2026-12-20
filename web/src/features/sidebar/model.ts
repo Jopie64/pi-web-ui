@@ -51,6 +51,7 @@ export interface LeftPanelProps {
 			| { type: "rename_conversation"; id: string; name: string }
 			| { type: "dismiss_conversation"; id: string; withFinishedSubagents?: boolean; force?: boolean; owner?: string }
 			| { type: "dismiss_finished_subagents"; parentId?: string }
+			| { type: "detach_subagent"; id?: string; path?: string; engine?: EngineId }
 			| { type: "stop_subagent"; id: string }
 			| { type: "persist_conversation"; id: string }
 			| { type: "pin_conversation"; id: string; pinned: boolean }

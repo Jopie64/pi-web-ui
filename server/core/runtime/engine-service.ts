@@ -62,7 +62,6 @@ export interface TerminalManagerLike {
 	rename(id: string, title: string): void;
 	runCommand(id: string, command: CommandDef, cols: number, rows: number, fallbackCwd: string): void;
 }
-
 export interface DispatchSession {
 	cwd: string;
 	readonly workspaceRoots?: readonly string[];
@@ -156,6 +155,7 @@ export interface DispatchSession {
 	/** 通知引擎当前是否为连接的主激活引擎；切走时非激活引擎可清理未保留的空白对话。 */
 	setEngineActive?(active: boolean): void;
 	dismissFinishedSubagents(parentId?: string): Promise<void>;
+	detachSubagent?(input: { id?: string; path?: string } | string): Promise<unknown> | void;
 	/** Stop one subagent without dismissing it (native ACP children: `session/cancel`). */
 	stopSubagent?(convId: string): Promise<void>;
 	persistConversation?(id: string): Promise<void>;

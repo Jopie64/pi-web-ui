@@ -776,6 +776,16 @@ export function handleSessionLifecycleMessage(
 		case "dismiss_finished_subagents":
 			void cs.dismissFinishedSubagents(msg.parentId);
 			return true;
+		case "detach_subagent":
+			if (cs.detachSubagent) void cs.detachSubagent(msg);
+			else
+				send?.({
+					type: "notice",
+					level: "error",
+					text: "当前引擎不支持脱离父子关系",
+					textEn: "This engine does not support detaching a subagent from its parent",
+				});
+			return true;
 		case "stop_subagent":
 			if (cs.stopSubagent) void cs.stopSubagent(msg.id);
 			else

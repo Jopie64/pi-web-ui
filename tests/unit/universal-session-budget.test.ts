@@ -88,8 +88,10 @@ const SESSION = join(ROOT, "server", "universal", "universal-session.ts");
  * 两处都只是既有判断 / 投影的一行接线，判据本体在 `thinking-levels.ts` 与 `settings-normalize.ts`。
  * 2026-12-20：跨引擎子代理（严格 ACP 续聊/子代理字段/跨项目可见性）在会话对象上多存几项状态（+115），
  * 5993 → 6108；桥接驱动与子代理查询逻辑本体在 acp-driver / engine-seat-service / universal-session 的既有方法里。
+ * 2026-12-20：detachSubagent（脱离父子关系 + 持久化子会话移到当前项目桶）新增 77 行，6108 → 6185；
+ * 家谱清理与文件移动本体在新增的 `server/universal/detach.ts`，会话对象上只留接线与状态翻转。
  */
-const BUDGET = 6108;
+const BUDGET = 6185;
 
 function lines(path: string): number {
 	// 与 `wc -l` 同口径（只数换行），文档里的基线数字才对得上。

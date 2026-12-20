@@ -29,6 +29,7 @@ import { createNativeCliHandlersFor } from "./native-cli-handlers.js";
 import { createBotChatHandlersFor } from "./bot-chat-handlers.js";
 import { createConversationDispatchHandlers } from "./conversation-handlers.js";
 import { deleteProjectSessions, deleteSession } from "./session-delete.js";
+import { detachSubagent, type DetachSubagentInput } from "./subagent-detach.js";
 import { createExtraHandlers } from "./extra-handlers.js";
 import { createToolInfoHandlersFor } from "./tool-info-handlers.js";
 import { createPresetHandlers } from "./preset-handlers.js";
@@ -552,6 +553,28 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 				path,
 			),
 		deleteProjectSessions: (path: string) => deleteProjectSessions({ ...sessionDeleteBase }, path),
+		detachSubagent: (input: DetachSubagentInput | string) =>
+			detachSubagent(
+				{
+					registry: runtime.registry,
+					...(runtime.options.sessions ? { sessions: runtime.options.sessions } : {}),
+					transport: () => runtime.options.transport,
+					dataDir: () => runtime.options.stateStore?.()?.dataDir,
+					now: () => runtime.options.clock.now(),
+					isBackgroundActive: (conv) => isConvBackgroundActive(runtime.options.retainEvidence, conv),
+					flushSnapshot: () => {
+						if (!runtime.isDisposed()) runtime.publisher.flush({ forceFull: false });
+					},
+					refreshSessions: async (cwd) => {
+						const f = runtime.optionalFrames();
+						await (cwd && f?.refreshSessionsFor ? f.refreshSessionsFor(cwd) : f?.refreshSessions());
+					},
+					pushConversations: () => {
+						if (!runtime.isDisposed()) runtime.pushConversations();
+					},
+				},
+				input,
+			),
 		// 对话级派发（切对话 / 终端归属 / 脚本 / 计数 / 消息 / 历史行与对话改名 / 关闭 / 中止）。
 		...conversationDispatch,
 	};
