@@ -54,7 +54,7 @@ function hostOf(convs: FakeConv[], over: { askUser?: ReturnType<typeof vi.fn> } 
 }
 
 describe("communicate 宿主：地址与项目边界", () => {
-	it("parent / root / id 只解析到运行时里真有的对话", () => {
+	it("parent / root / id 只解析到运行时里真有的对话", async () => {
 		const parent = conv({ id: "p1" });
 		const child = conv({ id: "c1", meta: { id: "c1", cwd: "/proj", title: "c1", kind: "subagent", parentId: "p1" } });
 		const grand = conv({
@@ -62,22 +62,22 @@ describe("communicate 宿主：地址与项目边界", () => {
 			meta: { id: "g1", cwd: "/proj", title: "g1", kind: "subagent", parentId: "c1" },
 		});
 		const { host } = hostOf([parent, child, grand]);
-		expect(host.resolveTarget?.("c1", "parent")?.id).toBe("p1");
-		expect(host.resolveTarget?.("g1", "root")?.id).toBe("p1");
-		expect(host.resolveTarget?.("c1", "p1")?.id).toBe("p1");
-		expect(host.resolveTarget?.("c1", "nope")).toBeUndefined();
-		expect(host.resolveTarget?.("c1", "root")?.id).toBe("p1");
+		expect((await host.resolveTarget?.("c1", "parent"))?.id).toBe("p1");
+		expect((await host.resolveTarget?.("g1", "root"))?.id).toBe("p1");
+		expect((await host.resolveTarget?.("c1", "p1"))?.id).toBe("p1");
+		expect(await host.resolveTarget?.("c1", "nope")).toBeUndefined();
+		expect((await host.resolveTarget?.("c1", "root"))?.id).toBe("p1");
 	});
 
-	it("项目边界沿父链走到根（子代理工作树仍算同一项目）", () => {
+	it("项目边界沿父链走到根（子代理工作树仍算同一项目）", async () => {
 		const parent = conv({ id: "p1", cwd: "/proj" });
 		const child = conv({
 			id: "c1",
 			meta: { id: "c1", cwd: "/proj/.wt/feature", title: "c1", kind: "subagent", parentId: "p1" },
 		});
 		const { host } = hostOf([parent, child]);
-		expect(host.projectKey?.(host.resolveTarget?.("c1", "self")!)).toBe(
-			host.projectKey?.(host.resolveTarget?.("c1", "parent")!),
+		expect(host.projectKey?.((await host.resolveTarget?.("c1", "self"))!)).toBe(
+			host.projectKey?.((await host.resolveTarget?.("c1", "parent"))!),
 		);
 	});
 

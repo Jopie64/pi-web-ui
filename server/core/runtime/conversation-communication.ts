@@ -60,7 +60,10 @@ export type CommunicationResult =
 
 export interface CommunicationHost {
 	onRequest?(sender: CommunicationEndpoint, target: CommunicationEndpoint, question: PendingQuestion): void;
-	resolveTarget(senderId: string, to: string): CommunicationEndpoint | undefined;
+	resolveTarget(
+		senderId: string,
+		to: string,
+	): CommunicationEndpoint | undefined | Promise<CommunicationEndpoint | undefined>;
 	projectKey?(endpoint: CommunicationEndpoint): string;
 	/** Trusted stable global address for reply routing; defaults to endpoint.id.
 	 * Must come from the host identity registry, never from model-supplied metadata. */
@@ -333,7 +336,12 @@ export class ConversationCommunication {
 		}
 		if (action !== "send" && action !== "request") throw new Error("Unknown communication action");
 		if (!nonempty(args.to)) throw new Error("A communication target is required");
-		const target = host.resolveTarget(sender.id, args.to);
+		const resolved = host.resolveTarget(sender.id, args.to);
+		// 同步宿主（内存直接命中 / 未接冷恢复）不额外插一个微任务：请求注册仍在调用栈内完成。
+		const target =
+			resolved && typeof (resolved as PromiseLike<CommunicationEndpoint | undefined>).then === "function"
+				? await resolved
+				: (resolved as CommunicationEndpoint | undefined);
 		if (!target) throw new Error("Communication target not found");
 		this.authorize(host, sender, target, action);
 		const senderAddress = host.address ? host.address(sender) : sender.id;

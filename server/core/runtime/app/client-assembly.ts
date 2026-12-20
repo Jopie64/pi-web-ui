@@ -181,6 +181,8 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 	const communication = createCommunicationHost({
 		runtime: () => runtime,
 		askUser: (conversationId, questions, signal) => askWaiter.askUser(questions, signal, conversationId),
+		// 冷目标（冷恢复）：内存里没这条对话时，按运行账本 + 转录把它挂回来（子代理运行时晚绑定）。
+		reviveTarget: (id) => (typeof subagents?.revive === "function" ? subagents.revive(id) : Promise.resolve(undefined)),
 	});
 
 	/**

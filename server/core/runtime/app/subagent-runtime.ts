@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 import type { SubagentSnapshot, SubagentSteerReceipt } from "../subagents.js";
 import { deriveSubagentActivity } from "../subagent-activity.js";
 import type { TurnPromptDisposition } from "../contracts/session.js";
@@ -12,7 +14,7 @@ import {
 } from "../domains/subagents/host.js";
 import { createSubagentTool, type SubagentTool } from "../adapters/tools/subagent.js";
 import { modelKeyOf } from "../domains/models/project-memory.js";
-import { getSubagentLedger } from "../subagent-ledger.js";
+import { getSubagentLedger, ledgerBootId, type LedgerRunRecord } from "../subagent-ledger.js";
 import { collectTranscriptFacts, verifyEvidence } from "../subagent-evidence.js";
 import { conversationCommunication } from "../conversation-communication.js";
 import { communicateFrom, type CommunicationHostBundle } from "./communication-host.js";
@@ -23,6 +25,16 @@ import type { ClientRuntime } from "./client-runtime.js";
 import type { SessionRegistry } from "./session-registry.js";
 import { createSubagentModelChoice } from "./subagent-model-choice.js";
 import { resolveChildSessionDir, writeSpawnLineage } from "../subagent-lineage-write.js";
+import { createManagedSubagentOps } from "./subagent-managed.js";
+import { normalizePathKey } from "../projects-schema.js";
+import {
+	SUBAGENT_CHILD_CUSTOM_TYPE,
+	SUBAGENT_LINK_CUSTOM_TYPE,
+	createSubagentChildRecord,
+	createSubagentLink,
+	readSubagentLinkFromFile,
+	sessionIdFromSessionFile,
+} from "../subagent-link.js";
 
 export interface SubagentRuntimeOptions {
 	runtime: ClientRuntime;
@@ -53,6 +65,10 @@ export interface SubagentRuntime {
 	 * `resume` = 显式再派活（任何终态都重开）；`continuation` = 中断后自动接上的一段（只重开 `stopped` 的）。
 	 */
 	reopen(conversationId: string, reason?: "resume" | "continuation"): void;
+	/** 管理面恢复：把父对话名下的持久子会话从账本挂回内存（重启 / 重连时调）。 */
+	rehydrate(onlyParentId?: string): Promise<string[]>;
+	/** 冷恢复：communicate 目标不在内存里时，按账本 + 转录把它挂回来（支持 runId / 转录 uuid）。 */
+	revive(id: string): Promise<Conversation | undefined>;
 }
 
 /**
@@ -375,6 +391,15 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		settlement.settle(owner, id, outcome);
 	};
 
+	const managed = createManagedSubagentOps({
+		runtime,
+		registry,
+		sessions,
+		now: options.now,
+		ledgerFor,
+		spawnChild,
+		reopenRun,
+	});
 	const host = createSubagentToolHost({
 		registry,
 		snapshots,
@@ -446,11 +471,13 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 			return { ok: true, ...(verdict ? { evidence: verdict } : {}) };
 		},
 		ledger: {
-			list: async (opts) =>
-				ledgerFor(runtime)
-					?.list({ live: false })
-					.slice(0, opts?.limit ?? 50) ?? [],
-			read: async (runId) => ledgerFor(runtime)?.read(runId),
+			list: (opts) => managed.listLedgerRuns(opts),
+			read: async (runId) => {
+				const ledger = ledgerFor(runtime);
+				if (!ledger) return undefined;
+				await ledger.ready();
+				return ledger.read(runId);
+			},
 			events: async (runId, limit) => (await ledgerFor(runtime)?.events(runId, limit ?? 8)) ?? [],
 		},
 		/**
@@ -499,41 +526,7 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 					.map((r) => ({ runId: r.runId, requestId: r.requestId, questions: r.questions }));
 			},
 		},
-		/**
-		 * 续跑：进程内子代理不落盘，所以「续跑」是**带上下文重派**（账本里的 prompt + 本次交代），
-		 * 不是假装接上原转录。
-		 */
-		resume: async (selfId, runId, message) => {
-			const ledger = ledgerFor(runtime);
-			const rec = ledger?.read(runId);
-			if (!rec) return { ok: false, error: "not_found" };
-			if (rec.resumedBy) return { ok: false, error: "already_resumed", runId: rec.resumedBy };
-			if (registry.get(runId)?.state === "running") return { ok: false, error: "running" };
-			if (!runtime.registry.get(selfId)) return { ok: false, error: "parent_missing" };
-			const progress = rec.outputTail?.trim();
-			const prompt = [rec.prompt, progress ? `[已知进度 / Known progress]\n${progress}` : "", message?.trim()]
-				.filter((part) => part && part.trim())
-				.join("\n\n");
-			if (!prompt) return { ok: false, error: "Nothing to resume: the run has no prompt." };
-			const convId = await spawnChild({
-				prompt,
-				type: rec.type || "general",
-				cwd: rec.cwd || runtime.registry.activeConv()?.meta.cwd || "",
-				parentId: selfId,
-				...(rec.template ? { templateName: rec.template } : {}),
-				...(rec.model ? { model: rec.model } : {}),
-				...(rec.thinking ? { thinking: rec.thinking } : {}),
-			});
-			ledger?.markResumed(runId, convId);
-			return {
-				ok: true,
-				runId,
-				convId,
-				mode: "relaunch",
-				previousState: rec.state,
-				...(rec.sessionFile ? { sessionFile: rec.sessionFile } : {}),
-			};
-		},
+		resume: (selfId, runId, message) => managed.resumeRun(selfId, runId, message),
 		/**
 		 * 移出一行已结束的子代理：结算账本 → 关会话 → 退役并**从注册表摘掉**（侧栏行随之消失）。
 		 * 能不能移（在跑 / 持久化 / 正在看）由工具侧先判，这里只做动作。
@@ -580,6 +573,10 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 	return {
 		registry,
 		toolFor: (conversationId) => createSubagentTool(host, conversationId),
+		/** 管理面恢复：把父对话名下的持久子会话从账本挂回内存（重启 / 重连 / 父被打开时调）。 */
+		rehydrate: (onlyParentId) => managed.rehydrate(onlyParentId),
+		/** 冷恢复：communicate 目标不在内存里时，按帐本 + 转录把它挂回来（支持 runId / 转录 uuid）。 */
+		revive: (id) => managed.revive(id),
 		/** 返工：把已收口的 run 重新挂回在跑（唯一实现在 `reopenRun`，调用方只选意图）。 */
 		reopen: (conversationId, reason) => reopenRun(conversationId, reason ?? "resume"),
 		settle: (conversationId, outcome, error) => {

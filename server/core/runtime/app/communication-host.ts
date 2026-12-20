@@ -31,6 +31,8 @@ export interface CommunicationHostDeps {
 	runtime(): ClientRuntime;
 	/** 把问题交给用户（`escalate` 路径）：答案回来即结算那条 pending question。 */
 	askUser(conversationId: string, questions: UiQuestion[], signal: AbortSignal): Promise<QuestionResult>;
+	/** 冷目标挂回（缺省 undefined）：内存里没这条对话时，按运行账本 + 转录把它挂回来。 */
+	reviveTarget?(id: string): Promise<Conversation | undefined>;
 }
 
 /**
@@ -71,30 +73,85 @@ export function createCommunicationHost(deps: CommunicationHostDeps): Communicat
 		return normalizePathKey(conv?.meta.cwd ?? endpoint.cwd);
 	};
 
-	const resolveTarget = (senderId: string, to: string): CommunicationEndpoint | undefined => {
+	const resolveTarget = (
+		senderId: string,
+		to: string,
+	): CommunicationEndpoint | undefined | Promise<CommunicationEndpoint | undefined> => {
 		const target = to.trim();
 		if (!target) return undefined;
 		const runtime = deps.runtime();
 		const sender = runtime.registry.get(senderId);
 		const lower = target.toLowerCase();
+		// 没接冷恢复钩子的宿主保持同步返回（老语义，单测直接拿返回值）。
+		if (!deps.reviveTarget) {
+			if (lower === "self" && sender) return endpointOf(sender);
+			if (lower === "parent") {
+				const parentId = sender?.meta.parentId;
+				const parent = parentId ? runtime.registry.get(parentId) : undefined;
+				return parent ? endpointOf(parent) : undefined;
+			}
+			if (lower === "root") {
+				let conv = sender;
+				const seen = new Set<string>();
+				while (conv?.meta.parentId && !seen.has(conv.id)) {
+					seen.add(conv.id);
+					conv = runtime.registry.get(conv.meta.parentId) ?? conv;
+					if (!conv.meta.parentId) break;
+				}
+				return conv ? endpointOf(conv) : undefined;
+			}
+			const direct = runtime.registry.get(target);
+			return direct ? endpointOf(direct) : undefined;
+		}
+		// 接了冷恢复钩子：内存里能直接解析的仍然同步返回；只有「冷目标」才走 Promise（先挂回再解析）。
+		const revive = async (id: string | undefined): Promise<Conversation | undefined> => {
+			if (!id) return undefined;
+			const hit = runtime.registry.get(id);
+			if (hit) return hit;
+			try {
+				return await deps.reviveTarget?.(id);
+			} catch {
+				return undefined;
+			}
+		};
+		const rootAsync = async (from: Conversation | undefined): Promise<CommunicationEndpoint | undefined> => {
+			let conv = from;
+			const seen = new Set<string>();
+			while (conv?.meta.parentId && !seen.has(conv.id)) {
+				seen.add(conv.id);
+				const up = await revive(conv.meta.parentId);
+				if (!up) break;
+				conv = up;
+			}
+			return conv ? endpointOf(conv) : undefined;
+		};
 		if (lower === "self" && sender) return endpointOf(sender);
 		if (lower === "parent") {
 			const parentId = sender?.meta.parentId;
-			const parent = parentId ? runtime.registry.get(parentId) : undefined;
-			return parent ? endpointOf(parent) : undefined;
+			if (!parentId) return undefined;
+			const parent = runtime.registry.get(parentId);
+			if (parent) return endpointOf(parent);
+			return revive(parentId).then((p) => (p ? endpointOf(p) : undefined));
 		}
 		if (lower === "root") {
 			let conv = sender;
 			const seen = new Set<string>();
+			let missing = false;
 			while (conv?.meta.parentId && !seen.has(conv.id)) {
 				seen.add(conv.id);
-				conv = runtime.registry.get(conv.meta.parentId) ?? conv;
-				if (!conv.meta.parentId) break;
+				const up = runtime.registry.get(conv.meta.parentId);
+				if (!up) {
+					missing = true;
+					break;
+				}
+				conv = up;
 			}
+			if (missing) return rootAsync(conv);
 			return conv ? endpointOf(conv) : undefined;
 		}
 		const direct = runtime.registry.get(target);
-		return direct ? endpointOf(direct) : undefined;
+		if (direct) return endpointOf(direct);
+		return revive(target).then((d) => (d ? endpointOf(d) : undefined));
 	};
 
 	const authorize = (sender: CommunicationEndpoint, target: CommunicationEndpoint): void => {

@@ -14,6 +14,7 @@ import {
 import { applyLaunchCwd } from "./launch-cwd.js";
 import { computeWaitCapMs, subagentStallThresholdMs } from "./subagent-timeouts.js";
 import { stallTrackerFor } from "./subagent-stall.js";
+import { formatResumeContinue, reviveColdSteer } from "./subagent-tool-revive.js";
 
 export type { NormalizedSpawnSpec, SubagentSpawnRequest } from "./subagent-spawn-request.js";
 export { computeWaitCapMs } from "./subagent-timeouts.js";
@@ -61,18 +62,18 @@ export interface SubagentCompletionRecord {
 	evidence?: SubagentEvidence;
 }
 
-/** 续跑结果：进程内子代理会话不落盘，所以续跑是「带上下文重派」，不是假装接上原转录。 */
+/** 续跑结果：持久子会话续写原转录（`continue`）；无转录才退回「带上下文重派」（`relaunch`）。 */
 export type SubagentResumeResult =
 	| {
 			ok: true;
 			runId: string;
 			convId: string;
 			executionId?: string;
-			mode: "relaunch";
+			mode: "relaunch" | "continue";
 			previousState: LedgerRunState;
 			sessionFile?: string;
 	  }
-	| { ok: false; error: string; runId?: string };
+	| { ok: false; error: string; runId?: string; convId?: string; previousState?: LedgerRunState };
 
 export function isSubagentTerminal(r: SubagentSnapshot | undefined): boolean {
 	return !!r && !r.streaming && (!r.taskPending || !!r.error || !!r.canceled);
@@ -118,7 +119,7 @@ export interface SubagentToolHost {
 		evidence?: SubagentEvidenceInput,
 	): SubagentCompletionRecord | Promise<SubagentCompletionRecord>;
 	/** 运行账本（重启后可读）：只支持持久化的引擎提供；缺省时工具降级为只看活运行。 */
-	listLedgerRuns?(opts?: { limit?: number }): Promise<LedgerRunRecord[]>;
+	listLedgerRuns?(opts?: { limit?: number; selfId?: string }): Promise<LedgerRunRecord[]>;
 	getLedgerRun?(runId: string): Promise<LedgerRunRecord | undefined>;
 	getLedgerEvents?(runId: string, limit?: number): Promise<LedgerEvent[]>;
 	resumeLedgerRun?(selfId: string, runId: string, message?: string): Promise<SubagentResumeResult>;
@@ -1052,6 +1053,10 @@ export function makeSubagentTool(
 								"原父对话已不可用，续跑挂不回去。请直接在当前对话里 spawn 一次。",
 								"The original parent is gone, so the relaunch cannot attach to it. Spawn from this conversation instead.",
 							],
+							missed: [
+								"那一轮没送进去（对话刚被关或正在压缩），稍后再试一次。",
+								"The turn was not accepted (the conversation just closed or is compacting); try again shortly.",
+							],
 						};
 						const [zhReason, enReason] = reasons[result.error] ?? [
 							`续跑失败：${result.error}`,
@@ -1063,6 +1068,9 @@ export function makeSubagentTool(
 						);
 					}
 					const newRunId = result.executionId ?? result.convId;
+					if (result.mode === "continue") {
+						return text(formatResumeContinue(getLang, shortId(result.convId), result.previousState), result);
+					}
 					const transcript = result.sessionFile
 						? pick(
 								getLang(),
@@ -1112,6 +1120,8 @@ export function makeSubagentTool(
 					}
 					const steerTarget = resolveRunRef(p.runId);
 					if (!host.getSubagent(steerTarget)) {
+						const revivedReply = await reviveColdSteer(host, selfIdOf(), steerTarget, p.message, getLang, text);
+						if (revivedReply) return revivedReply;
 						const missingSteerId = shortId(p.runId);
 						return text(
 							pick(
@@ -1167,13 +1177,15 @@ export function makeSubagentTool(
 				}
 
 				case "list": {
-					const list = host.listSubagents(p.kind as "all" | "subagent" | "persistent" | undefined, selfIdOf());
+					const listSelf = selfIdOf();
+					const list = host.listSubagents(p.kind as "all" | "subagent" | "persistent" | undefined, listSelf);
 					const tLang = getLang();
 					// 账本追加：活运行永远以内存快照为准，账本只补「已经不在进程里」的那些。
+					// 按当前对话过滤（不然 69 条全局账本里截前 10 条，常把自己名下的子代理截没）。
 					const ledgerLines: string[] = [];
 					if (host.listLedgerRuns) {
 						try {
-							const recorded = await host.listLedgerRuns({ limit: 32 });
+							const recorded = await host.listLedgerRuns({ limit: 64, selfId: listSelf });
 							for (const rec of recorded) {
 								if (rec.state === "dismissed") continue;
 								if (host.getSubagent(rec.runId)) continue;
@@ -1196,7 +1208,7 @@ export function makeSubagentTool(
 										{ id: shortId(rec.runId), type: rec.type, state: rec.state, title: rec.title, tag, resumed },
 									),
 								);
-								if (ledgerLines.length >= 10) break;
+								if (ledgerLines.length >= 20) break;
 							}
 						} catch {
 							// 账本读失败不影响活运行列表。
