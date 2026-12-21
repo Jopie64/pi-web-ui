@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ServerMessage, UiPluginInfo } from "../../shared/protocol.js";
-import { writeJsonAtomic } from "../atomic-file.js";
+import { commitJsonQueued } from "../plugin-secrets.js";
 import { type PluginLogEntry, type PluginLogsWireDown, isPluginLogsRequest } from "../plugin-logs.js";
 import { ID_RE } from "../plugin-ui.js";
 import type { Sender } from "./contracts.js";
@@ -93,8 +93,8 @@ export async function maybeConsentNotice(
 			`插件「${info.name}」已激活（${prev ? "能力清单变更" : "首次安装"}；声明能力：${list}）——请确认来源可信`,
 			`Plugin "${info.nameEn || info.name}" activated (${prev ? "capability list changed" : "first install"}; declared: ${list}) — verify the source is trusted`,
 		);
-		// 状态目录可能还没建（新装/刚迁移），原子写自带 mkdir；直接 writeFileSync 会 ENOENT 且每次都重报
-		await writeJsonAtomic(markerFile, { v: 1, key, perms });
+		// 激活不阻塞，但 dispose() 必须等标记落盘，避免清理目录时仍在写入。
+		await commitJsonQueued(markerFile, { v: 1, key, perms });
 	} catch (err) {
 		console.error(`[plugin:${info.id}] consent notice failed:`, err);
 	}

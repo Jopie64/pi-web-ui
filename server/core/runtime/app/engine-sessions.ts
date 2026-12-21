@@ -492,6 +492,9 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				if (interruptedNotice && !deps.transport.isClosed()) deps.transport.send(interruptedNotice);
 				runtime.noteSessionFile(opened.sessionFile, conv.meta.cwd);
 				faces.settingsFrame?.applySessionOverrides?.(opened.session);
+				wrapSessionReloadOverrides(opened.session, () =>
+					deps.getFaces().settingsFrame?.applySessionOverrides?.(opened.session),
+				);
 				// 登记了但没来得及压的 checkpoint（进程在「工具返回 → 压缩开始」那几毫秒里被杀）：
 				// 读回来当 pending，**不关门**——没回合可压就等下一轮，有回合就下一次收口补做。
 				const restoredNotice = restorePendingCheckpointNotice(conv, sessionFile, deps.pendingCheckpoint);
@@ -599,5 +602,26 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			forgetPluginTools: (conversationId) => deps.pluginTools.forget(deps.clientId, conversationId),
 		});
 		return created;
+	}
+
+	function wrapSessionReloadOverrides(session: unknown, reapply: () => void): void {
+		try {
+			const target = session as {
+				reload?: (this: unknown, ...args: unknown[]) => unknown;
+				__keelSessionReloadWrap?: boolean;
+			};
+			if (!target || typeof target.reload !== "function" || target.__keelSessionReloadWrap) return;
+			const original = target.reload;
+			target.reload = async function (this: unknown, ...args: unknown[]): Promise<unknown> {
+				try {
+					return await original.apply(this, args);
+				} finally {
+					try {
+						reapply();
+					} catch {}
+				}
+			};
+			target.__keelSessionReloadWrap = true;
+		} catch {}
 	}
 }
