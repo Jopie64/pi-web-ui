@@ -510,6 +510,20 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				faces.settingsFrame?.installCompactionPatch?.(opened.session, {
 					takeProvidedSummary: () => takePendingCheckpoint(conv, deps.pendingCheckpoint),
 					isCheckpointPending: () => hasManualCompaction(conv),
+					onAutoCompactionFailure: (info) => {
+						if (deps.transport.isClosed()) return;
+						const secs = Math.max(1, Math.round(info.cooldownMs / 1000));
+						deps.transport.send({
+							type: "notice",
+							level: info.suspended ? "error" : "warning",
+							text: info.suspended
+								? `自动压缩连续失败 ${info.consecutiveFailures} 次（${info.error}），已暂停自动阈值压缩以避免重复消耗额度；可手动执行 /compact 或切换模型恢复。`
+								: `自动压缩失败（${info.error}），${secs} 秒内不会自动重试。`,
+							textEn: info.suspended
+								? `Auto-compaction failed ${info.consecutiveFailures} times in a row (${info.error}); automatic threshold compaction is paused to prevent repeated charges. Run /compact or switch models to resume.`
+								: `Auto-compaction failed (${info.error}); cooling down for ${secs}s before retrying.`,
+						});
+					},
 				});
 				faces.chatMode?.restore?.(conv.id);
 				deps.presets.setPermission(conv.id, faces.presetTranscript?.readPermission?.(conv.id));

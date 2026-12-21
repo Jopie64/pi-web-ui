@@ -1,4 +1,4 @@
-export type PreviewKind = "image" | "video" | "audio" | "text" | "none";
+export type PreviewKind = "image" | "video" | "audio" | "pdf" | "text" | "none";
 
 const PREVIEW_IMAGE_EXTS = new Set([
 	"png",
@@ -135,6 +135,7 @@ export function previewKind(name: string): PreviewKind {
 	if (PREVIEW_IMAGE_EXTS.has(ext)) return "image";
 	if (PREVIEW_VIDEO_EXTS.has(ext)) return "video";
 	if (PREVIEW_AUDIO_EXTS.has(ext)) return "audio";
+	if (ext === "pdf") return "pdf";
 	if (ext === "" || PREVIEW_TEXT_EXTS.has(ext)) return "text";
 	return "none";
 }

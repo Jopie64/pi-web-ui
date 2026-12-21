@@ -846,7 +846,7 @@ export class FilesService {
 				} catch {}
 			}
 			const kind = previewKind(name);
-			if (kind === "image" || kind === "video" || kind === "audio") {
+			if (kind === "image" || kind === "video" || kind === "audio" || kind === "pdf") {
 				this.host.emit({
 					type: "file_content",
 					path: rel,
@@ -1761,7 +1761,7 @@ export class FilesService {
 				} catch {}
 			}
 			const kind = previewKind(name);
-			if (kind === "image" || kind === "video" || kind === "audio") {
+			if (kind === "image" || kind === "video" || kind === "audio" || kind === "pdf") {
 				this.host.emit({
 					type: "file_content",
 					path: t.rel,

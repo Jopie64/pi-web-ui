@@ -16,7 +16,7 @@ export interface FileListing {
 export interface FileContent {
 	path: string;
 	name: string;
-	kind: "image" | "video" | "audio" | "text" | "none";
+	kind: "image" | "video" | "audio" | "pdf" | "text" | "none";
 	text: string;
 	truncated: boolean;
 	binary: boolean;

@@ -16,6 +16,14 @@ export function appendCompactionInstructions(instructions?: string): string {
 	return instructions ? `${instructions}\n\n${COMPACTION_RETENTION_INSTRUCTIONS}` : COMPACTION_RETENTION_INSTRUCTIONS;
 }
 
+export interface AutoCompactionFailureInfo {
+	consecutiveFailures: number;
+	suspended: boolean;
+	cooldownMs: number;
+	reason: string;
+	error: string;
+}
+
 export interface CompactionInstructionsOptions {
 	getEvidenceIndex?: () => Promise<string>;
 	/**
@@ -30,6 +38,8 @@ export interface CompactionInstructionsOptions {
 	 * 而且那次的边界/指令都不是模型要的。溢出恢复（`overflow`）不让位。
 	 */
 	isCheckpointPending?: () => boolean;
+	/** 自动阈值压缩失败（且非主动取消）时通知宿主，避免静默重试烧额度。 */
+	onAutoCompactionFailure?: (info: AutoCompactionFailureInfo) => void;
 }
 
 /** `details` half of the SDK compaction result: which files the folded history touched. */
@@ -92,6 +102,34 @@ export function buildProvidedCompaction(
 
 const installedWrappers = new WeakSet<Function>();
 
+const AUTO_COMPACTION_SUSPEND_AFTER = 3;
+const AUTO_COMPACTION_BASE_COOLDOWN_MS = 30_000;
+
+interface AutoCompactionBreakerState {
+	consecutiveFailures: number;
+	cooldownUntil: number;
+	suspended: boolean;
+}
+
+const autoCompactionBreakers = new WeakMap<object, AutoCompactionBreakerState>();
+
+function breakerFor(session: object): AutoCompactionBreakerState {
+	let state = autoCompactionBreakers.get(session);
+	if (!state) {
+		state = { consecutiveFailures: 0, cooldownUntil: 0, suspended: false };
+		autoCompactionBreakers.set(session, state);
+	}
+	return state;
+}
+
+function resetCompactionBreaker(session: object): void {
+	const state = autoCompactionBreakers.get(session);
+	if (!state) return;
+	state.consecutiveFailures = 0;
+	state.cooldownUntil = 0;
+	state.suspended = false;
+}
+
 /** 沿原型链找私有方法（SDK 把压缩写在 `AgentSession` 上，只有原型拿得到）。 */
 function findMethod(session: object, name: string): { owner: object; descriptor: PropertyDescriptor } | undefined {
 	let owner: object | null = session;
@@ -124,14 +162,17 @@ function installMethod(
  * SDK 内部方法改名 / 改签名时返回 `false`，退化成未打补丁的行为，不影响压缩本身。
  */
 function installAutoCompactionYield(session: object, isPending?: () => boolean): void {
-	if (!isPending) return;
 	try {
 		const target = findMethod(session, "_runAutoCompaction");
 		const original = target?.descriptor.value;
 		if (!target || typeof original !== "function" || original.length !== 2) return;
 		if (installedWrappers.has(original)) return;
 		function yielding(this: unknown, reason: unknown, ...rest: unknown[]) {
-			if (reason === "threshold" && isPending!()) return false;
+			if (reason === "threshold") {
+				if (isPending?.()) return false;
+				const state = autoCompactionBreakers.get(session);
+				if (state && (state.suspended || Date.now() < state.cooldownUntil)) return false;
+			}
 			return original.call(this, reason, ...rest);
 		}
 		installMethod(session, "_runAutoCompaction", target.owner, target.descriptor, yielding);
@@ -179,6 +220,43 @@ export function installCompactionInstructions(session: unknown, options?: Compac
 			});
 		};
 
+		const onAutoCompactionFailure = options?.onAutoCompactionFailure;
+		const sessionObj = session as object;
+		const withBreaker = (result: unknown, signal: unknown, reason: unknown): unknown | Promise<unknown> =>
+			Promise.resolve(result).then(
+				(compaction) => {
+					if (
+						compaction &&
+						typeof compaction === "object" &&
+						typeof (compaction as { summary?: unknown }).summary === "string" &&
+						(compaction as { summary: string }).summary.trim().length > 0
+					) {
+						resetCompactionBreaker(sessionObj);
+					}
+					return compaction;
+				},
+				(err: unknown) => {
+					const aborted = Boolean((signal as { aborted?: boolean } | undefined)?.aborted);
+					if (!aborted) {
+						const state = breakerFor(sessionObj);
+						state.consecutiveFailures += 1;
+						state.suspended = state.consecutiveFailures >= AUTO_COMPACTION_SUSPEND_AFTER;
+						const cooldownMs = state.suspended
+							? 0
+							: AUTO_COMPACTION_BASE_COOLDOWN_MS * 2 ** (state.consecutiveFailures - 1);
+						state.cooldownUntil = state.suspended ? 0 : Date.now() + cooldownMs;
+						onAutoCompactionFailure?.({
+							consecutiveFailures: state.consecutiveFailures,
+							suspended: state.suspended,
+							cooldownMs,
+							reason: typeof reason === "string" && reason.trim() ? reason.trim() : "auto",
+							error: err instanceof Error ? err.message : String(err),
+						});
+					}
+					throw err;
+				},
+			);
+
 		function wrapped(
 			this: unknown,
 			preparation: unknown,
@@ -193,7 +271,11 @@ export function installCompactionInstructions(session: unknown, options?: Compac
 			const provided = takeProvidedSummary?.();
 			if (typeof provided === "string" && provided.trim()) {
 				const summary = provided.trim();
-				return Promise.resolve().then(() => withEnrichment(buildProvidedCompaction(preparation, summary)));
+				return withBreaker(
+					Promise.resolve().then(() => withEnrichment(buildProvidedCompaction(preparation, summary))),
+					signal,
+					reason,
+				);
 			}
 			const result = original.call(
 				this,
@@ -206,7 +288,7 @@ export function installCompactionInstructions(session: unknown, options?: Compac
 				reason,
 				...rest,
 			);
-			return withEnrichment(result);
+			return withBreaker(withEnrichment(result), signal, reason);
 		}
 		installMethod(session, "_runDefaultCompaction", owner, descriptor, wrapped);
 		installedWrappers.add(wrapped);

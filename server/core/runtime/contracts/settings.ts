@@ -72,6 +72,14 @@ export interface CompactionPatchHooks {
 	takeProvidedSummary?: () => string | undefined;
 	/** 现在是否排着一次「模型已写好正文」的压缩：自动阈值压缩靠它让位。 */
 	isCheckpointPending?: () => boolean;
+	/** 自动压缩连续失败退避/熔断时的错误可见性通知。 */
+	onAutoCompactionFailure?: (info: {
+		consecutiveFailures: number;
+		suspended: boolean;
+		cooldownMs: number;
+		reason: string;
+		error: string;
+	}) => void;
 }
 
 /**

@@ -654,6 +654,12 @@ export function FilePreview({
 					</div>
 				)}
 
+				{!loading && kind === "pdf" && (
+					<div className="fp-html">
+						<iframe className="fp-html-frame" src={mediaUrl(file.path)} title={file.name} />
+					</div>
+				)}
+
 				{!loading && showHtml && loaded && (
 					<div className="fp-html">
 						<iframe
@@ -696,15 +702,21 @@ export function FilePreview({
 					</div>
 				)}
 
-				{!loading && isBinary && kind !== "image" && kind !== "video" && loaded && (
-					<div className="fp-hex-wrap">
-						<div className="fp-notice">
-							{t("binaryFile")}
-							{loaded.truncated && t("binaryHexTruncated")}
+				{!loading &&
+					isBinary &&
+					kind !== "image" &&
+					kind !== "video" &&
+					kind !== "audio" &&
+					kind !== "pdf" &&
+					loaded && (
+						<div className="fp-hex-wrap">
+							<div className="fp-notice">
+								{t("binaryFile")}
+								{loaded.truncated && t("binaryHexTruncated")}
+							</div>
+							<pre className="fp-hex">{loaded.text}</pre>
 						</div>
-						<pre className="fp-hex">{loaded.text}</pre>
-					</div>
-				)}
+					)}
 
 				{!loading && editing && kind === "text" && !isBinary && loaded && (
 					<>

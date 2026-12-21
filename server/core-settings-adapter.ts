@@ -488,6 +488,7 @@ export function createCoreSettingsHost(options: CoreSettingsAdapterOptions): Set
 			installCompactionInstructions(targetSession, {
 				...(hooks.takeProvidedSummary ? { takeProvidedSummary: hooks.takeProvidedSummary } : {}),
 				...(hooks.isCheckpointPending ? { isCheckpointPending: hooks.isCheckpointPending } : {}),
+				...(hooks.onAutoCompactionFailure ? { onAutoCompactionFailure: hooks.onAutoCompactionFailure } : {}),
 			});
 		} catch {}
 	};

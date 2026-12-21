@@ -12,7 +12,7 @@ export interface FileEntry {
 	name: string;
 	path: string;
 	type: "file" | "dir";
-	kind?: "image" | "video" | "audio" | "text" | "none";
+	kind?: "image" | "video" | "audio" | "pdf" | "text" | "none";
 }
 
 export interface PptxSlideImagePayload {
