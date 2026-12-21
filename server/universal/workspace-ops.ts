@@ -2,7 +2,7 @@
  * 工作区切换、工作树上下文与根目录配置（从 `UniversalSession` 拆出）。
  */
 import { type ClientStateStore, normalizePathKey } from "../client-state.js";
-import type { WorktreeInfo } from "../../shared/protocol.js";
+import type { ServerMessage, WorktreeInfo } from "../../shared/protocol.js";
 import { assertEngineWorkspaceSupported } from "../sandbox-engines.js";
 import type { SandboxManager } from "../sandbox-service.js";
 import { getWorktreeContext, removeWorktree } from "../worktree-service.js";
@@ -41,6 +41,19 @@ export interface WorkspaceOpsHost {
 	flushSnapshot(): void;
 	getLang(): string;
 	emitNotice(level: "info" | "warning" | "error", text: string, textEn?: string): void;
+	isHeldElsewhere?(convId: string): boolean;
+	resolveConversationAcrossProjects?(id: string): { conv?: UniversalConversation; cwd?: string };
+	setCwd?(path: string): Promise<void>;
+	emitConversations?(): void;
+	send?(msg: ServerMessage): void;
+}
+
+/** 选出开局/切项目时可安全落入的默认对话（避开子代理与他端正在写的会话）。 */
+export function pickInitialUniversalConversation(
+	conversations: readonly UniversalConversation[],
+	isHeldElsewhere?: (convId: string) => boolean,
+): UniversalConversation | undefined {
+	return conversations.find((c) => !c.isSubagent && !isHeldElsewhere?.(c.id));
 }
 
 export async function setUniversalCwd(host: WorkspaceOpsHost, path: string): Promise<void> {
@@ -73,13 +86,19 @@ export async function setUniversalCwd(host: WorkspaceOpsHost, path: string): Pro
 					host.conversations.set(conv.id, conv);
 				}
 			}
-			host.activateConversation(host.conversations.get(existing[0].id) ?? existing[0]);
+			const free = pickInitialUniversalConversation(existing, host.isHeldElsewhere);
+			if (free) {
+				host.activateConversation(host.conversations.get(free.id) ?? free);
+			} else {
+				host.activateConversation(host.createEmptyConversation("新对话"));
+			}
 		} else {
 			const inMemForCwd = Array.from(host.conversations.values()).filter(
 				(c) => normalizePathKey(c.cwd ?? path) === normalizePathKey(path),
 			);
-			if (inMemForCwd.length > 0) {
-				host.activateConversation(inMemForCwd[0]);
+			const freeMem = pickInitialUniversalConversation(inMemForCwd, host.isHeldElsewhere);
+			if (freeMem) {
+				host.activateConversation(freeMem);
 			} else {
 				host.activateConversation(host.createEmptyConversation("新对话"));
 			}
@@ -142,4 +161,60 @@ export async function removeUniversalWorktree(
 			`Failed to remove worktree: ${(err as Error).message}`,
 		);
 	}
+}
+
+export async function switchUniversalConversation(
+	host: WorkspaceOpsHost,
+	id: string,
+	notifyTransition = true,
+): Promise<boolean> {
+	assertEngineWorkspaceSupported(host.sandboxes, host.getCwd(), host.engine);
+	let { conv, cwd: targetCwd } = host.resolveConversationAcrossProjects?.(id) ?? {};
+	if (conv && targetCwd && normalizePathKey(targetCwd) !== normalizePathKey(host.getCwd())) {
+		await host.setCwd?.(targetCwd);
+		conv = host.conversations.get(id) ?? conv;
+	}
+	if (conv) {
+		host.activateConversation(conv);
+	} else {
+		host.emitNotice(
+			"warning",
+			"未能找到目标会话，已保持在当前对话",
+			"Target conversation not found, staying on current conversation",
+		);
+		if (notifyTransition) {
+			host.send?.({
+				type: "transition_progress",
+				kind: "conversation",
+				target: id,
+				phase: "error",
+				progress: 100,
+				text: "未能找到目标会话",
+				textEn: "Target conversation not found",
+			});
+		}
+	}
+	host.emitConversations?.();
+	host.flushSnapshot();
+	void host.refreshSessions();
+	return Boolean(conv);
+}
+
+export async function switchUniversalSession(host: WorkspaceOpsHost, path: string, sessionId?: string): Promise<void> {
+	const targetId = sessionId || path;
+	let ok = true;
+	if (targetId) {
+		ok = await switchUniversalConversation(host, targetId, false);
+	} else {
+		host.flushSnapshot();
+	}
+	host.send?.({
+		type: "transition_progress",
+		kind: "session",
+		target: path,
+		phase: ok ? "done" : "error",
+		progress: 100,
+		text: ok ? "会话加载完成" : "未能找到目标会话",
+		textEn: ok ? "Session loaded" : "Target conversation not found",
+	});
 }

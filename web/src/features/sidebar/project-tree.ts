@@ -729,3 +729,69 @@ export function buildProjectTreeModel({
 		};
 	});
 }
+
+export interface ProjectTreeFilterInput {
+	projectTreeModel: ProjectTreeEntry[];
+	envFilter: "all" | "local" | "remote";
+	filterText: string;
+	parseProjectEnv: (path: string, name: string) => { isRemote: boolean; label: string };
+	projectDisplayName: (p: ProjectSummary) => string;
+	renameOverrides: Record<string, string>;
+	displayName: (s: SessionSummary) => string;
+}
+
+/** 根据环境与关键字过滤项目树并应用一级历史分页配额（纯函数，与组件渲染解耦）。 */
+export function filterProjectTreeViews({
+	projectTreeModel,
+	envFilter,
+	filterText,
+	parseProjectEnv,
+	projectDisplayName,
+	renameOverrides,
+	displayName,
+}: ProjectTreeFilterInput): (ProjectTreeEntry | null)[] {
+	const q = filterText.trim().toLowerCase();
+	return projectTreeModel.map((m) => {
+		const rawName = projectDisplayName(m.p);
+		const envInfo = parseProjectEnv(m.p.path, rawName);
+		if (envFilter === "local" && envInfo.isRemote) return null;
+		if (envFilter === "remote" && !envInfo.isRemote) return null;
+		const visibleIdle = new Set<SessionSummary>([
+			...m.idleSessions
+				.filter((s) => !s.subagentParentSessionId && !s.subagentParentSessionFile)
+				.slice(0, m.maxVisible),
+			...m.idleSessions.filter((s) => s.pinned),
+		]);
+		const visibleModel: ProjectTreeEntry = {
+			...m,
+			// 分页名额只数一级会话：父块保留时，挂它名下的子代理块整族一起显示。
+			orderedBlocks: visibleHistoryBlocks(m.orderedBlocks, visibleIdle),
+		};
+		if (!q) return visibleModel;
+		const name = rawName.toLowerCase();
+		if (name.includes(q) || envInfo.label.toLowerCase().includes(q) || m.p.path.toLowerCase().includes(q)) {
+			return visibleModel;
+		}
+		const runRows = m.pRunningRows.filter((r) => (r.c.title ?? "").toLowerCase().includes(q));
+		const idle = m.idleSessions.filter((s) => (renameOverrides[s.path] ?? displayName(s)).toLowerCase().includes(q));
+		if (runRows.length === 0 && idle.length === 0) return null;
+		const matchingIds = new Set(runRows.map((row) => row.c.id));
+		const matchingIdle = new Set(idle.slice(0, 50));
+		const orderedBlocks = m.orderedBlocks
+			.map((block) => {
+				if (block.kind === "session") return matchingIdle.has(block.target) ? block : null;
+				const rows = block.rows.filter((row) => matchingIds.has(row.c.id));
+				return rows.length > 0 ? { ...block, rows } : null;
+			})
+			.filter((block) => block !== null);
+		return {
+			...m,
+			isCollapsed: false,
+			pRunningRows: runRows,
+			idleSessions: idle,
+			orderedBlocks,
+			maxVisible: 50,
+			hasMore: false,
+		};
+	});
+}

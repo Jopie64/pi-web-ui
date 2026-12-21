@@ -1,8 +1,21 @@
 import { rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import type { NativeCliLaunch, NativeCliLaunched, NativeCliTarget } from "./core/runtime/contracts/native-cli.js";
-import { isDefaultNativeCliTitle, persistNativeCliConfig } from "./native-cli.js";
+import type {
+	NativeCliLaunch,
+	NativeCliLaunched,
+	NativeCliRestore,
+	NativeCliRestored,
+	NativeCliTarget,
+} from "./core/runtime/contracts/native-cli.js";
+import { defaultNativeCliTitle } from "./core/runtime/domains/native-cli/title.js";
+import { openSessionManagerAsync } from "./core/runtime/session-open.js";
+import {
+	isDefaultNativeCliTitle,
+	persistNativeCliConfig,
+	readNativeCliConfig,
+	validateNativeCliConfig,
+} from "./native-cli.js";
 import {
 	assignNativeCliProcessId,
 	cleanupNativeCliStagingFiles,
@@ -200,6 +213,46 @@ export class NativeCliHost {
 			this.byConversation.delete(entry.conversationId);
 			// keep-alive 的转录留着（远端持久实例可能已经起来了）；其余不收尸：绝不留幽灵历史行。
 			if (!config.keepAlive) this.discardTranscript(manager);
+			throw error;
+		}
+	}
+
+	/**
+	 * 从已有转录恢复 CLI 会话（重启或关闭后重新打开历史 CLI 行）。
+	 * 若转录里没有 `webui/native-cli` 元数据，返回 `undefined` 让内核按普通对话打开。
+	 */
+	async restore(input: NativeCliRestore): Promise<NativeCliRestored | undefined> {
+		const manager = await openSessionManagerAsync(input.sessionFile);
+		const rawConfig = readNativeCliConfig(manager);
+		if (!rawConfig) return undefined;
+		const config = validateNativeCliConfig(rawConfig);
+		const service = this.options.remoteService();
+		const { cwd, remote } = await resolveLaunchCwd(input.cwd, service);
+		if (config.keepAlive && !remote) throw new Error("CLI keep-alive requires an SSH workspace");
+		const terminals = this.terminalsFor(input.conversationId, cwd);
+		const terminalId = `cli-${input.conversationId}`;
+		const binding = resolveNativeCliBinding({ config, cwd, session: manager });
+		const title = manager.getSessionName()?.trim() || defaultNativeCliTitle(config);
+		const entry: CliEntry = {
+			conversationId: input.conversationId,
+			config,
+			cwd,
+			title,
+			terminalId,
+			manager,
+			binding,
+		};
+		this.byConversation.set(entry.conversationId, entry);
+		try {
+			this.installHooks(entry, terminals);
+			const terminal = await terminals.createNativeCli(terminalId, cwd, 100, 30, cwd, entry.title, {
+				nativeCli: config,
+			});
+			if (!terminal) throw new Error("Native CLI process could not be created");
+			persistNativeCliBinding(manager, binding);
+			return { terminalId, cwd, config, title };
+		} catch (error) {
+			this.byConversation.delete(entry.conversationId);
 			throw error;
 		}
 	}

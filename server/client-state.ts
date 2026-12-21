@@ -67,10 +67,12 @@ import {
  * 老位置只再导出一次，主应用 100+ 处 import 不用动。真正还住在宿主这边的只有**提示词来源的归一**
  * （`normalizePromptDisabled` / `normalizePromptOverrides`，它们依赖 `prompt-composer` 的 token 表）。
  */
+export * from "./client-state-extensions.js";
 export * from "./core/runtime/projects-schema.js";
 export * from "./core/runtime/settings-normalize.js";
 export * from "./core/runtime/settings-schema.js";
 export * from "./core/runtime/ui-layout.js";
+import { mergeConversationOrderState, parseConversationOrderState } from "./client-state-order.js";
 
 export function normalizePromptDisabled(
 	stored?: { promptDisabled?: string[]; _promptPluginDevConfigured?: boolean } | null,
@@ -116,63 +118,6 @@ export function settingsPresetToUi(p: SettingsPreset): import("../shared/protoco
 		reviewPrompt: p.reviewPrompt ?? "",
 		reviewDisabledSkills: [...(p.reviewDisabledSkills ?? [])],
 	};
-}
-
-export function extensionKey(e: {
-	sourceInfo?: { origin?: string; source?: string; path?: string };
-	path: string;
-}): string {
-	const src = e.sourceInfo;
-	if (src?.origin === "package" && src.source) return src.source;
-	return src?.path ?? e.path;
-}
-
-export function extensionKeyCandidates(e: {
-	sourceInfo?: { origin?: string; source?: string; path?: string };
-	path: string;
-}): string[] {
-	const keys = new Set<string>([extensionKey(e)]);
-	const norm = e.path.replace(/\\/g, "/");
-	const marker = "/node_modules/";
-	const idx = norm.lastIndexOf(marker);
-	if (idx !== -1) {
-		const segs = norm.slice(idx + marker.length).split("/");
-		const name = segs[0]?.startsWith("@") && segs[1] ? `${segs[0]}/${segs[1]}` : segs[0];
-		if (name) keys.add(`npm:${name}`);
-	}
-	return [...keys];
-}
-
-export function isInternalExtension(e: { path: string; hidden?: boolean }): boolean {
-	return Boolean(e.hidden) || e.path.startsWith("<inline:") || e.path.startsWith("<builtin:");
-}
-
-export function isExtensionDisabled(
-	e: {
-		sourceInfo?: { origin?: string; source?: string; path?: string };
-		path: string;
-		hidden?: boolean;
-	},
-	disabled: readonly string[],
-): boolean {
-	if (isInternalExtension(e)) return false;
-	if (disabled.length === 0) return false;
-	const keys = extensionKeyCandidates(e);
-	return disabled.some((d) => keys.includes(d));
-}
-
-export function isExtensionEnabled(
-	e: {
-		sourceInfo?: { origin?: string; source?: string; path?: string };
-		path: string;
-		hidden?: boolean;
-	},
-	enabled: readonly string[],
-): boolean {
-	if (isInternalExtension(e)) return true;
-	if (enabled.length === 0) return true;
-	const keys = extensionKeyCandidates(e);
-	return enabled.some((d) => keys.includes(d));
 }
 
 export const MAX_WORKSPACE_ROOTS = 8;
@@ -1511,56 +1456,11 @@ export class ClientStateStore {
 	}
 
 	getConversationOrder(): ConversationOrderState {
-		const raw = this.load()[ClientStateStore.GLOBAL_SETTINGS_KEY]?.conversationOrder;
-		if (!raw) return { version: 0, entries: [] };
-		const rawVersion = raw.version;
-		const version =
-			typeof rawVersion === "number" && Number.isFinite(rawVersion) && rawVersion > 0 ? Math.floor(rawVersion) : 0;
-		const entries: [string, number][] = [];
-		if (Array.isArray(raw.entries)) {
-			for (const pair of raw.entries) {
-				if (!Array.isArray(pair) || pair.length < 2) continue;
-				const [key, val] = pair;
-				if (typeof key !== "string" || !key || key.includes("]:conversation:")) continue;
-				if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) continue;
-				entries.push([key, val]);
-			}
-		}
-		return { version, entries };
+		return parseConversationOrderState(this.load()[ClientStateStore.GLOBAL_SETTINGS_KEY]?.conversationOrder);
 	}
 
 	mergeConversationOrder(patch: Partial<ConversationOrderState> | null | undefined): ConversationOrderState {
-		const current = this.getConversationOrder();
-		const merged = new Map<string, number>(current.entries);
-		let version = current.version;
-		let changed = false;
-
-		const patchVersion = patch?.version;
-		if (typeof patchVersion === "number" && Number.isFinite(patchVersion) && patchVersion > version) {
-			version = Math.floor(patchVersion);
-			changed = true;
-		}
-		if (Array.isArray(patch?.entries)) {
-			for (const pair of patch.entries) {
-				if (!Array.isArray(pair) || pair.length < 2) continue;
-				const [key, val] = pair;
-				if (typeof key !== "string" || !key || key.includes("]:conversation:")) continue;
-				if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) continue;
-				const prev = merged.get(key) ?? 0;
-				if (val > prev) {
-					merged.set(key, val);
-					changed = true;
-				}
-				if (val > version) {
-					version = Math.floor(val);
-					changed = true;
-				}
-			}
-		}
-
-		// Cap at 512 most recently promoted entries so client-state.json stays bounded.
-		const entries = [...merged.entries()].sort((a, b) => a[1] - b[1]).slice(-512);
-		const next: ConversationOrderState = { version, entries };
+		const { next, changed } = mergeConversationOrderState(this.getConversationOrder(), patch);
 		if (changed) {
 			const all = this.load();
 			const state = (all[ClientStateStore.GLOBAL_SETTINGS_KEY] ??= { projects: [] });

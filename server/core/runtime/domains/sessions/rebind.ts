@@ -51,6 +51,11 @@ export interface RebindContext {
 	markPrompted?(conversationId: ConversationId): void;
 	/** 驻留名额上限闸门（`slots.ts` 的 `makeRoomForConversation`）：返回 false 表示无法腾出名额。 */
 	makeRoom?(cwd: string, needed?: number, activeWillBeFreed?: boolean | (() => boolean)): boolean;
+	/**
+	 * 打开已有转录时检查是否为原生 CLI 会话并重挂到 CLI 域：返回 `true` 表示已由 CLI 域接管，
+	 * 不再打开 SDK `AgentSession`。
+	 */
+	restoreNativeCli?(conversation: Conversation, sessionFile: string): Promise<boolean>;
 }
 
 export interface RebindConversationInit {
@@ -164,7 +169,11 @@ export async function rebindSession(ctx: RebindContext, request: RebindRequest):
 			...(request.meta?.title ? { title: request.meta.title } : {}),
 		});
 		await request.prepare?.(candidate);
-		await ctx.sessions.ensure(candidate, request.sessionCwd ? { cwd: request.sessionCwd } : undefined);
+		const restoredCli =
+			request.sessionFile && !request.meta?.kind ? await ctx.restoreNativeCli?.(candidate, request.sessionFile) : false;
+		if (!restoredCli) {
+			await ctx.sessions.ensure(candidate, request.sessionCwd ? { cwd: request.sessionCwd } : undefined);
+		}
 	} catch (error) {
 		// 真回滚：候选是唯一被碰过的东西，全部撤掉；旧对话/旧会话从没被拆过，因此仍然可用。
 		if (candidate) {

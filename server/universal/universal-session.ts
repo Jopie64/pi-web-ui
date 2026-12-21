@@ -219,6 +219,8 @@ import {
 	removeUniversalWorktree,
 	setUniversalCwd,
 	setUniversalWorkspaceRoots,
+	switchUniversalConversation,
+	switchUniversalSession,
 	type WorkspaceOpsHost,
 } from "./workspace-ops.js";
 import {
@@ -390,6 +392,7 @@ export class UniversalSession implements DispatchSession {
 	public get webUi(): WebUIContext {
 		return this.uiBridge.webUi;
 	}
+	private readonly elseWhereCheck?: (convId: string) => boolean;
 	private readonly updater: UpdateChecker;
 	constructor(opts: UniversalSessionOptions) {
 		this.clientId = opts.clientId;
@@ -415,6 +418,7 @@ export class UniversalSession implements DispatchSession {
 		this.onConversationChanged = opts.onConversationChanged;
 		this.crossEngineDeliver = opts.crossEngineDeliver;
 		this.elsewhereProvider = opts.elsewhere;
+		this.elseWhereCheck = opts.isHeldElsewhere;
 		this.internalMcpUrl = opts.internalMcpUrl;
 		this.lang = opts.lang ?? "zh";
 
@@ -1377,54 +1381,16 @@ export class UniversalSession implements DispatchSession {
 		return {};
 	}
 
+	hasConversation(id: string): boolean {
+		return this.conversations.has(id);
+	}
+
 	async switchConversation(id: string, notifyTransition = true): Promise<void> {
-		assertEngineWorkspaceSupported(this.sandboxes, this.cwd, this.engine);
-		let { conv, cwd: targetCwd } = this.resolveConversationAcrossProjects(id);
-		if (conv && targetCwd && normalizePathKey(targetCwd) !== normalizePathKey(this.cwd)) {
-			await this.setCwd(targetCwd);
-			conv = this.conversations.get(id) ?? conv;
-		}
-		if (conv) {
-			this.activateConversation(conv);
-		} else {
-			this.emitNotice(
-				"warning",
-				"未能找到目标会话，已保持在当前对话",
-				"Target conversation not found, staying on current conversation",
-			);
-			if (notifyTransition) {
-				this.send({
-					type: "transition_progress",
-					kind: "conversation",
-					target: id,
-					phase: "error",
-					progress: 100,
-					text: "未能找到目标会话",
-					textEn: "Target conversation not found",
-				});
-			}
-		}
-		this.emitConversations();
-		this.flushSnapshot();
-		void this.refreshSessions();
+		await switchUniversalConversation(this.workspaceOpsHost(), id, notifyTransition);
 	}
 
 	async switchSession(path: string, sessionId?: string): Promise<void> {
-		const targetId = sessionId || path;
-		if (targetId) {
-			await this.switchConversation(targetId, false);
-		} else {
-			this.flushSnapshot();
-		}
-		this.send({
-			type: "transition_progress",
-			kind: "session",
-			target: path,
-			phase: "done",
-			progress: 100,
-			text: "会话加载完成",
-			textEn: "Session loaded",
-		});
+		await switchUniversalSession(this.workspaceOpsHost(), path, sessionId);
 	}
 
 	async setPlanMode(enabled: boolean, conversationId?: string): Promise<void> {
@@ -1929,6 +1895,13 @@ export class UniversalSession implements DispatchSession {
 			flushSnapshot: () => this.flushSnapshot(),
 			getLang: () => this.lang,
 			emitNotice: (level, text, textEn) => this.emitNotice(level, text, textEn),
+			isHeldElsewhere: (convId) => this.elseWhereCheck?.(convId) === true,
+			resolveConversationAcrossProjects: (id) => this.resolveConversationAcrossProjects(id),
+			setCwd: (path) => this.setCwd(path),
+			emitConversations: () => {
+				this.emitConversations();
+			},
+			send: (msg) => this.send(msg),
 		};
 	}
 

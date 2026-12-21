@@ -3,10 +3,17 @@ import { buildEngineHandoffPrompt, extractHandoffSource } from "./engine-handoff
 import type { DispatchSession, EngineService } from "./engine-service.js";
 import { deleteSessionWithLifecycle } from "./session-lifecycle.js";
 import type { UnifiedSessionIndex } from "./unified-sessions.js";
+import {
+	mergeConversationsList,
+	mergeProjectsList,
+	mergeSearchResults,
+	mergeSessionsList,
+	type StoredConversations,
+	type StoredSessions,
+} from "./multi-engine-merge.js";
 import type {
 	ClientMessage,
 	ConversationSummary,
-	ElsewhereRunning,
 	EngineId,
 	ProjectSummary,
 	ServerMessage,
@@ -40,20 +47,6 @@ interface AttachedEngine {
 	cs?: DispatchSession;
 	readyPromise: Promise<DispatchSession>;
 	sink: (msg: ServerMessage) => void;
-}
-
-interface StoredConversations {
-	conversations: ConversationSummary[];
-	activeId: string;
-	elsewhere?: ElsewhereRunning[];
-}
-
-interface StoredSessions {
-	engine: EngineId;
-	cwdKey: string;
-	cwd?: string;
-	sessions: SessionSummary[];
-	hasMore?: boolean;
 }
 
 interface PendingSearch {
@@ -370,21 +363,13 @@ export class MultiEngineBroker {
 	}
 
 	private emitMergedConversations(): void {
-		const merged: ConversationSummary[] = [];
-		const elsewhere: ElsewhereRunning[] = [];
-		for (const engine of this.options.allEngines) {
-			const stored = this.conversationsByEngine.get(engine);
-			if (!stored) continue;
-			merged.push(...stored.conversations);
-			if (stored.elsewhere) elsewhere.push(...stored.elsewhere);
-		}
+		const { conversations: merged, elsewhere } = mergeConversationsList(
+			this.options.allEngines,
+			this.conversationsByEngine,
+		);
 		const activeId = this.cliOverlayActive
 			? (this.conversationsByEngine.get("pi")?.activeId ?? "")
 			: (this.conversationsByEngine.get(this.activeEngine)?.activeId ?? "");
-		merged.sort((a, b) => {
-			if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-			return (b.modified ?? 0) - (a.modified ?? 0);
-		});
 		this.options.send({
 			type: "conversations",
 			conversations: merged,
@@ -394,28 +379,7 @@ export class MultiEngineBroker {
 	}
 
 	private emitMergedProjects(): void {
-		const byPath = new Map<string, ProjectSummary>();
-		const mergeList = (list: ProjectSummary[]) => {
-			for (const p of list) {
-				const key = normalizePathKey(p.path);
-				if (!key) continue;
-				const prev = byPath.get(key);
-				if (!prev) {
-					byPath.set(key, p);
-				} else {
-					byPath.set(key, {
-						path: prev.path || p.path,
-						lastUsed: Math.max(prev.lastUsed ?? 0, p.lastUsed ?? 0),
-						...(prev.name || p.name ? { name: prev.name ?? p.name } : {}),
-						...(prev.sandbox || p.sandbox ? { sandbox: prev.sandbox ?? p.sandbox } : {}),
-					});
-				}
-			}
-		};
-		for (const list of this.projectsByEngine.values()) {
-			mergeList(list);
-		}
-		const merged = Array.from(byPath.values()).sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
+		const merged = mergeProjectsList(this.projectsByEngine);
 		this.options.send({ type: "projects", projects: merged });
 	}
 
@@ -425,22 +389,8 @@ export class MultiEngineBroker {
 		this.pendingSearches.delete(reqId);
 		clearTimeout(pending.timer);
 
-		const deduped = new Map<string, SessionSearchResult>();
-		const pushResult = (item: SessionSearchResult) => {
-			const eng = item.engine ?? this.activeEngine;
-			const key = `${eng}:${normalizePathKey(item.path) || item.sessionId || item.path}`;
-			const prev = deduped.get(key);
-			if (!prev || (item.anchors.length > 0 && prev.anchors.length === 0)) {
-				deduped.set(key, { ...item, engine: eng });
-			}
-		};
-		for (const r of pending.results) pushResult(r);
-		if (this.options.sessionIndex) {
-			for (const r of this.options.sessionIndex.searchSessions(pending.query)) {
-				pushResult(r);
-			}
-		}
-		const merged = Array.from(deduped.values()).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
+		const indexed = this.options.sessionIndex ? this.options.sessionIndex.searchSessions(pending.query) : [];
+		const merged = mergeSearchResults(pending.results, indexed, this.activeEngine);
 		for (const item of merged) {
 			if (!item.engine) continue;
 			const pathKey = normalizePathKey(item.path);
@@ -457,19 +407,7 @@ export class MultiEngineBroker {
 	}
 
 	private emitMergedSessions(cwdKey: string, cwd?: string): void {
-		const merged: SessionSummary[] = [];
-		let hasMore = false;
-		let resolvedCwd = cwd;
-		for (const entry of this.sessionsByKey.values()) {
-			if (entry.cwdKey !== cwdKey) continue;
-			if (!resolvedCwd && entry.cwd) resolvedCwd = entry.cwd;
-			if (entry.hasMore) hasMore = true;
-			merged.push(...entry.sessions);
-		}
-		merged.sort((a, b) => {
-			if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-			return (b.modified ?? 0) - (a.modified ?? 0);
-		});
+		const { sessions: merged, hasMore, cwd: resolvedCwd } = mergeSessionsList(this.sessionsByKey, cwdKey, cwd);
 		this.options.send({
 			type: "sessions",
 			sessions: merged,

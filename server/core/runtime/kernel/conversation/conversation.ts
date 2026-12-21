@@ -154,6 +154,11 @@ export class Conversation {
 		if (this.meta.kind === "subagent") this.meta.kind = "child";
 	}
 
+	/** 历史 CLI 转录重开：从默认 `"chat"` 标记为 `"cli"`（不经由 SDK 会话打开）。 */
+	markAsCli(): void {
+		this.meta.kind = "cli";
+	}
+
 	setSessionFile(file: SessionFile | undefined): void {
 		if (file) this.meta.sessionFile = file;
 		else delete this.meta.sessionFile;

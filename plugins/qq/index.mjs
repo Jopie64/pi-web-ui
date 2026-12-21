@@ -309,6 +309,7 @@ export class QqBotBridge {
 		/** 聊天对象 → 稳定会话文件（`sessionId`）+ 当时绑定的账号/沙箱：重启后靠它接回同一段对话。 */
 		this.peerSessions = new Map();
 		this.peerSaveTimer = null;
+		this.peerSavePromise = Promise.resolve();
 
 		this.conversationBindings = new Map();
 		this.recentChats = [];
@@ -414,14 +415,15 @@ export class QqBotBridge {
 			appId: String(cfg?.appId || ""),
 			sandbox: cfg?.useSandbox === true,
 		});
-		this.scheduleSavePeers();
+		// 会话身份变更立即落盘，避免刚建完会话就重启服务时丢掉 500ms 防抖窗口里的 sessionId。
+		void this.flushSavePeers();
 	}
 
 	forgetPeerSession(authorId) {
 		this.peerSessions.delete(authorId);
 		this.userActiveConvs.delete(authorId);
 		this.userActiveSeq.delete(authorId);
-		this.scheduleSavePeers();
+		void this.flushSavePeers();
 	}
 
 	/** 合并写：一条消息里四处变更也只落一次盘。 */
@@ -434,41 +436,56 @@ export class QqBotBridge {
 		this.peerSaveTimer.unref?.();
 	}
 
-	async savePeers() {
-		try {
-			const cfg = this.getConfig() || {};
-			const authorIds = new Set([
-				...this.peerSessions.keys(),
-				...this.userActiveConvs.keys(),
-				...this.userWorkspaces.keys(),
-				...this.userModels.keys(),
-				...this.userThinkingLevels.keys(),
-				...this.userPlanMode.keys(),
-			]);
-			const peers = {};
-			for (const authorId of authorIds) {
-				const entry = this.peerSessions.get(authorId);
-				peers[authorId] = {
-					seq: this.userActiveSeq.get(authorId) ?? entry?.seq ?? this.peerSessionSeq.get(authorId) ?? 0,
-					conversationId: this.userActiveConvs.get(authorId) || "",
-					sessionId: entry?.sessionId || "",
-					appId: entry?.appId ?? String(cfg.appId || ""),
-					sandbox: entry ? entry.sandbox : cfg.useSandbox === true,
-					...(this.userWorkspaces.has(authorId) ? { workspace: this.userWorkspaces.get(authorId) } : {}),
-					...(this.userModels.has(authorId) ? { model: this.userModels.get(authorId) } : {}),
-					...(this.userThinkingLevels.has(authorId) ? { thinkingLevel: this.userThinkingLevels.get(authorId) } : {}),
-					...(this.userPlanMode.has(authorId) ? { planMode: this.userPlanMode.get(authorId) === true } : {}),
-				};
-			}
-			const trimmed = Object.fromEntries(Object.entries(peers).slice(-200));
-			await this.host.storage?.set?.("peers", {
-				version: 1,
-				peers: trimmed,
-				recentChats: this.recentChats.slice(0, 20),
-			});
-		} catch (err) {
-			this.log("warn", `QQ peer state save failed: ${err.message}`);
+	flushSavePeers() {
+		if (this.peerSaveTimer) {
+			clearTimeout(this.peerSaveTimer);
+			this.peerSaveTimer = null;
 		}
+		return this.savePeers();
+	}
+
+	savePeers() {
+		this.peerSavePromise = this.peerSavePromise
+			.catch(() => {})
+			.then(async () => {
+				try {
+					const cfg = this.getConfig() || {};
+					const authorIds = new Set([
+						...this.peerSessions.keys(),
+						...this.userActiveConvs.keys(),
+						...this.userWorkspaces.keys(),
+						...this.userModels.keys(),
+						...this.userThinkingLevels.keys(),
+						...this.userPlanMode.keys(),
+					]);
+					const peers = {};
+					for (const authorId of authorIds) {
+						const entry = this.peerSessions.get(authorId);
+						peers[authorId] = {
+							seq: this.userActiveSeq.get(authorId) ?? entry?.seq ?? this.peerSessionSeq.get(authorId) ?? 0,
+							conversationId: this.userActiveConvs.get(authorId) || "",
+							sessionId: entry?.sessionId || "",
+							appId: entry?.appId ?? String(cfg.appId || ""),
+							sandbox: entry ? entry.sandbox : cfg.useSandbox === true,
+							...(this.userWorkspaces.has(authorId) ? { workspace: this.userWorkspaces.get(authorId) } : {}),
+							...(this.userModels.has(authorId) ? { model: this.userModels.get(authorId) } : {}),
+							...(this.userThinkingLevels.has(authorId)
+								? { thinkingLevel: this.userThinkingLevels.get(authorId) }
+								: {}),
+							...(this.userPlanMode.has(authorId) ? { planMode: this.userPlanMode.get(authorId) === true } : {}),
+						};
+					}
+					const trimmed = Object.fromEntries(Object.entries(peers).slice(-200));
+					await this.host.storage?.set?.("peers", {
+						version: 1,
+						peers: trimmed,
+						recentChats: this.recentChats.slice(0, 20),
+					});
+				} catch (err) {
+					this.log("warn", `QQ peer state save failed: ${err.message}`);
+				}
+			});
+		return this.peerSavePromise;
 	}
 
 	getRecentChats() {
@@ -820,6 +837,11 @@ export class QqBotBridge {
 		this.recentAssistantTexts.clear();
 
 		this.releaseInstanceLock();
+		if (this.peerSaveTimer) {
+			await this.flushSavePeers();
+		} else {
+			await this.peerSavePromise.catch(() => {});
+		}
 		this.host?.broadcast?.({ type: "bot_status", status: this.getStatus() });
 	}
 

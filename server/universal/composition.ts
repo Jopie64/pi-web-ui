@@ -77,6 +77,7 @@ import { createSubagentNotices, type SubagentNotices } from "../subagent-notices
 import { THINKING_LEVELS, clampThinkingLevelToSupported } from "../../shared/thinking-levels.js";
 
 import type { DriverFactory } from "./universal-service.js";
+import { pickInitialUniversalConversation } from "./workspace-ops.js";
 import { type ServerLang } from "../i18n.js";
 
 /** UniversalSession 的公开构造入参（原构造器内联类型，逐字搬移）。 */
@@ -622,7 +623,7 @@ export function bootstrapUniversalSession(opts: UniversalSessionOptions, host: U
 		// 开局别默默落进别的页面正在用的那条（universal 席位的会话历史是共享的，最新那条常常正被别人
 		// 写着：直接落上去就是两个 writer）。有没人用的就落它，全被占着就开一条空对话——
 		// 「另一处」行里能看到被占的那条，需要时再接手。
-		const free = existing.find((c) => !c.isSubagent && !opts.isHeldElsewhere?.(c.id));
+		const free = pickInitialUniversalConversation(existing, opts.isHeldElsewhere);
 		if (free) {
 			host.conversationDrivers.set(free.id, host.driver);
 			host.activateConversation(free);

@@ -24,6 +24,10 @@ function entryKey(engine: EngineId, pathOrId: string): string {
 	return `${engine}:${normalizePathKey(pathOrId) || pathOrId}`;
 }
 
+function normalizeIdKey(id: string | undefined): string {
+	return id ? id.trim().toLowerCase() : "";
+}
+
 /**
  * 跨引擎统一会话索引（服务端单一事实源）：
  * - 汇总所有引擎的历史会话元数据（归属项目 `cwd`、所属 `engine`、标题、置顶、更新时间等）；
@@ -216,7 +220,7 @@ export class UnifiedSessionIndex {
 		let changed = false;
 		for (const [k, entry] of this.entries) {
 			if (engine && entry.engine !== engine) continue;
-			if (normalizePathKey(entry.path) === norm || entry.sessionId === pathOrId) {
+			if (normalizePathKey(entry.path) === norm || (entry.sessionId && normalizePathKey(entry.sessionId) === norm)) {
 				if (this.deleteEntryByKey(k)) changed = true;
 			}
 		}
@@ -249,7 +253,7 @@ export class UnifiedSessionIndex {
 		let changed = false;
 		for (const entry of this.entries.values()) {
 			if (engine && entry.engine !== engine) continue;
-			if (normalizePathKey(entry.path) === norm || entry.sessionId === pathOrId) {
+			if (normalizePathKey(entry.path) === norm || (entry.sessionId && normalizePathKey(entry.sessionId) === norm)) {
 				entry.name = trimmed;
 				entry.displayName = trimmed;
 				changed = true;
@@ -264,7 +268,7 @@ export class UnifiedSessionIndex {
 		let changed = false;
 		for (const entry of this.entries.values()) {
 			if (engine && entry.engine !== engine) continue;
-			if (normalizePathKey(entry.path) === norm || entry.sessionId === pathOrId) {
+			if (normalizePathKey(entry.path) === norm || (entry.sessionId && normalizePathKey(entry.sessionId) === norm)) {
 				entry.pinned = pinned;
 				changed = true;
 			}
@@ -349,12 +353,13 @@ export class UnifiedSessionIndex {
 
 	private setUnreadForKeys(engine: EngineId, keys: string[], unread: boolean): boolean {
 		if (keys.length === 0) return false;
-		const normKeys = new Set(keys.map((k) => normalizePathKey(k) || k));
+		const normPathKeys = new Set(keys.map((k) => normalizePathKey(k) || k));
+		const normIdKeys = new Set(keys.map((k) => normalizeIdKey(k)).filter(Boolean));
 		let changed = false;
 		for (const entry of this.entries.values()) {
 			if (entry.engine !== engine) continue;
 			const pathKey = normalizePathKey(entry.path);
-			if (normKeys.has(pathKey) || (entry.sessionId && normKeys.has(entry.sessionId))) {
+			if (normPathKeys.has(pathKey) || (entry.sessionId && normIdKeys.has(normalizeIdKey(entry.sessionId)))) {
 				const nextVal = unread ? true : undefined;
 				if (Boolean(entry.unread) !== Boolean(nextVal)) {
 					if (nextVal) entry.unread = true;
@@ -368,10 +373,11 @@ export class UnifiedSessionIndex {
 
 	markUnread(pathOrId: string, unread: boolean, engine?: EngineId): boolean {
 		const norm = normalizePathKey(pathOrId);
+		const normId = normalizeIdKey(pathOrId);
 		let changed = false;
 		for (const entry of this.entries.values()) {
 			if (engine && entry.engine !== engine) continue;
-			if (normalizePathKey(entry.path) === norm || entry.sessionId === pathOrId) {
+			if (normalizePathKey(entry.path) === norm || (entry.sessionId && normalizeIdKey(entry.sessionId) === normId)) {
 				if (Boolean(entry.unread) !== unread) {
 					if (unread) entry.unread = true;
 					else delete entry.unread;
@@ -388,11 +394,13 @@ export class UnifiedSessionIndex {
 		engine?: EngineId,
 	): { engine: EngineId; conv: ConversationSummary } | undefined {
 		const norm = normalizePathKey(pathOrId);
+		const normId = normalizeIdKey(pathOrId);
 		for (const [eng, convMap] of this.runningByEngine) {
 			if (engine && eng !== engine) continue;
 			for (const conv of convMap.values()) {
 				const matchPath = conv.sessionFile && normalizePathKey(conv.sessionFile) === norm;
-				const matchId = conv.id === pathOrId || conv.sessionId === pathOrId;
+				const matchId =
+					normalizeIdKey(conv.id) === normId || (conv.sessionId && normalizeIdKey(conv.sessionId) === normId);
 				if (matchPath || matchId) {
 					return { engine: eng, conv };
 				}

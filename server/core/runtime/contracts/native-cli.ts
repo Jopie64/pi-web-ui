@@ -35,6 +35,20 @@ export interface NativeCliLaunched {
 	sessionFile?: string;
 }
 
+/** 历史打开时按转录恢复 CLI 会话：身份由内核分配，配置与绑定从已有转录读取。 */
+export interface NativeCliRestore {
+	conversationId: string;
+	sessionFile: string;
+	cwd: string;
+}
+
+export interface NativeCliRestored {
+	terminalId: string;
+	cwd: string;
+	config: NativeCliConfig;
+	title?: string;
+}
+
 /**
  * 原生 CLI 会话面（宿主能力）。
  *
@@ -60,6 +74,12 @@ export interface NativeCliPort {
 	 * 出帧：宿主。失败：**reject 原样冒泡**（宿主自己回滚已起的半套进程与文件），内核据此发 error notice 并回 `false`。
 	 */
 	launch(input: NativeCliLaunch): Promise<NativeCliLaunched>;
+
+	/**
+	 * 从已有转录恢复 CLI 会话（重启或关闭后重新打开历史 CLI 行）。
+	 * 若该转录不含 CLI 元数据（普通对话），返回 `undefined`。失败则 reject 冒泡。
+	 */
+	restore?(input: NativeCliRestore): Promise<NativeCliRestored | undefined>;
 
 	/**
 	 * 这条 CLI 的实时状态投影（`NativeCliStatus`：phase / activity / sessionId / resumable / exitCode…）。

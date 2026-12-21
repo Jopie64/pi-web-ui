@@ -1,4 +1,5 @@
 import { memo, useEffect } from "react";
+import { createPortal } from "react-dom";
 import { FiX } from "react-icons/fi";
 import type { ModelInfo, ProviderKeyInfo, ProviderStatus } from "../types";
 import { useT } from "../i18n";
@@ -50,7 +51,7 @@ export const ModelPickerModal = memo(function ModelPickerModal({
 
 	if (!open) return null;
 
-	return (
+	const modal = (
 		<div
 			className="modal-backdrop"
 			style={{ zIndex: overlayZIndex, display: "flex", alignItems: "center", justifyContent: "center" }}
@@ -130,4 +131,7 @@ export const ModelPickerModal = memo(function ModelPickerModal({
 			</div>
 		</div>
 	);
+
+	// 必须挂到 document.body，避免被 `.app { z-index: 1 }` 的层叠上下文锁死在 PluginModal（z-index: 300）下方。
+	return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
 });

@@ -9,6 +9,7 @@ export interface ConversationOrderTarget {
 	sessionFile?: string | null;
 	path?: string;
 	parentId?: string;
+	pinned?: boolean;
 	/** 最近活动时间（引擎输出也会推高它）：只用来「首次落位/兜底」，不能拿来排序。 */
 	modified?: number;
 	/** 用户创作时间（最后一条用户消息 / 带时间的改名）：排序只看它，缺省回落 `modified`。 */
@@ -203,9 +204,14 @@ export class ConversationOrder {
 			entries.map((entry) => entry.target),
 			initialize,
 		);
-		const ranked = entries.map(({ item, target }) => ({ item, position: this.remember(scope, target) }));
+		const ranked = entries.map(({ item, target }) => ({
+			item,
+			pinned: Boolean(target.pinned),
+			position: this.remember(scope, target),
+		}));
 		ranked.sort(
 			(a, b) =>
+				(a.pinned === b.pinned ? 0 : a.pinned ? -1 : 1) ||
 				b.position.orderedAt - a.position.orderedAt ||
 				b.position.promoted - a.position.promoted ||
 				a.position.key - b.position.key,

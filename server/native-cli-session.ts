@@ -524,6 +524,7 @@ export async function prepareNativeCliSessionLaunch(
 			events: !conflicts.has("UserPromptSubmit") && !conflicts.has("Stop") ? "hooks" : "process",
 		};
 	} else if (config.preset === "agy") {
+		if (!explicit && !ref.nativeId && recoveredId) ref.nativeId = recoveredId;
 		capabilities.resume = "explicit-only";
 		if (!explicit && ref.nativeId) launchOptions.push("--conversation", ref.nativeId);
 		if (!remote && !ctx.observeOnly && dispatcherScript && !flag(optionArgs, ["--disable-hooks", "--bare"])) {

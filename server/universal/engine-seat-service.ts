@@ -533,6 +533,15 @@ export abstract class EngineSeatService implements EngineService {
 		return first ? first.getCapabilities() : this.fallbackCapabilities;
 	}
 
+	ownsSessionFile(pathOrId: string): boolean {
+		const id = pathOrId.trim();
+		if (!id || id.includes("/") || id.includes("\\")) return false;
+		for (const session of this.sessions.values()) {
+			if (session.hasConversation(id)) return true;
+		}
+		return this.store.findConversationById(id) !== null;
+	}
+
 	getMessagesOfConversation(convId: string): UiMessage[] | undefined {
 		if (!convId) return undefined;
 		for (const session of this.sessions.values()) {

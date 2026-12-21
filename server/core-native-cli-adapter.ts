@@ -2,6 +2,8 @@ import type {
 	NativeCliLaunch,
 	NativeCliLaunched,
 	NativeCliPort,
+	NativeCliRestore,
+	NativeCliRestored,
 	NativeCliTarget,
 } from "./core/runtime/contracts/native-cli.js";
 import type { ServerMessage } from "../shared/protocol.js";
@@ -102,6 +104,7 @@ export function createCoreNativeCli(sinks: CoreNativeCliSinks): NativeCliPort {
 
 	return {
 		launch: (input: NativeCliLaunch): Promise<NativeCliLaunched> => host.launch(input),
+		restore: (input: NativeCliRestore): Promise<NativeCliRestored | undefined> => host.restore(input),
 		statusOf: (target: NativeCliTarget) => host.statusOf(target.conversationId),
 		reconnect: (target: NativeCliTarget): Promise<void> => host.reconnect(target),
 		applyTitle: (target: NativeCliTarget): void => host.applyTitle(target),

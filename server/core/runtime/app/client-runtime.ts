@@ -205,6 +205,21 @@ export class ClientRuntime {
 			...(this.options.nativeCliState
 				? {
 						nativeCliOf: (conversationId: ConversationId) => this.nativeCliOf(conversationId),
+						restoreNativeCli: async (conversation, sessionFile) => {
+							const port = this.options.nativeCli?.();
+							const state = this.options.nativeCliState;
+							if (!port?.restore || !state) return false;
+							const restored = await port.restore({
+								conversationId: conversation.id,
+								sessionFile,
+								cwd: conversation.meta.cwd,
+							});
+							if (!restored) return false;
+							conversation.markAsCli();
+							if (restored.title) conversation.rename(restored.title);
+							state.bind(conversation.id, restored.config, restored.terminalId);
+							return true;
+						},
 					}
 				: {}),
 			...(this.options.isAllowedPath ? { isAllowedPath: this.options.isAllowedPath } : {}),

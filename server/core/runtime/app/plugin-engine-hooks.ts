@@ -370,6 +370,10 @@ export async function chatFromPlugin(
 		}
 	};
 	const openConv = async (ownerId: string, runtime: ClientRuntime, conv: Conversation) => {
+		if (runtime.registry.activeId() !== conv.id) {
+			await runtime.handlers().switchConversation(conv.id);
+		}
+		await runtime.options.sessions?.ensure(conv);
 		keepTitle(runtime, conv);
 		if (req.model) await runtime.handlers().setModel(req.model);
 		if (req.thinkingLevel)
@@ -407,19 +411,25 @@ export async function chatFromPlugin(
 			// 续开失败不是致命错误：下面会新建一条并照常作答。
 		}
 	}
-	if (req.cwd) {
+	const resumed = targetSession ? runtime.registry.bySessionFile(targetSession) : undefined;
+	// 已经续开旧会话时不再调 setCwd：setCwd 在目录不完全一致时会重绑出一条空白对话，把刚续开的上下文顶掉。
+	if (req.cwd && !resumed) {
 		await runtime.handlers().setCwd(req.cwd);
 	}
+	const conv =
+		resumed ?? (target || targetSession ? undefined : runtime.registry.activeConv()) ?? runtime.createConversation();
+	if (runtime.registry.activeId() !== conv.id) {
+		await runtime.handlers().switchConversation(conv.id);
+	}
+	// 首轮新建的对话在 openTurnSession 前没有 sessionFile；先落盘拿到真实转录路径再返回，
+	// 否则插件存下的是易逝的 `c-1`，重启后无法续开同一段对话。
+	await runtime.options.sessions?.ensure(conv);
 	if (req.model) {
 		await runtime.handlers().setModel(req.model);
 	}
 	if (req.thinkingLevel) {
 		runtime.handlers().setThinking(req.thinkingLevel as any);
 	}
-	const conv =
-		(targetSession ? runtime.registry.bySessionFile(targetSession) : undefined) ??
-		(target || targetSession ? undefined : runtime.registry.activeConv()) ??
-		runtime.createConversation();
 	keepTitle(runtime, conv);
 	void runtime.handlers().prompt(text);
 	return { conversationId: conv.id, clientId, sessionId: conv.meta.sessionFile ?? conv.id, runId };

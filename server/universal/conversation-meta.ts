@@ -94,9 +94,6 @@ export async function setUniversalConversationPinned(
 		if (!conv.isEphemeral) {
 			await host.store().pinConversation(convCwd, id, pinned);
 		}
-		if (host.stateStore()) {
-			host.stateStore()?.setSessionPinned(convCwd, id, pinned);
-		}
 		host.emitConversations();
 		host.flushSnapshot();
 		if (normalizePathKey(convCwd) !== normalizePathKey(host.cwd())) {

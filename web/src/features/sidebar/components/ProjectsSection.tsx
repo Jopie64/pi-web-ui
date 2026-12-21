@@ -37,7 +37,8 @@ import { SUPPORTED_ENGINES } from "../../../components/EnginePicker";
 import { HalfRingSpinner } from "../../../components/HalfRingSpinner";
 import { ImportConversationsModal } from "../../../components/ImportConversationsModal";
 import { focusComposer } from "../../../composer-bridge";
-import { deleteCustomCli, fetchCustomClis } from "../../../custom-clis";
+import { useCustomClis } from "../hooks/use-custom-clis";
+import { filterProjectTreeViews } from "../project-tree";
 import type { ConvRowItem } from "../../../conv-groups";
 import { useT } from "../../../i18n";
 import { loadProjectClickSwitch } from "../../../project-click-settings";
@@ -240,21 +241,7 @@ export function ProjectsSection({
 	// 「项目」标题行 = `host:lp-projects` 插槽条目：右键即隐藏整个项目分区。
 	const projectsEntry = uiSections?.find((entry) => entry.id === "host:lp-projects");
 	const [importOpen, setImportOpen] = useState(false);
-	const [customClis, setCustomClis] = useState<SavedCustomCli[]>([]);
-
-	// 「我的 CLI」清单是机器级配置（`/api/custom-clis`）：每次开下拉读一次，不在客户端缓存第二份。
-	useEffect(() => {
-		if (!newChatEngineOpen) return;
-		const controller = new AbortController();
-		void fetchCustomClis(controller.signal)
-			.then((list) => {
-				if (!controller.signal.aborted) setCustomClis(list);
-			})
-			.catch(() => {
-				// 清单读失败不该拖掉整个下拉：当作还没有自定义 CLI。
-			});
-		return () => controller.abort();
-	}, [newChatEngineOpen]);
+	const { customClis, removeCustomCli } = useCustomClis(newChatEngineOpen);
 
 	return (
 		<>
@@ -407,9 +394,7 @@ export function ProjectsSection({
 															aria-label={t("customCliDelete")}
 															onClick={(e) => {
 																e.stopPropagation();
-																void deleteCustomCli(cli.id)
-																	.then((list) => setCustomClis(list))
-																	.catch(() => {});
+																removeCustomCli(cli.id);
 															}}
 														>
 															<FiTrash2 size={12} aria-hidden="true" />
@@ -636,49 +621,14 @@ export function ProjectsSection({
 						{(() => {
 							const transitionCwdNorm = transition?.kind === "cwd" ? normalizeSessionPathKey(transition.target) : null;
 							const q = filterText.trim().toLowerCase();
-							const views = projectTreeModel.map((m) => {
-								const rawName = projectDisplayName(m.p);
-								const envInfo = parseProjectEnv(m.p.path, rawName);
-								if (envFilter === "local" && envInfo.isRemote) return null;
-								if (envFilter === "remote" && !envInfo.isRemote) return null;
-								const visibleIdle = new Set<SessionSummary>([
-									...m.idleSessions
-										.filter((s) => !s.subagentParentSessionId && !s.subagentParentSessionFile)
-										.slice(0, m.maxVisible),
-									...m.idleSessions.filter((s) => s.pinned),
-								]);
-								const visibleModel = {
-									...m,
-									// 分页名额只数一级会话：父块保留时，挂它名下的子代理块整族一起显示。
-									orderedBlocks: visibleHistoryBlocks(m.orderedBlocks, visibleIdle),
-								};
-								if (!q) return visibleModel;
-								const name = rawName.toLowerCase();
-								if (name.includes(q) || envInfo.label.toLowerCase().includes(q) || m.p.path.toLowerCase().includes(q))
-									return visibleModel;
-								const runRows = m.pRunningRows.filter((r) => (r.c.title ?? "").toLowerCase().includes(q));
-								const idle = m.idleSessions.filter((s) =>
-									(renameOverrides[s.path] ?? displayName(s)).toLowerCase().includes(q),
-								);
-								if (runRows.length === 0 && idle.length === 0) return null;
-								const matchingIds = new Set(runRows.map((row) => row.c.id));
-								const matchingIdle = new Set(idle.slice(0, 50));
-								const orderedBlocks = m.orderedBlocks
-									.map((block) => {
-										if (block.kind === "session") return matchingIdle.has(block.target) ? block : null;
-										const rows = block.rows.filter((row) => matchingIds.has(row.c.id));
-										return rows.length > 0 ? { ...block, rows } : null;
-									})
-									.filter((block) => block !== null);
-								return {
-									...m,
-									isCollapsed: false,
-									pRunningRows: runRows,
-									idleSessions: idle,
-									orderedBlocks,
-									maxVisible: 50,
-									hasMore: false,
-								};
+							const views = filterProjectTreeViews({
+								projectTreeModel,
+								envFilter,
+								filterText,
+								parseProjectEnv,
+								projectDisplayName,
+								renameOverrides,
+								displayName,
 							});
 							if (q && views.every((v) => v === null)) {
 								return <div className="lp-filter-empty">{t("lpFilterNoMatch")}</div>;

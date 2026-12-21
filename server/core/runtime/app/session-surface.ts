@@ -89,6 +89,8 @@ export interface SessionSurfaceOptions {
 	nativeCliOf?(
 		conversationId: ConversationId,
 	): import("../../../../shared/protocol.js").NativeCliConversation | undefined;
+	/** 打开历史转录时尝试恢复为原生 CLI 会话。 */
+	restoreNativeCli?(conversation: Conversation, sessionFile: string): Promise<boolean>;
 	/** 允许打开哪些转录（缺省 fail-closed）。 */
 	isAllowedPath?(path: string): boolean;
 	notice(level: "info" | "warning" | "error", text: string, textEn: string): void;
@@ -341,6 +343,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		makeRoom: makeRoomFor,
 		notice: options.notice,
 		inFlight: inFlightOf,
+		...(options.restoreNativeCli ? { restoreNativeCli: options.restoreNativeCli } : {}),
 	});
 	const rebind = async (request: Parameters<typeof rebindSession>[1]) => {
 		const store = options.store?.();
