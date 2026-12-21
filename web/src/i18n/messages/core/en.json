@@ -706,6 +706,7 @@
 	"kindGitExtension": "Git package",
 	"kindPlugin": "Plugin",
 	"pluginCheckUpdates": "Check plugin updates",
+	"pluginCheckUpdateOne": "Check this plugin for updates",
 	"pluginUpdateAvailableBadge": "Updatable",
 	"pluginUpdateAvailableDetail": "Update available: {version}",
 	"pluginStaleCodeHint": "Plugin code updated to v{version} (still running the old build): restart the service to apply",

@@ -10,8 +10,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- **插件列表每个插件可单独「检查更新」**：设置 → 插件 → 安装的插件，每行（以及展开后的概览）多一个检查按钮，只查这一个插件（协议 `check_plugin_updates` 新增可选 `id`），结果并进当前列表；单个插件检查不再重跑全部插件。
+
 ### Fixed
 
+- **「检查更新」经常失败 / 很慢**：插件更新检查以前对每个插件串行做两轮网络请求（GitHub 清单 6s 超时 + `git ls-remote` 15s 超时），而 npm 包里只带 `plugins/catalog.json`、不带各插件 `manifest.json`，于是内置插件的「最新版」只能靠网络拿——超时就直接显示「检查更新失败」。现在：① 随包 `catalog.json` 的版本作为本地基线（断网/超时也有结论，不再报错）；② 版本号能定结论时跳过 `git ls-remote`；③ 同一仓库的多个插件共用一次 `ls-remote`；④ 插件间并发 4；⑤ 更新中心里 npm 侧与插件侧互不连坐（一边抛错不抹掉另一边的结果），插件检查无论成败都回一帧 `plugin_updates`（前端「检查中」不再卡住）。
 - **QQ 等渠道插件把失败的回合回成「✅ 任务已完成（无文本输出）」**：`run_end` 运行事件以前不带这一轮的结局，失败轮（例如模型 403）正文为空，在插件眼里和「正常完成但没正文」一模一样。现在 pi 与 universal 两个引擎共用同一份结局判定（`lastAssistantOutcome`：只看最后一条 assistant 的 `stopReason` / `errorMessage`，中止另报），`run_end` 带上 `stopReason` / `errorMessage` / `isError`；QQ 插件照实回「❌ 任务执行失败：<原因>」/「⏹️ 任务已停止。」，只有真的正常结束又没正文才回「任务已完成（无文本输出）」。
 - **渠道插件的会话级模型选择不再改掉网页端该项目的模型**：`chatFromPlugin` 套 `req.model` 走 `setModel(id, { remember: false })`——插件的模型是会话级选择，以前会写进项目记忆（全局共享），网页端选的模型与 QQ / 微信的模型互相覆盖，看起来就是「模型选择记不住」；同时 `ensure()` 现在等项目记忆恢复落定后才返回（`onOpened` 可返回 Promise），不再与调用方的显式模型抢写同一格；模型没真的套上时 `chatFromPlugin` 直接报错（以前 `setModel` 把错误发成插件运行时看不见的 notice，静默滑回旧模型）；QQ 插件的 `/model default`、`/thinking default` 清掉后补上落盘。
 

@@ -2252,8 +2252,8 @@ export class UniversalSession implements DispatchSession {
 		return this.updater.checkUpdatesAll(force);
 	}
 
-	async checkPluginUpdates(manual = false): Promise<void> {
-		return this.updater.checkPluginUpdates(manual);
+	async checkPluginUpdates(manual = false, id?: string): Promise<void> {
+		return this.updater.checkPluginUpdates(manual, id);
 	}
 
 	resolveDialog(id: number, value: string | boolean | null): void {

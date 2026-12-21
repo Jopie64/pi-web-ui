@@ -282,7 +282,7 @@ export type ClientMessage =
 	| { type: "tui_overlay_cancel"; id: number }
 	| { type: "check_update" }
 	| { type: "check_updates_all"; force?: true }
-	| { type: "check_plugin_updates" }
+	| { type: "check_plugin_updates"; /** 只查这一个插件（缺省 = 全部插件） */ id?: string }
 	| { type: "restart_service" }
 	| { type: "switch_engine"; engine: EngineId; handoff?: boolean }
 	| { type: "check_engines"; force?: boolean }

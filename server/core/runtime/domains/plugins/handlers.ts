@@ -22,7 +22,7 @@ export interface PluginsHandlers {
 	fetchSkillMarket(repo?: string, refresh?: boolean): Promise<void>;
 	fetchSkillContent(repo: string, skillId: string): Promise<void>;
 	enableInstalledPlugin(pluginId: string): Promise<boolean>;
-	checkPluginUpdates(manual?: boolean): Promise<void>;
+	checkPluginUpdates(manual?: boolean, id?: string): Promise<void>;
 	checkUpdate(): Promise<void>;
 	checkUpdatesAll(force?: boolean): Promise<void>;
 }
@@ -82,7 +82,7 @@ export function createPluginsHandlers(options: PluginsHandlersOptions): PluginsH
 		fetchSkillContent: (repo, skillId) => port("fetchSkillContent").fetchSkillContent(repo, skillId),
 
 		enableInstalledPlugin: (pluginId) => port("enableInstalledPlugin").enableInstalledPlugin(pluginId),
-		checkPluginUpdates: (manual) => port("checkPluginUpdates").checkPluginUpdates(manual),
+		checkPluginUpdates: (manual, id) => port("checkPluginUpdates").checkPluginUpdates(manual, id),
 		checkUpdate: () => port("checkUpdate").checkUpdate(),
 		checkUpdatesAll: (force) => port("checkUpdatesAll").checkUpdatesAll(force),
 	};

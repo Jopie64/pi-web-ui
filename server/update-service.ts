@@ -54,7 +54,8 @@ type UpdateCheckerChannelOptions =
 export type UpdateCheckerOptions = UpdateCheckerBaseOptions & UpdateCheckerChannelOptions;
 
 export interface UpdateChecker {
-	checkPluginUpdates(manual?: boolean): Promise<void>;
+	/** `id` 给了就只查这一个插件，并把结果并进上一次的全量结果里（设置页单个插件「检查更新」）。 */
+	checkPluginUpdates(manual?: boolean, id?: string): Promise<void>;
 	checkUpdate(): Promise<void>;
 	checkUpdatesAll(force?: boolean): Promise<void>;
 }
@@ -154,16 +155,31 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
 	};
 
 	return {
-		async checkPluginUpdates(manual = false): Promise<void> {
+		async checkPluginUpdates(manual = false, id?: string): Promise<void> {
 			updatesAllCache = null;
 			if (!options.dataDir) return;
+			const targetId = typeof id === "string" ? id.trim() : "";
 			try {
-				const updates = await checkPluginUpdates(options.dataDir, undefined, () => options.getLang());
-				const list = mapPluginUpdates(updates);
+				const updates = await checkPluginUpdates(
+					options.dataDir,
+					undefined,
+					() => options.getLang(),
+					targetId ? { only: [targetId] } : undefined,
+				);
+				let list = mapPluginUpdates(updates);
+				if (targetId) {
+					// 单个插件的结果并进上一份列表：一帧 `plugin_updates` 始终是「全部插件的当前结论」，
+					// 前端不用做合并，也不会把其它插件的更新徒抹掉。
+					const merged = new Map(lastPluginUpdates.map((p) => [p.id, p] as const));
+					for (const p of list) merged.set(p.id, p);
+					list = [...merged.values()];
+				}
 				lastPluginUpdates = list;
 				options.emit({ type: "plugin_updates", updates: list });
-				notifyNewBuiltinUpdates(list, manual);
+				if (!targetId) notifyNewBuiltinUpdates(list, manual);
 			} catch (err) {
+				// 无论成败都回一帧：前端靠它收起「检查中」（失败时保持上一份结果不变）。
+				options.emit({ type: "plugin_updates", updates: lastPluginUpdates });
 				if (!manual) return;
 				const message = err instanceof Error ? err.message : String(err);
 				notice("error", `检查插件更新失败：${message}`, `Failed to check plugin updates: ${message}`);
@@ -208,17 +224,33 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
 				return;
 			}
 			try {
-				const targets = collectTargets(options.agentDir, current, undefined, {
-					projectCwd: options.getCwd(),
-					extraTargets: collectInstalledEngineTargets(),
-					includePiCore,
-				});
-				const items = await checkAllUpdates(
-					targets,
-					fetcher,
-					() => options.getLang(),
-					resolveNpmRegistry(options.agentDir),
-				);
+				let items: UpdateItem[] = [];
+				try {
+					const targets = collectTargets(options.agentDir, current, undefined, {
+						projectCwd: options.getCwd(),
+						extraTargets: collectInstalledEngineTargets(),
+						includePiCore,
+					});
+					items = await checkAllUpdates(
+						targets,
+						fetcher,
+						() => options.getLang(),
+						resolveNpmRegistry(options.agentDir),
+					);
+				} catch (err) {
+					// npm / 引擎这一半抛错不能连坐插件：插件那半照常查、照常上屏。
+					items = [
+						{
+							name: WEBUI_PACKAGE,
+							kind: "webui",
+							current,
+							latest: null,
+							latestPublishedAt: null,
+							upToDate: false,
+							error: `检查更新失败：${(err as Error).message}`,
+						},
+					];
+				}
 				const pluginItems = await collectPluginUpdateItems();
 				const allItems = sortUpdateItems([...items, ...pluginItems]);
 				updatesAllCache = { at: now(), items: allItems };
@@ -237,6 +269,7 @@ export function createUpdateChecker(options: UpdateCheckerOptions): UpdateChecke
 							error: `检查更新失败：${(err as Error).message}`,
 						},
 					],
+					...(piSdk ? { piSdk } : {}),
 				});
 			}
 		},

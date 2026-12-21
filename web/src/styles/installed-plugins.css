@@ -55,6 +55,30 @@
 	opacity: 0.5;
 	cursor: not-allowed;
 }
+.ip-icon-btn {
+	flex: none;
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	border: 1px solid var(--border);
+	border-radius: 7px;
+	background: var(--bg-elev2);
+	color: var(--text-dim);
+	cursor: pointer;
+}
+.ip-icon-btn:hover:not(:disabled) {
+	border-color: var(--accent);
+	color: var(--text);
+}
+.ip-icon-btn:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+.ip-icon-btn svg {
+	width: 13px;
+	height: 13px;
+}
 .ip-btn-primary {
 	background: var(--accent);
 	border-color: var(--accent);

@@ -292,7 +292,7 @@ export function createCorePlugins(options: CorePluginsAdapterOptions): PluginsPo
 			return true;
 		},
 
-		checkPluginUpdates: (manual = false) => updater.checkPluginUpdates(manual),
+		checkPluginUpdates: (manual = false, id?: string) => updater.checkPluginUpdates(manual, id),
 
 		checkUpdate: () => updater.checkUpdate(),
 

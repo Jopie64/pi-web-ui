@@ -391,7 +391,7 @@ export function createForwarder(
 					break;
 				case "check_plugin_updates":
 					if (typeof cs.checkPluginUpdates === "function") {
-						void cs.checkPluginUpdates(true);
+						void cs.checkPluginUpdates(true, msg.id);
 					}
 					break;
 				case "restart_service": {

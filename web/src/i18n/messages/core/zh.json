@@ -706,6 +706,7 @@
 	"kindGitExtension": "Git 组件",
 	"kindPlugin": "插件",
 	"pluginCheckUpdates": "检查插件更新",
+	"pluginCheckUpdateOne": "检查此插件更新",
 	"pluginUpdateAvailableBadge": "可更新",
 	"pluginUpdateAvailableDetail": "可更新：{version}",
 	"pluginStaleCodeHint": "插件代码已更新到 v{version}（当前仍在跑旧版本）：重启服务后生效",

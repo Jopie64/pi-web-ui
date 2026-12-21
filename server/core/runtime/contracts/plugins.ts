@@ -46,7 +46,7 @@ export interface PluginsPort {
 
 	/** 返回是否真的改了设置（`disabledPlugins` 里本来就没有它就不算改）。 */
 	enableInstalledPlugin(pluginId: string): Promise<boolean>;
-	checkPluginUpdates(manual?: boolean): Promise<void>;
+	checkPluginUpdates(manual?: boolean, id?: string): Promise<void>;
 	checkUpdate(): Promise<void>;
 	checkUpdatesAll(force?: boolean): Promise<void>;
 

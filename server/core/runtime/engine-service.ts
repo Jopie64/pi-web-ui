@@ -210,7 +210,7 @@ export interface DispatchSession {
 	makeDir(path: string, setAsCwd?: boolean): Promise<void>;
 	checkUpdate(): Promise<void>;
 	checkUpdatesAll(force?: boolean): Promise<void>;
-	checkPluginUpdates?(manual?: boolean): Promise<void>;
+	checkPluginUpdates?(manual?: boolean, id?: string): Promise<void>;
 	/** 安装成功即启用：把插件从 disabledPlugins 摘掉（返回是否真的改了设置）。 */
 	enableInstalledPlugin?(pluginId: string): Promise<boolean>;
 	resolveDialog(id: number, value: string | boolean | null): void;

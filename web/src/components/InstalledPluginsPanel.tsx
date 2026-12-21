@@ -197,6 +197,15 @@ export function InstalledPluginsPanel({
 	const [installSpec, setInstallSpec] = useState("");
 	const [logLevel, setLogLevel] = useState<"all" | PluginLogLevel>("all");
 	const [, setLogSeq] = useState(0);
+	// 单个插件「检查更新」的在飞集合：服务端成功/失败都会回一帧 `plugin_updates`，回来就清。
+	const [checkingUpdateIds, setCheckingUpdateIds] = useState<ReadonlySet<string>>(() => new Set());
+	useEffect(() => {
+		setCheckingUpdateIds((prev) => (prev.size === 0 ? prev : new Set()));
+	}, [pluginUpdates]);
+	const checkPluginUpdate = (id: string): void => {
+		setCheckingUpdateIds((prev) => new Set(prev).add(id));
+		appSend({ type: "check_plugin_updates", id });
+	};
 
 	useEffect(() => {
 		if (expandedUid && !rows.some((r) => r.uid === expandedUid)) setExpandedUid(null);
@@ -299,6 +308,18 @@ export function InstalledPluginsPanel({
 				) : null}
 				{p?.diagnostics?.length ? <div className="ip-note">{p.diagnostics.join(" · ")}</div> : null}
 				<div className="ip-actions">
+					{p ? (
+						<button
+							type="button"
+							className="ip-btn"
+							disabled={checkingUpdateIds.has(p.id)}
+							title={t("pluginCheckUpdateOne")}
+							onClick={() => checkPluginUpdate(p.id)}
+						>
+							<FiRefreshCw className={checkingUpdateIds.has(p.id) ? "set-job-spin" : ""} aria-hidden />
+							{t("pluginCheckUpdateOne")}
+						</button>
+					) : null}
 					{p && r.updatable && p.source ? (
 						<button
 							type="button"
@@ -603,6 +624,21 @@ export function InstalledPluginsPanel({
 											title={t("pluginStaleCodeHint", { version: r.staleVersion })}
 											aria-label={t("pluginStaleCodeHint", { version: r.staleVersion })}
 										/>
+									) : null}
+									{r.kind === "ui" && r.plugin ? (
+										<button
+											type="button"
+											className="ip-icon-btn"
+											disabled={checkingUpdateIds.has(r.plugin.id)}
+											title={t("pluginCheckUpdateOne")}
+											aria-label={t("pluginCheckUpdateOne")}
+											onClick={(ev) => {
+												ev.stopPropagation();
+												checkPluginUpdate(r.plugin!.id);
+											}}
+										>
+											<FiRefreshCw className={checkingUpdateIds.has(r.plugin.id) ? "set-job-spin" : ""} aria-hidden />
+										</button>
 									) : null}
 									<button
 										type="button"
