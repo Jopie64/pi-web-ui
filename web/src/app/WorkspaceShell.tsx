@@ -42,6 +42,7 @@ import { SideDock } from "../components/SideDock";
 import { ToolApprovalDialog } from "../components/ToolApprovalDialog";
 import { TopBar } from "../components/TopBar";
 import { WorktreeModal } from "../components/WorktreeBanner";
+import { resolveQuickPhrases } from "../quick-phrases";
 import { useT } from "../i18n";
 import { TurnStreamingProvider } from "../turn-streaming";
 import { isRasterImage } from "../image-paste";
@@ -1236,7 +1237,7 @@ export function WorkspaceShell({
 														onNotice={pushNotice}
 														onManageModels={openManageModels}
 														onSent={handleSent}
-														quickPhrases={chat.settings?.quickPhrases ?? []}
+														quickPhrases={chat.settings ? resolveQuickPhrases(chat.settings, t) : []}
 														composerCompleteEnabled={chat.settings?.composerCompleteEnabled ?? true}
 														composerCompleteMinChars={chat.settings?.composerCompleteMinChars ?? 2}
 														composerCompleteAutoContinue={chat.settings?.composerCompleteAutoContinue ?? false}

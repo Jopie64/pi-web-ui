@@ -1119,19 +1119,7 @@
 		},
 		{
 			"file": "web/src/plugin-host.ts",
-			"text": "此桌面版尚未提供原生浏览器桥；请升级到支持 AI Browser 的桌面版，或在系统浏览器中使用 page-picker 扩展。/ Native browser bridge unavailable; upgrade the desktop app or use page-picker in a regular browser.",
-			"count": 1,
-			"reason": "data"
-		},
-		{
-			"file": "web/src/plugin-host.ts",
 			"text": "打开并接入会话超时：${info.title}",
-			"count": 1,
-			"reason": "data"
-		},
-		{
-			"file": "web/src/plugin-host.ts",
-			"text": "浏览器扩展的页面桥没就绪：确认已安装并启用 page-picker 扩展、本页地址已绑定，然后刷新本页",
 			"count": 1,
 			"reason": "data"
 		},

@@ -9,27 +9,21 @@ import type {
 } from "../../contracts/ui-bridge.js";
 import type { ServerMessage } from "../../../../../shared/protocol.js";
 import { ENGINE_CATALOG } from "../../../../../shared/engine-catalog.js";
+import { pick } from "../../i18n.js";
 import { PendingCallTable } from "./pending-calls.js";
 import { normalizePageCallTimeoutMs, normalizePhoneBridgeTimeoutMs } from "./timeout.js";
 
-const PAGE_ABORTED = "页面调用已中止（browser_page aborted）。";
 const PHONE_ABORTED = "手机操控已中止（phone aborted）。";
-const PAGE_NO_CLIENT =
-	"没有已连接的 pi-web-ui 页面（no browser connected）。请打开 pi-web-ui 页面，并确认 page-picker 扩展已启用且已与该页面配对。";
 const PHONE_NO_CLIENT = "没有已连接的手机客户端（no phone connected）。请在手机上打开 pi，并确认无障碍服务已开启。";
-const PAGE_FAILED = "浏览器操作失败（no error message from the page）";
 const PHONE_FAILED = "手机操作失败（no error message）";
-const PAGE_DISCONNECTED = "连接已断开，挂起中的页面调用已取消（connection closed）。";
 const PHONE_DISCONNECTED = "连接已断开，挂起中的手机操控已取消（connection closed）。";
-const PAGE_CONVERSATION_CLOSED = "会话已关闭，页面调用已取消（conversation closed）。";
 const PHONE_CONVERSATION_CLOSED = "会话已关闭，手机操控已取消（conversation closed）。";
 
-const pageTimeout = (ms: number): string =>
-	`${Math.round(ms / 1000)} 秒内没有收到浏览器响应（timeout ${ms}ms）。请确认 pi-web-ui 页面已打开且 page-picker 扩展已启用。`;
 const phoneTimeout = (ms: number): string =>
 	`${Math.round(ms / 1000)} 秒内没有收到手机响应（timeout ${ms}ms）。请确认 pi 手机端在前台且无障碍服务已开启。`;
 
 export interface UiBridgeHandlersOptions {
+	getLang?(): string;
 	/** 宿主 UI 桥（dialog/overlay 挂起表 + CLI 安装 + 探针）；缺省 = 该能力未接（5 个 handler 同步抛）。 */
 	uiBridge?: () => UiBridgePort | undefined;
 	/** 帧出口（`page_request` / `phone_request` / notice / `install_result`）。 */
@@ -83,6 +77,22 @@ export interface UiBridgeHandlers {
  *    内核只出 notice + `install_result` + 刷新快照。
  */
 export function createUiBridgeHandlers(options: UiBridgeHandlersOptions): UiBridgeHandlers {
+	const lang = () => options.getLang?.() ?? "zh";
+	const pageClosed = () =>
+		pick(
+			lang(),
+			"会话已关闭，页面调用已取消（conversation closed）。",
+			"The conversation closed. The browser request was canceled.",
+			"browser.page.closed",
+		);
+	const pageTimeout = (ms: number) =>
+		pick(
+			lang(),
+			`${Math.round(ms / 1000)} 秒内没有收到浏览器响应（timeout ${ms}ms）。请确认 pi-web-ui 页面已打开且 page-picker 扩展已启用。`,
+			`The browser did not respond within ${ms} ms. Check that Keel is open and page-picker is enabled.`,
+			"browser.page.timeout",
+			{ ms },
+		);
 	const pages = new PendingCallTable({ prefix: "p-", clock: options.clock, timeoutError: pageTimeout });
 	const phones = new PendingCallTable({ prefix: "ph-", clock: options.clock, timeoutError: phoneTimeout });
 
@@ -175,10 +185,28 @@ export function createUiBridgeHandlers(options: UiBridgeHandlersOptions): UiBrid
 		},
 
 		pageCall(req: UiPageCallRequest, signal: { aborted?: boolean }, conversationId?: string) {
-			if (signal?.aborted) return Promise.resolve<UiBridgeCallResult>({ ok: false, error: PAGE_ABORTED });
-			if (options.isClosed()) return Promise.resolve<UiBridgeCallResult>({ ok: false, error: PAGE_NO_CLIENT });
+			if (signal?.aborted)
+				return Promise.resolve<UiBridgeCallResult>({
+					ok: false,
+					error: pick(
+						lang(),
+						"页面调用已中止（browser_page aborted）。",
+						"The browser request was canceled.",
+						"browser.page.aborted",
+					),
+				});
+			if (options.isClosed())
+				return Promise.resolve<UiBridgeCallResult>({
+					ok: false,
+					error: pick(
+						lang(),
+						"没有已连接的 pi-web-ui 页面（no browser connected）。请打开 pi-web-ui 页面，并确认 page-picker 扩展已启用且已与该页面配对。",
+						"No browser is connected. Open Keel and make sure page-picker is enabled and paired with the page.",
+						"browser.page.noClient",
+					),
+				});
 			const owner = ownerOf(conversationId);
-			if (!alive(owner)) return Promise.resolve<UiBridgeCallResult>({ ok: false, error: PAGE_CONVERSATION_CLOSED });
+			if (!alive(owner)) return Promise.resolve<UiBridgeCallResult>({ ok: false, error: pageClosed() });
 			return new Promise<UiBridgeCallResult>((resolve) => {
 				const timeoutMs = normalizePageCallTimeoutMs(req.timeoutMs);
 				const id = pages.arm({ timeoutMs, ...(owner === undefined ? {} : { conversationId: owner }), resolve });
@@ -190,8 +218,20 @@ export function createUiBridgeHandlers(options: UiBridgeHandlersOptions): UiBrid
 			settleCall(
 				pages,
 				id,
-				ok ? { ok: true, result } : { ok: false, error: error?.trim() || PAGE_FAILED },
-				PAGE_CONVERSATION_CLOSED,
+				ok
+					? { ok: true, result }
+					: {
+							ok: false,
+							error:
+								error?.trim() ||
+								pick(
+									lang(),
+									"浏览器操作失败（no error message from the page）",
+									"The browser action failed without an error message.",
+									"browser.page.failed",
+								),
+						},
+				pageClosed(),
 			);
 		},
 
@@ -217,7 +257,14 @@ export function createUiBridgeHandlers(options: UiBridgeHandlersOptions): UiBrid
 		},
 
 		settleConversationCalls(conversationId: string, reason?: string): number {
-			const pageError = reason ?? "会话已重置或停止，挂起中的页面调用已取消。";
+			const pageError =
+				reason ??
+				pick(
+					lang(),
+					"会话已重置或停止，挂起中的页面调用已取消。",
+					"The conversation was reset or stopped. Pending browser requests were canceled.",
+					"browser.page.reset",
+				);
 			const phoneError = reason ?? "会话已重置或停止，挂起中的手机操控已取消。";
 			return (
 				pages.settleForConversation(conversationId, pageError) +
@@ -226,7 +273,14 @@ export function createUiBridgeHandlers(options: UiBridgeHandlersOptions): UiBrid
 		},
 
 		dispose(): void {
-			pages.settleAll(PAGE_DISCONNECTED);
+			pages.settleAll(
+				pick(
+					lang(),
+					"连接已断开，挂起中的页面调用已取消（connection closed）。",
+					"The connection closed. Pending browser requests were canceled.",
+					"browser.page.disconnected",
+				),
+			);
 			phones.settleAll(PHONE_DISCONNECTED);
 			const target = options.uiBridge?.();
 			// 断开时不制造新错误：端口没接就没有 dialog/overlay 可清。

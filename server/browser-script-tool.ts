@@ -1,6 +1,8 @@
+import { pick } from "./i18n.js";
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import {
+	formatBrowserToolError,
 	formatPageCallResult,
 	normalizePageCallTimeoutMs,
 	type PageCallRequest,
@@ -54,13 +56,14 @@ export function collectBrowserScriptArgs(params: Record<string, unknown>): Recor
 	return args;
 }
 
-export function formatBrowserScriptError(action: string, error: string): string {
-	return [
-		`browser_script "${action}" failed: ${error}`,
-		`browser_script "${action}" 失败：${error}`,
-		'Next: run action:"list" to see existing scripts and their ids; page scripts only apply to http(s) tabs in the AI Browser.',
+export function formatBrowserScriptError(action: string, error: string, lang = "en"): string {
+	const hint = pick(
+		lang,
 		'下一步：先用 action:"list" 查看已有脚本与 id；页面脚本只作用于 AI 浏览器里的 http(s) 标签页。',
-	].join("\n");
+		'Use action:"list" to see scripts and their IDs. Page scripts only run on HTTP or HTTPS tabs in AI Browser.',
+		"browser.script.hint",
+	);
+	return formatBrowserToolError(lang, BROWSER_SCRIPT_TOOL_NAME, action, error, hint);
 }
 
 function asArray(value: unknown): string[] | undefined {
@@ -71,6 +74,7 @@ function asArray(value: unknown): string[] | undefined {
 
 export function makeBrowserScriptTool(
 	clientSession: {
+		lang?: () => string;
 		pageCall: (req: PageCallRequest, sig: { aborted?: boolean }, conversationId?: string) => Promise<PageCallResult>;
 	},
 	ownerId?: string,
@@ -114,16 +118,29 @@ export function makeBrowserScriptTool(
 			timeoutMs: Type.Optional(Type.Number()),
 		}),
 		execute: async (_id: string, params: unknown, signal: AbortSignal | undefined): Promise<unknown> => {
+			const lang = clientSession.lang?.() ?? "en";
 			const p = (params ?? {}) as Record<string, unknown>;
 			const action = typeof p.action === "string" ? p.action.trim() : "";
 			if (!action) {
 				throw new Error(
-					'browser_script requires `action` (e.g. "list", "create", "run").\nbrowser_script 需要 action（如 list/create/run）。',
+					pick(
+						lang,
+						"browser_script 需要 action（如 list/create/run）。",
+						'browser_script requires an action such as "list", "create" or "run".',
+						"browser.script.action",
+					),
 				);
 			}
 			if (!(BROWSER_SCRIPT_ACTIONS as readonly string[]).includes(action)) {
+				const actions = BROWSER_SCRIPT_ACTIONS.join(" | ");
 				throw new Error(
-					`Unsupported browser_script action: ${action} (expected ${BROWSER_SCRIPT_ACTIONS.join(" | ")})`,
+					pick(
+						lang,
+						`browser_script 不支持操作 ${action}（可选：${actions}）`,
+						`Unsupported browser_script action: ${action} (expected ${actions})`,
+						"browser.script.unsupported",
+						{ actions, action },
+					),
 				);
 			}
 			const args = collectBrowserScriptArgs(p);
@@ -140,7 +157,7 @@ export function makeBrowserScriptTool(
 				{ aborted: signal?.aborted },
 				ownerId,
 			);
-			if (!resolved.ok) throw new Error(formatBrowserScriptError(action, resolved.error));
+			if (!resolved.ok) throw new Error(formatBrowserScriptError(action, resolved.error, lang));
 			return {
 				content: [{ type: "text", text: formatPageCallResult(resolved.result) }],
 				details: { action, args, target: p.target, result: resolved.result },

@@ -70,6 +70,7 @@ export interface KeelHostToolsOptions {
 
 export function buildKeelHostTools(options: KeelHostToolsOptions): ToolDefinition[] {
 	const pageClient = {
+		lang: options.getLang,
 		pageCall: (req: PageCallRequest, signal: { aborted?: boolean }, convId?: string) =>
 			options.pageCall(req, signal, convId ?? options.conversationId),
 	};

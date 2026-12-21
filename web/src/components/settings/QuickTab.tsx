@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FiCheck, FiChevronDown, FiChevronUp, FiCircle, FiEye, FiPlus, FiRotateCcw, FiTrash2 } from "react-icons/fi";
 import { useT } from "../../i18n";
-import { quickPhraseDefaults } from "../../quick-phrases";
+import { quickPhraseDefaults, resolveQuickPhrases } from "../../quick-phrases";
 import { requestJson } from "../../api-client";
 import type { UiSettingsState } from "../../types";
 import {
@@ -16,6 +16,7 @@ import { RecapSettings } from "../RecapSettings";
 type QuickSettingsSlice = Pick<
 	UiSettingsState,
 	| "quickPhrases"
+	| "quickPhrasesSeeded"
 	| "quickPhrasesEnabled"
 	| "preserveDraftAcrossConversations"
 	| "composerCompleteEnabled"
@@ -42,6 +43,8 @@ export function QuickTab({
 	onRefreshCount: () => void;
 }) {
 	const t = useT();
+	const quickPhrases = resolveQuickPhrases(settings, t);
+	const setPhrases = (phrases: string[]) => onPatch({ quickPhrases: phrases, quickPhrasesSeeded: true });
 	const [activeTab, setActiveTab] = useState<"phrases" | "complete" | "history">("phrases");
 	const [quickNew, setQuickNew] = useState("");
 	const [quickEdit, setQuickEdit] = useState<{ index: number; value: string } | null>(null);
@@ -89,10 +92,10 @@ export function QuickTab({
 		const v = quickEdit.value.trim();
 		const i = quickEdit.index;
 		setQuickEdit(null);
-		if (!v || v === settings.quickPhrases[i]) return;
-		const next = [...settings.quickPhrases];
+		if (!v || v === quickPhrases[i]) return;
+		const next = [...quickPhrases];
 		next[i] = v;
-		onPatch({ quickPhrases: next });
+		setPhrases(next);
 	};
 
 	return (
@@ -101,7 +104,7 @@ export function QuickTab({
 				<div className="prompt-d-top-left">
 					<h3 className="prompt-d-title">{t("quickPhrasesAndComplete")}</h3>
 					<span className="prompt-d-meta">
-						{settings.quickPhrases.length} · {phCount}
+						{quickPhrases.length} · {phCount}
 					</span>
 				</div>
 			</div>
@@ -194,7 +197,7 @@ export function QuickTab({
 							onChange={(e) => setQuickNew(e.target.value)}
 							onKeyDown={(e) => {
 								if (e.key === "Enter" && quickNew.trim()) {
-									onPatch({ quickPhrases: [...settings.quickPhrases, quickNew.trim()] });
+									setPhrases([...quickPhrases, quickNew.trim()]);
 									setQuickNew("");
 								}
 							}}
@@ -205,7 +208,7 @@ export function QuickTab({
 							title={t("quickPhrasesAdd")}
 							disabled={!quickNew.trim()}
 							onClick={() => {
-								onPatch({ quickPhrases: [...settings.quickPhrases, quickNew.trim()] });
+								setPhrases([...quickPhrases, quickNew.trim()]);
 								setQuickNew("");
 							}}
 						>
@@ -213,11 +216,11 @@ export function QuickTab({
 						</button>
 					</div>
 
-					{settings.quickPhrases.length === 0 ? (
+					{quickPhrases.length === 0 ? (
 						<p className="set-empty">{t("quickPhrasesEmpty")}</p>
 					) : (
 						<div className="prompt-d-list">
-							{settings.quickPhrases.map((p, i) => (
+							{quickPhrases.map((p, i) => (
 								<div className="prompt-d-item" key={`${i}:${p}`}>
 									<div
 										className="prompt-d-row"
@@ -259,9 +262,9 @@ export function QuickTab({
 															title={t("quickPhrasesMoveUp")}
 															disabled={i === 0}
 															onClick={() => {
-																const next = [...settings.quickPhrases];
+																const next = [...quickPhrases];
 																[next[i - 1], next[i]] = [next[i], next[i - 1]];
-																onPatch({ quickPhrases: next });
+																setPhrases(next);
 															}}
 														>
 															<FiChevronUp />
@@ -270,11 +273,11 @@ export function QuickTab({
 															type="button"
 															className="prompt-d-ico"
 															title={t("quickPhrasesMoveDown")}
-															disabled={i === settings.quickPhrases.length - 1}
+															disabled={i === quickPhrases.length - 1}
 															onClick={() => {
-																const next = [...settings.quickPhrases];
+																const next = [...quickPhrases];
 																[next[i], next[i + 1]] = [next[i + 1], next[i]];
-																onPatch({ quickPhrases: next });
+																setPhrases(next);
 															}}
 														>
 															<FiChevronDown />
@@ -284,7 +287,7 @@ export function QuickTab({
 														type="button"
 														className="prompt-d-ico danger"
 														title={t("quickPhrasesDelete")}
-														onClick={() => onPatch({ quickPhrases: settings.quickPhrases.filter((_, j) => j !== i) })}
+														onClick={() => setPhrases(quickPhrases.filter((_, j) => j !== i))}
 													>
 														<FiTrash2 />
 													</button>
@@ -303,7 +306,7 @@ export function QuickTab({
 							className="prompt-d-link"
 							onClick={() => {
 								setQuickEdit(null);
-								onPatch({ quickPhrases: quickPhraseDefaults(t) });
+								setPhrases(quickPhraseDefaults(t));
 							}}
 						>
 							{t("quickPhrasesReset")}

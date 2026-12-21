@@ -313,8 +313,10 @@ export function createPiEngine(deps: PiEngineDeps): EngineService {
 			skill: ({ cwd, clientId, lang }) =>
 				makeSkillTool({ listSkills: () => skillCatalogFor(clientId, cwd) }, lang as () => ServerLang),
 			// 浏览器两件（定义在宿主）：与内核的 `browser_page` 共用同一支 pageCall。
-			browserScript: ({ conversationId }, pageCall) => makeBrowserScriptTool({ pageCall }, conversationId),
-			browserDesign: ({ conversationId }, pageCall) => makeBrowserDesignTool({ pageCall }, conversationId),
+			browserScript: ({ conversationId, lang }, pageCall) =>
+				makeBrowserScriptTool({ pageCall, lang }, conversationId),
+			browserDesign: ({ conversationId, lang }, pageCall) =>
+				makeBrowserDesignTool({ pageCall, lang }, conversationId),
 			// 并行认领表：认领表是全局单源（跨对话/跨引擎互斥），一个实例给所有引擎共用。
 			claimFiles: ({ cwd, conversationId, title, lang }) =>
 				makeClaimFilesTool(

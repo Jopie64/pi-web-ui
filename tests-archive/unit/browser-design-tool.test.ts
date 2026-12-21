@@ -61,10 +61,11 @@ describe("browser_design 工具", () => {
 		expect(text.length).toBeLessThan(long.length);
 	});
 
-	it("失败信息中英各一条，并说明需要桌面版浏览器", () => {
+	it("失败信息只显示当前语言，并说明需要桌面版浏览器", () => {
 		const text = formatBrowserDesignError("preview", "boom");
 		expect(text).toContain('browser_design "preview" failed: boom');
-		expect(text).toContain("失败：boom");
+		expect(text).not.toContain("失败");
+		expect(formatBrowserDesignError("preview", "boom", "zh")).toContain("失败：boom");
 		expect(text).toContain("desktop AI Browser");
 	});
 

@@ -1,3 +1,4 @@
+import { pick } from "./i18n.js";
 import { Type } from "typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ServerMessage } from "../../../shared/protocol.js";
@@ -62,17 +63,36 @@ export function formatPageCallResult(result: unknown): string {
 	}
 }
 
-export function formatBrowserPageError(op: string, error: string): string {
-	return [
-		`browser_page "${op}" failed: ${error}`,
-		`browser_page "${op}" 失败：${error}`,
-		'Next: op:"pages" lists the open tabs and marks the one the user has open with active:true. In a regular browser, enable and pair page-picker and allow the target page in the extension.',
+export function formatBrowserToolError(
+	lang: string,
+	tool: string,
+	action: string,
+	error: string,
+	hint: string,
+): string {
+	const message = pick(
+		lang,
+		`${tool} "${action}" 失败：${error}`,
+		`${tool} "${action}" failed: ${error}`,
+		"browser.tool.failed",
+		{ tool, action, error },
+	);
+	return `${message}\n${hint}`;
+}
+
+export function formatBrowserPageError(op: string, error: string, lang = "en"): string {
+	const hint = pick(
+		lang,
 		'下一步：op:"pages" 会列出已打开的标签页，并用 active:true 标出用户当前打开的那个；使用普通浏览器时，请启用并配对 page-picker，再在扩展中授权目标页面。',
-	].join("\n");
+		'Use op:"pages" to list open tabs. The active tab has active:true. In a regular browser, pair page-picker and grant it access to the target page.',
+		"browser.page.hint",
+	);
+	return formatBrowserToolError(lang, BROWSER_PAGE_TOOL_NAME, op, error, hint);
 }
 
 export function makeBrowserPageTool(
 	clientSession: {
+		lang?: () => string;
 		pageCall: (req: PageCallRequest, sig: { aborted?: boolean }, conversationId?: string) => Promise<PageCallResult>;
 		canSeeImages?: () => boolean;
 		transcribeToolImage?: (
@@ -112,11 +132,17 @@ export function makeBrowserPageTool(
 			timeoutMs: Type.Optional(Type.Number()),
 		}),
 		execute: async (_id: string, params: unknown, signal: AbortSignal | undefined): Promise<unknown> => {
+			const lang = clientSession.lang?.() ?? "en";
 			const p = (params ?? {}) as Record<string, unknown>;
 			const op = typeof p.op === "string" ? p.op.trim() : "";
 			if (!op) {
 				throw new Error(
-					'browser_page requires a non-empty `op` (e.g. "pages", "read", "click").\nbrowser_page 需要非空的 op（如 pages/read/click）。',
+					pick(
+						lang,
+						"browser_page 需要非空的 op（如 pages/read/click）。",
+						'browser_page requires an op such as "pages", "read" or "click".',
+						"browser.page.op",
+					),
 				);
 			}
 			const resolved = await clientSession.pageCall(
@@ -132,7 +158,7 @@ export function makeBrowserPageTool(
 				ownerId,
 			);
 			if (!resolved.ok) {
-				throw new Error(formatBrowserPageError(op, resolved.error));
+				throw new Error(formatBrowserPageError(op, resolved.error, lang));
 			}
 			const shot = extractShotImage(resolved.result);
 			if (!shot) {
@@ -141,11 +167,16 @@ export function makeBrowserPageTool(
 					details: { op, args: collectBrowserPageArgs(p), target: p.target, result: resolved.result },
 				} as never;
 			}
-			const where = `${p.target ?? "the page"}${shot.selector ? ` (element ${shot.selector})` : ""}`;
-			const caption = [
-				`Screenshot of ${where} — ${shot.width ?? "?"}×${shot.height ?? "?"} px.`,
-				`页面截图：${where} — ${shot.width ?? "?"}×${shot.height ?? "?"} px。`,
-			].join("\n");
+			const target = p.target ?? pick(lang, "当前页面", "the page", "browser.page.current");
+			const where = shot.selector ? `${target} (${shot.selector})` : String(target);
+			const size = `${shot.width ?? "?"}×${shot.height ?? "?"}`;
+			const caption = pick(
+				lang,
+				`页面截图：${where} — ${size} px。`,
+				`Screenshot of ${where} — ${size} px.`,
+				"browser.page.screenshot",
+				{ size, where },
+			);
 			const details = {
 				op,
 				args: collectBrowserPageArgs(p),
@@ -164,10 +195,14 @@ export function makeBrowserPageTool(
 			const bridged = await clientSession.transcribeToolImage?.(shot, signal);
 			const note = bridged?.text
 				? `\n\n<vision-bridge>\n${bridged.text}\n</vision-bridge>`
-				: [
-						`\n\n（当前模型看不到图片：${bridged?.reason ?? "视觉桥不可用"} —— 可让用户改用支持识图的模型，或在模型配置里加一个支持图片的模型）`,
-						`(The current model cannot see images: ${bridged?.reason ?? "vision bridge unavailable"})`,
-					].join("\n");
+				: "\n\n" +
+					pick(
+						lang,
+						"当前模型看不到图片。请改用支持识图的模型，或配置视觉桥。",
+						"This model cannot view images. Switch to a vision model or configure a vision bridge.",
+						"browser.page.noVision",
+					) +
+					(bridged?.reason ? ` (${bridged.reason})` : "");
 			return {
 				content: [{ type: "text", text: caption + note }],
 				details,
