@@ -339,6 +339,7 @@ export class UniversalSession implements DispatchSession {
 	private readonly driverFactory?: DriverFactory;
 	private onRunEvent?: (event: PluginRunEvent) => void;
 	private onConversationChanged?: () => void;
+	private readonly crossEngineDeliver?: (parentId: string, text: string) => Promise<boolean> | boolean;
 	/**
 	 * 别处持有方投影（宿主注入）：本引擎里**别的席位**还开着的对话。
 	 * 引擎自己那份 `conversations` 帧是逐席位的，没有这张表就永远看不到「同一引擎、另一个页面开着」的会话
@@ -380,6 +381,7 @@ export class UniversalSession implements DispatchSession {
 		this.onQuit = opts.onQuit;
 		this.onRunEvent = opts.onRunEvent;
 		this.onConversationChanged = opts.onConversationChanged;
+		this.crossEngineDeliver = opts.crossEngineDeliver;
 		this.elsewhereProvider = opts.elsewhere;
 		this.internalMcpUrl = opts.internalMcpUrl;
 		this.lang = opts.lang ?? "zh";
@@ -529,6 +531,7 @@ export class UniversalSession implements DispatchSession {
 			handoffSubagent: (fromRunId, toRunId, payload) => session.handoffSubagent(fromRunId, toRunId, payload),
 			liveSubagentCount: () => getLiveSubagentsCount(session.acpHost()),
 			emptyStats: () => session.emptyStats(),
+			deliverSubagentNotice: (parentId, text) => session.deliverSubagentNotice(parentId, text),
 			scheduleThrottledSnapshot: (forceFull) => session.scheduleThrottledSnapshot(forceFull),
 			requestApproval: (requestId, toolName, params, driver, opts) =>
 				session.requestApproval(requestId, toolName, params, driver, opts),
@@ -1724,6 +1727,7 @@ export class UniversalSession implements DispatchSession {
 			cwd: () => this.cwd,
 			conversations: () => this.conversations,
 			listConversations: (cwd) => this.store.listConversations(cwd),
+			listSubagentConversationsAcrossProjects: () => this.store.listSubagentConversationsAcrossProjects?.() ?? [],
 			sessionTitle: (cwd, id) => this.stateStore?.getSessionTitle(cwd, id),
 			isStreaming: (conv) => Boolean(this.activeTurns.has(conv.id) || conv.subagentStreaming),
 			activeConversationId: () => this.activeConvId,
@@ -2944,6 +2948,17 @@ export class UniversalSession implements DispatchSession {
 
 	async steerSubagent(convId: string, message: string): Promise<void> {
 		return this.subagentRuntime.steerSubagent(convId, message);
+	}
+
+	async detachSubagent(input?: string | { id?: string }): Promise<void> {
+		return this.subagentRuntime.detachSubagent(input);
+	}
+
+	async deliverSubagentNotice(parentId: string, text: string): Promise<void> {
+		const local = this.conversations.get(parentId) ?? this.resolveConversationAcrossProjects(parentId).conv;
+		if (local || typeof this.crossEngineDeliver !== "function") return this.noteConversation(parentId, text);
+		const delivered = await this.crossEngineDeliver(parentId, text);
+		if (!delivered) return this.noteConversation(parentId, text);
 	}
 
 	async handoffSubagent(fromRunId: string, toRunId: string, payload: string): Promise<void> {

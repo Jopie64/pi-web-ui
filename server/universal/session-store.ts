@@ -92,6 +92,35 @@ export class UniversalSessionStore {
 	}
 
 	/**
+	 * 跨项目扫各 cwd 桶里的子会话（文件名 `subconv-*.json`）。
+	 * 跨引擎子代理的父在别的引擎（pi）里，cwd 又属于别的项目：本席位当前 cwd 的列表看不到它，
+	 * 左栏就会整条消失——这里把它们捞出来交给 `emitConversations` 露面。
+	 */
+	listSubagentConversationsAcrossProjects(): UniversalConversation[] {
+		if (!existsSync(this.baseDir)) return [];
+		const out: UniversalConversation[] = [];
+		try {
+			for (const entry of readdirSync(this.baseDir, { withFileTypes: true })) {
+				if (!entry.isDirectory()) continue;
+				const dir = join(this.baseDir, entry.name);
+				let names: string[] = [];
+				try {
+					names = readdirSync(dir);
+				} catch {
+					continue;
+				}
+				for (const f of names) {
+					if (!f.startsWith("subconv-") || !f.endsWith(".json")) continue;
+					try {
+						const d = JSON.parse(readFileSync(join(dir, f), "utf-8")) as UniversalConversation;
+						if (d && d.engine === this.engine && d.id && d.isSubagent && d.subagentParentId) out.push(d);
+					} catch {}
+				}
+			}
+		} catch {}
+		return out;
+	}
+	/**
 	 * 保存一条会话（真值）：返回的 promise 在文件真正落盘后 resolve，失败会 reject。
 	 * 调用方必须 `await`，或在无法 await 的同步回调里用 `queueWrite`。
 	 */

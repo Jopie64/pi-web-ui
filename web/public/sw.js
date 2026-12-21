@@ -87,19 +87,18 @@ self.addEventListener("fetch", (event) => {
 			path === "/manifest.webmanifest");
 
 	if (isStatic) {
+		// 静态资源从 cache-first 改 network-first（带 no-cache 校验回源）：老逻辑命中缓存直接返回、
+		// 从不回源 → 改了同名 css/js 后普通刷新永远看不到，只能强刷。
 		event.respondWith(
-			caches.match(request).then((cached) => {
-				if (cached) return cached;
-				return fetch(request)
-					.then((response) => {
-						if (response && response.ok && assetContentOk(requestUrl, response)) {
-							const copy = response.clone();
-							caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy));
-						}
-						return response;
-					})
-					.catch(() => caches.match(request).then((fallback) => fallback || Response.error()));
-			}),
+			fetch(request, { cache: "no-cache" })
+				.then((response) => {
+					if (response && response.ok && assetContentOk(requestUrl, response)) {
+						const copy = response.clone();
+						caches.open(STATIC_CACHE).then((cache) => cache.put(request, copy));
+					}
+					return response;
+				})
+				.catch(() => caches.match(request).then((fallback) => fallback || Response.error())),
 		);
 	}
 });

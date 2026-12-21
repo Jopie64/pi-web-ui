@@ -80,13 +80,11 @@ export const LeftPanel = memo(function LeftPanel({
 	// 未读的单一来源：store 自己（`useSyncExternalStore`）。不再接受外部整份覆盖，
 	// 否则「未读谁说了算」就有两个答案（App 曾把同一份 store 再转发一次）。
 	const effectiveUnreadKeys = useUnreadConversationKeys();
-
 	const checkUnread = useCallback(
 		(keys: { id?: string; sessionId?: string; sessionFile?: string; path?: string }) =>
 			isRowUnread(effectiveUnreadKeys, keys),
 		[effectiveUnreadKeys],
 	);
-
 	const currentFile = sessionFile;
 	const ready = useAppField("ready");
 	const tabs = useAppField("tabs");
@@ -325,6 +323,8 @@ export const LeftPanel = memo(function LeftPanel({
 		delButton,
 		renderInlineEntries,
 		historyRowEntries,
+		toggleSubagents,
+		collapsedSubagents,
 	};
 
 	const renderHistorySessionRow = (s: SessionSummary, _projectPath?: string) => (

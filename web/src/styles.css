@@ -6420,8 +6420,8 @@
 }
 .lp-panel .lp-row:hover .conv-time,
 .lp-panel .lp-row:hover .session-time,
-.lp-panel .lp-row:focus-within .conv-time,
-.lp-panel .lp-row:focus-within .session-time {
+.lp-panel .lp-row:focus-visible .conv-time,
+.lp-panel .lp-row:focus-visible .session-time {
 	display: none;
 }
 

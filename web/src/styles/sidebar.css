@@ -1791,7 +1791,7 @@ svg.status-spinner-right {
 }
 
 /* 悬停时右栏只留「改名 / 关闭」两个按钮：状态指示（转圈圆环 / 徽章 / 时间）先让位，
-   否则按钮压在上面会透出来叠成一团。仅 hover（不进 :focus-within），避免点过一行后指示长期消失。 */
+   否则按钮压在上面会透出来叠成一团。仅 hover / 键盘聚焦（`:focus-visible`，鼠标点击不残留焦点态），避免点过一行后指示长期消失。 */
 @media (hover: hover) {
 	.lp-row:hover .session-item .conv-meta-zone {
 		visibility: hidden;
@@ -1824,7 +1824,7 @@ svg.status-spinner-right {
 	height: 12px;
 }
 .lp-row:hover .lp-del,
-.lp-row:focus-within .lp-del {
+.lp-row:focus-visible .lp-del {
 	display: inline-flex;
 }
 
@@ -2163,4 +2163,67 @@ svg.status-spinner-right {
 	.lp-c-top-header {
 		gap: 4px;
 	}
+}
+
+/* 折叠子代理徽标在 hover 时被修改/关闭按钮遮蔽 → hover 时留住徽标并把 meta 区左移让位。 */
+@media (hover: hover) {
+	.lp-row:hover .session-item .conv-meta-zone {
+		visibility: visible;
+	}
+	.lp-row:hover .session-item .conv-meta-zone > *:not(.subagents-toggle-badge) {
+		visibility: hidden;
+		display: none;
+	}
+	.lp-row:hover .session-item .conv-meta-zone:has(.subagents-toggle-badge) {
+		margin-right: 56px;
+	}
+}
+
+/* 行归属标记 —— 「打开的对话」与「历史会话」此前样式相同，看不出 hover 叉是「移出」还是「删除」。 */
+.lp-row[data-row-kind="history"] .conv-title-row::before {
+	content: "历史";
+	flex-shrink: 0;
+	font-size: var(--fs-10);
+	line-height: 14px;
+	padding: 0 4px;
+	border-radius: 3px;
+	border: 1px solid var(--border);
+	color: var(--text-faint);
+	background: transparent;
+	font-weight: 600;
+}
+.lp-row[data-row-kind="conversation"]:not(:has(.elsewhere-item)) .conv-title-row::before {
+	content: "打开";
+	flex-shrink: 0;
+	font-size: var(--fs-10);
+	line-height: 14px;
+	padding: 0 4px;
+	border-radius: 3px;
+	border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+	color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 10%, transparent);
+	font-weight: 600;
+}
+@media (hover: hover) {
+	.lp-row:has(:focus-visible) .session-item .conv-meta-zone > *:not(.subagents-toggle-badge) {
+		visibility: hidden;
+		display: none;
+	}
+	.lp-row:has(:focus-visible) .session-item .conv-meta-zone:has(.subagents-toggle-badge) {
+		margin-right: 56px;
+	}
+}
+
+/* 子代理历史行缩进（挂在父会话行下面显示层级，不加载进运行列表）。 */
+.lp-row.lp-sub[data-row-kind="history"] .session-item {
+	padding-left: calc(8px + var(--depth, 0) * 12px);
+}
+.lp-row.lp-sub[data-row-kind="history"] .conv-title-row::before {
+	content: "子代理";
+}
+
+/* 项目收起时，历史块已是 0 高（grid 0fr）但仍是 flex 子项——容器 gap:1px 对每个不可见块都留 1px，
+   收起态下几十条历史会叠出一段空隙。收起时直接把不可见块从布局里拿走。 */
+.lp-project-tree-children.is-collapsed > .lp-history-collapsible.collapsed {
+	display: none;
 }

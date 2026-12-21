@@ -181,6 +181,8 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 	const communication = createCommunicationHost({
 		runtime: () => runtime,
 		askUser: (conversationId, questions, signal) => askWaiter.askUser(questions, signal, conversationId),
+		// 冷目标（冷恢复）：内存里没这条对话时，按运行账本 + 转录把它挂回来（子代理运行时晚绑定）。
+		reviveTarget: (id) => (typeof subagents?.revive === "function" ? subagents.revive(id) : Promise.resolve(undefined)),
 	});
 
 	/**
@@ -411,6 +413,21 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		scmCommitMessage: () => faces.scmCommitMessage,
 		sandbox: () => faces.sandbox,
 		stateStore: () => stateStore,
+		// 跨引擎子代理挂靠的父对话（晚绑定：subagents 在 faces 创建之后才有值）。
+		hasExternalSubagentChild: (() => {
+			let cache = { at: 0, set: new Set<string>() };
+			return (id: string) => {
+				const now = Date.now();
+				if (now - cache.at > 4000) {
+					let set = new Set<string>();
+					try {
+						set = subagents?.externalParentIds?.() ?? set;
+					} catch {}
+					cache = { at: now, set };
+				}
+				return cache.set.has(id);
+			};
+		})(),
 		// 计划缓存：`plan_update` 写它、快照投影读它，必须是同一实例（见 `conversationView`）。
 		plans: () => planStore,
 		workspaceHost: () => faces.workspaceHost,
@@ -515,6 +532,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		uiBridge: options.uiBridge,
 		enginePermissionMode: options.enginePermissionMode,
 		subagentsRegistry: ctx.subagentsRegistry,
+		...(options.externalSubagents ? { externalSubagents: options.externalSubagents } : {}),
 		communication,
 		getRuntimes: () => ctx.runtimes.values(),
 		findRuntime: (cid: string) => ctx.runtimes.get(cid),

@@ -28,6 +28,8 @@ export interface ConversationMeta {
 	lastEditedAt?: number;
 	parentId?: ConversationId;
 	sessionFile?: SessionFile;
+	/** 子会话的转录落点覆盖（缺省按 cwd 算；派发展开时用「跟主会话同一会话文件夹」）。 */
+	sessionDir?: string;
 	/**
 	 * 不落 `.jsonl`（会话开在内存里）。**这是存储事实，不是身份**：
 	 * 派发出去的运行也不落盘，但它不是「用户草稿」（见 `isDraftEphemeral`）。

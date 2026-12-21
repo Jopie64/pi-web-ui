@@ -21,6 +21,8 @@ import { MarkerService } from "../../marker-service.js";
 import { parseRemoteWorkspaceUri, type RemoteSshService } from "../../remote-ssh-service.js";
 import type { ServerLang } from "../../i18n.js";
 import { createPiEngine } from "../pi-engine/index.js";
+import { createExternalSubagentsBridge, EXTERNAL_SUBAGENT_ENGINES } from "./external-subagents-bridge.js";
+import { UniversalAgentService } from "../../universal/universal-service.js";
 import {
 	AgyAcpDriver,
 	ClaudeAcpDriver,
@@ -116,6 +118,17 @@ export function createEngineRegistry(deps: EngineRegistryDeps): {
 		getGlobalRemoteSshService,
 		appVersion,
 	} = deps;
+
+	const externalSubagents = createExternalSubagentsBridge({
+		ensureEngine,
+		getUniversalInstances: () =>
+			acpPool
+				.entries()
+				.filter(
+					([id, svc]) =>
+						(EXTERNAL_SUBAGENT_ENGINES as readonly string[]).includes(id) && svc instanceof UniversalAgentService,
+				) as Array<[string, UniversalAgentService]>,
+	});
 
 	function ensureEngine(engine: EngineId): EngineService {
 		if (engine === "pi-acp") {
@@ -249,6 +262,7 @@ export function createEngineRegistry(deps: EngineRegistryDeps): {
 					memoryService,
 					resolveClientEngine,
 					acpPool,
+					externalSubagents,
 				});
 				setPiServiceInstance(piServiceInstance);
 			}

@@ -3,12 +3,27 @@ import { setImmediate } from "node:timers/promises";
 import type { SessionInfo } from "@earendil-works/pi-coding-agent";
 import type { NativeCliConfig } from "../../../shared/protocol.js";
 import { NATIVE_CLI_ENTRY, parseNativeCliMetadata } from "./native-cli-meta.js";
+import {
+	SUBAGENT_CHILD_CUSTOM_TYPE,
+	SUBAGENT_LINK_CUSTOM_TYPE,
+	SUBAGENT_UNLINK_CUSTOM_TYPE,
+	parseSubagentChildRecord,
+	parseSubagentLink,
+	type SubagentChildRecord,
+	type SubagentLink,
+} from "./subagent-link.js";
 import { cleanTranscriptSessionName, cleanTranscriptUserText } from "./injected-prompt.js";
 
 export interface SessionListInfo extends SessionInfo {
 	nativeCli?: NativeCliConfig;
 	/** 最后一条用户消息的时刻（左栏排序的「用户创作时间」）；没有用户消息时缺省。 */
 	editedAt?: number;
+	/** 子代理家谱（子会话转录里的 `keel/subagent-link`）：历史行也带父子边。 */
+	subagentParentSessionFile?: string;
+	subagentParentSessionId?: string;
+	subagentDepth?: number;
+	/** 父会话自己的子代理登记数（`keel/subagent-child`）：跨会话文件夹的子代理也统计得到。 */
+	subagentChildCount?: number;
 }
 
 const CHUNK_BYTES = 64 * 1024;
@@ -26,6 +41,10 @@ export interface SessionListScanState {
 	cwd: string;
 	name?: string;
 	nativeCli?: NativeCliConfig;
+	/** 子代理家谱（`keel/subagent-link`）；没有时缺省。 */
+	subagentLink?: SubagentLink;
+	/** 父会话的子代理登记（`keel/subagent-child`）：已删（removed）的从表里去掉。 */
+	subagentChildren?: SubagentChildRecord[];
 	parentSessionPath?: string;
 	headerTime: number;
 	firstMessage: string;
@@ -39,6 +58,9 @@ const COLON = 0x3a;
 const TIMESTAMP_KEY = Buffer.from('"timestamp"');
 const SESSION_INFO_KEY = Buffer.from('"session_info"');
 const NATIVE_CLI_KEY = Buffer.from(NATIVE_CLI_ENTRY);
+const SUBAGENT_LINK_KEY = Buffer.from(SUBAGENT_LINK_CUSTOM_TYPE);
+const SUBAGENT_UNLINK_KEY = Buffer.from(SUBAGENT_UNLINK_CUSTOM_TYPE);
+const SUBAGENT_CHILD_KEY = Buffer.from(SUBAGENT_CHILD_CUSTOM_TYPE);
 const MESSAGE_TYPE_RE = /"type"\s*:\s*"message"/;
 
 function isWs(b: number): boolean {
@@ -88,7 +110,10 @@ function applyLine(line: Buffer, st: Fields): void {
 		st.firstMessage &&
 		line.length > FAST_PATH_MIN_BYTES &&
 		line.indexOf(SESSION_INFO_KEY) < 0 &&
-		line.indexOf(NATIVE_CLI_KEY) < 0
+		line.indexOf(NATIVE_CLI_KEY) < 0 &&
+		line.indexOf(SUBAGENT_LINK_KEY) < 0 &&
+		line.indexOf(SUBAGENT_UNLINK_KEY) < 0 &&
+		line.indexOf(SUBAGENT_CHILD_KEY) < 0
 	) {
 		const head = line.toString("utf8", 0, 140);
 		if (MESSAGE_TYPE_RE.test(head)) {
@@ -119,6 +144,26 @@ function applyLine(line: Buffer, st: Fields): void {
 			st.nativeCli = parseNativeCliMetadata(rec.data);
 		} catch {
 			delete st.nativeCli;
+		}
+	} else if (rec.type === "custom" && rec.customType === SUBAGENT_LINK_CUSTOM_TYPE) {
+		// 子代理家谱（`keel/subagent-link`）：父子边是落盘事实，扫描时读回来给历史行/重开用。
+		const link = parseSubagentLink(rec.data);
+		if (link) st.subagentLink = link;
+	} else if (rec.type === "custom" && rec.customType === SUBAGENT_UNLINK_CUSTOM_TYPE) {
+		// 脱离父子关系（append-only 墓碑）：最后一次写入者胜——清掉家谱，历史行不再当子代理。
+		delete st.subagentLink;
+	} else if (rec.type === "custom" && rec.customType === SUBAGENT_CHILD_CUSTOM_TYPE) {
+		// 父会话自己的子代理登记表（`keel/subagent-child`）：统计不扫别人的转录，读父转录就够。
+		const child = parseSubagentChildRecord(rec.data);
+		if (child) {
+			const list = Array.isArray(st.subagentChildren) ? st.subagentChildren : (st.subagentChildren = []);
+			const key = child.childSessionFile || child.childSessionId;
+			if (child.removed === true) {
+				st.subagentChildren = list.filter((c) => (c.childSessionFile || c.childSessionId) !== key);
+			} else {
+				const dup = list.some((c) => (c.childSessionFile || c.childSessionId) === key);
+				if (!dup) list.push(child);
+			}
 		}
 	} else if (rec.type === "message") {
 		st.messageCount++;
@@ -168,6 +213,16 @@ function toInfo(filePath: string, fileMtime: number, f: Fields): SessionListInfo
 		cwd: f.cwd,
 		name: cleanTranscriptSessionName(f.name),
 		...(f.nativeCli ? { nativeCli: f.nativeCli } : {}),
+		...(f.subagentLink
+			? {
+					...(f.subagentLink.parentSessionFile ? { subagentParentSessionFile: f.subagentLink.parentSessionFile } : {}),
+					...(f.subagentLink.parentSessionId ? { subagentParentSessionId: f.subagentLink.parentSessionId } : {}),
+					...(typeof f.subagentLink.depth === "number" ? { subagentDepth: f.subagentLink.depth } : {}),
+				}
+			: {}),
+		...(Array.isArray(f.subagentChildren) && f.subagentChildren.length
+			? { subagentChildCount: f.subagentChildren.length }
+			: {}),
 		parentSessionPath: f.parentSessionPath,
 		created: new Date(f.headerTime || fileMtime),
 		modified: new Date(modified),

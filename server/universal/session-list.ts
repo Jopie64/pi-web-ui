@@ -21,6 +21,7 @@ export interface SessionListHost {
 	cwd(): string;
 	conversations(): Map<string, UniversalConversation>;
 	listConversations(cwd: string): UniversalConversation[];
+	listSubagentConversationsAcrossProjects?: () => UniversalConversation[];
 	sessionTitle(cwd: string, id: string): string | undefined;
 	isStreaming(conv: UniversalConversation): boolean;
 	activeConversationId(): string;
@@ -69,6 +70,19 @@ export function sessionConversations(host: SessionListHost, targetCwd: string): 
 
 export function emitUniversalConversations(host: SessionListHost): UniversalConversation[] {
 	const allList = sessionConversations(host, host.cwd());
+	// 跨引擎子代理（父是 pi 会话、cwd 在别的项目）：不在本席位当前 cwd 的列表里，
+	// 也要带进会话帧（summary 的 cwd 用本席位 cwd → 归到父行所在项目），否则左栏整条消失。
+	try {
+		const have = new Set(allList.map((c) => c.id));
+		for (const extra of host.listSubagentConversationsAcrossProjects?.() ?? []) {
+			if (have.has(extra.id)) continue;
+			if (!extra.isSubagent || !extra.subagentParentId) continue;
+			// 只捞「父不在通用引擎里」的（跨引擎）；通用引擎原生子会话归它自己项目管。
+			if (/^(uconv-|subconv-)/.test(String(extra.subagentParentId))) continue;
+			allList.push(extra);
+			have.add(extra.id);
+		}
+	} catch {}
 	const listed = allList.filter((c) => {
 		const isStreaming = host.isStreaming(c);
 		if (isStreaming || c.pinned || c.isSubagent || c.isEphemeral) return true;

@@ -352,7 +352,7 @@ export abstract class BaseAgentDriver {
 
 	abstract createSession(): Promise<string>;
 
-	abstract resumeSession(sessionId: string): Promise<void>;
+	abstract resumeSession(sessionId: string, opts?: { strict?: boolean }): Promise<void>;
 
 	/**
 	 * Inject a follow-up into the turn that is currently running.

@@ -713,6 +713,17 @@ export class MultiEngineBroker {
 				return withService(owner, cs);
 			}
 		}
+		if (msg.type === "detach_subagent") {
+			const owner = msg.id
+				? (this.convEngineMap.get(msg.id) ?? (typeof msg.engine === "string" && msg.engine ? msg.engine : undefined))
+				: msg.path
+					? this.resolveSessionEngine(msg.path, undefined, msg.engine)
+					: undefined;
+			if (owner && owner !== this.activeEngine) {
+				const cs = await this.ensureAttached(owner);
+				return withService(owner, cs);
+			}
+		}
 		if (msg.type === "delete_session" || msg.type === "rename_session" || msg.type === "pin_session") {
 			const explicitEngine = msg.type === "delete_session" ? msg.engine : undefined;
 			const owner = this.resolveSessionEngine(msg.path, undefined, explicitEngine);

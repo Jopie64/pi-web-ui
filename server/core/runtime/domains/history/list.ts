@@ -19,6 +19,12 @@ export interface HistoryEntry {
 	messageCount: number;
 	/** CLI 转录的引擎配置：左栏据此把这一行当 CLI 行（扫描时从转录条目里读出来）。 */
 	nativeCli?: NativeCliConfig;
+	/** 子代理家谱（子会话转录里的 `keel/subagent-link`）：历史行也带父子边。 */
+	subagentParentSessionFile?: string;
+	subagentParentSessionId?: string;
+	subagentDepth?: number;
+	/** 父会话自己的子代理登记数（`keel/subagent-child`）：跨会话文件夹的子代理也统计得到。 */
+	subagentChildCount?: number;
 }
 
 export interface ScanHistoryInput {
@@ -28,6 +34,11 @@ export interface ScanHistoryInput {
 	state?: ReadonlyMap<string, SessionListScanState>;
 	/** 最多返回多少条（按 `updatedAt` 降序取前 N）；不给就全量。 */
 	limit?: number;
+	/**
+	 * 按 mtime 排序后，在 `limit` 之外多看几条（补足「前 N 条里有一半 cwd 对不上」的情况）。
+	 * 不给时按 4 条算。
+	 */
+	scanOverscan?: number;
 	/**
 	 * 只保留**属于这个 cwd** 的会话（按转录头里的 `cwd` 归属）。
 	 * 扁平会话根（`PI_CODING_AGENT_SESSION_DIR`）下所有项目共用一个目录，不传它就会把别的项目的历史
@@ -62,6 +73,14 @@ function entryOf(info: SessionListInfo): HistoryEntry {
 		// 老索引里读回来的扫描状态可能没有这个字段：缺了就按 0 条算，别出 `undefined`。
 		messageCount: info.messageCount ?? 0,
 		...(info.nativeCli ? { nativeCli: info.nativeCli } : {}),
+		// 子代理家谱（`keel/subagent-link` 扫描所得）：历史行也带上父子边。
+		...(info.subagentParentSessionFile ? { subagentParentSessionFile: info.subagentParentSessionFile } : {}),
+		...(info.subagentParentSessionId ? { subagentParentSessionId: info.subagentParentSessionId } : {}),
+		...(typeof info.subagentDepth === "number" ? { subagentDepth: info.subagentDepth } : {}),
+		// 父会话自己的子代理登记数（`keel/subagent-child`）：跨会话文件夹的子代理也统计得到。
+		...(typeof info.subagentChildCount === "number" && info.subagentChildCount > 0
+			? { subagentChildCount: info.subagentChildCount }
+			: {}),
 	};
 }
 
@@ -93,7 +112,30 @@ export async function scanHistory(input: ScanHistoryInput): Promise<ScanHistoryR
 		.filter((name) => name.endsWith(".jsonl"))
 		.map((name) => join(input.root, name))
 		.sort();
-	const scanned = await mapSessionsConcurrent(files, (file) => scanFile(file, input.state?.get(file)));
+	// 2026-12-18 (keel 审计周 A)：目录里 394 条转录 3.5GB → 全扫 7.5s。先 stat 按 mtime 排序，
+	// 只对「要展示的前 N 条」+「有上一轮 prev 状态、可续扫的」做扫描；不限量（undefined）照旧全量。
+	const metas = await Promise.all(
+		files.map(async (file) => {
+			try {
+				const st = await fsPromises.stat(file);
+				return { file, mtime: st.mtimeMs, size: st.size };
+			} catch {
+				return null;
+			}
+		}),
+	);
+	const listed = metas.filter((m): m is { file: string; mtime: number; size: number } => m !== null);
+	listed.sort((a, b) => b.mtime - a.mtime);
+	const wanted =
+		input.limit === undefined
+			? listed.length
+			: Math.max(0, Math.floor(input.limit)) + Math.max(0, input.scanOverscan ?? 4);
+	const picked = listed.filter((m, i) => i < wanted || input.state?.get(m.file));
+	const scanned = await mapSessionsConcurrent(
+		picked.map((m) => m.file),
+		(file) => scanFile(file, input.state?.get(file)),
+		16,
+	);
 	const entries: HistoryEntry[] = [];
 	for (const item of scanned) {
 		if (!item) continue;
@@ -110,5 +152,111 @@ export async function scanHistory(input: ScanHistoryInput): Promise<ScanHistoryR
 		a.updatedAt === b.updatedAt ? compareText(a.sessionFile, b.sessionFile) : b.updatedAt - a.updatedAt,
 	);
 	const cap = input.limit === undefined ? owned.length : Math.max(0, Math.floor(input.limit));
-	return { entries: owned.slice(0, cap), states, total: owned.length, skipped: false };
+	// hasMore 的口径：前两版只看 entries.length < total，会被「没扫的候选」骗到——
+	//   - 未扫描的候选里 = 什么都没扫（cwd 对不上 / 扫描失败），不该算进「本项目还有更多」；
+	//   - 真正未扫的（没进 picked）才计入：不然生造按钮又删不掉。
+	// 这样 `total > entries.length` 只在「确实还有没扫的文件」时为真，按钮才不会丢。
+	const unscanned = Math.max(0, listed.length - picked.length);
+	const total = owned.length + unscanned;
+	const byRank = (a: HistoryEntry, b: HistoryEntry) =>
+		a.updatedAt === b.updatedAt ? compareText(a.sessionFile, b.sessionFile) : b.updatedAt - a.updatedAt;
+	let finalEntries = owned.slice(0, cap);
+	// 2026-12-20: 子代理家谱整族补全 —— 父会话一行落在 limit 窗口内，它的子代理不管 mtime 排第几、
+	// 是否被 cap 截掉，整族一并带上（不然父行在、孩子被 limit 截掉：26 条只看见 6 条）。
+	if (input.limit !== undefined) {
+		try {
+			const norm = (x: unknown) => (typeof x === "string" ? x.toLowerCase().replace(/\\/g, "/").trim() : "");
+			const baseOf = (x: string) => norm(x).split("/").pop() ?? "";
+			const listedByFile = new Map<string, { file: string }>();
+			const listedByBase = new Map<string, { file: string }>();
+			for (const m of listed) {
+				listedByFile.set(norm(m.file), m);
+				listedByBase.set(baseOf(m.file), m);
+			}
+			const have = new Set(finalEntries.map((e) => e.sessionFile));
+			const pf = new Set<string>();
+			const ids = new Set<string>();
+			const take = (entry: HistoryEntry) => {
+				pf.add(norm(entry.sessionFile));
+				if (entry.id) ids.add(String(entry.id).toLowerCase());
+				have.add(entry.sessionFile);
+			};
+			finalEntries.forEach(take);
+			const stateOf = async (file: string): Promise<SessionListScanState | undefined> => {
+				const hit = states.get(file) ?? input.state?.get(file);
+				if (hit) return hit;
+				const item = await scanFile(file, input.state?.get(file));
+				if (!item) return undefined;
+				states.set(item.entry.sessionFile, item.state);
+				return item.state;
+			};
+			const childFilesOf = (st: SessionListScanState | undefined): string[] => {
+				const out: string[] = [];
+				for (const child of Array.isArray(st?.subagentChildren) ? st.subagentChildren : []) {
+					if (!child || typeof child !== "object") continue;
+					if (typeof child.childSessionFile === "string" && child.childSessionFile) {
+						const hit =
+							listedByFile.get(norm(child.childSessionFile)) ?? listedByBase.get(baseOf(child.childSessionFile));
+						if (hit) out.push(hit.file);
+					} else if (typeof child.childSessionId === "string" && child.childSessionId) {
+						const needle = `_${child.childSessionId.toLowerCase()}.jsonl`;
+						for (const [base, m] of listedByBase) if (base.endsWith(needle)) out.push(m.file);
+					}
+				}
+				return out;
+			};
+			// 1) 父会话自己的子代理登记表（keel/subagent-child，扫描状态里已解析）：无需去猜每个转录的 link 位置。
+			// 2) link 只作为已扫描状态里的兜底（老父会话没有登记表时）。
+			const queue = [...finalEntries];
+			const queued = new Set(queue.map((e) => e.sessionFile));
+			while (queue.length > 0) {
+				const parent = queue.shift()!;
+				const st = await stateOf(parent.sessionFile);
+				if (!st) continue;
+				for (const file of childFilesOf(st)) {
+					if (queued.has(file)) continue;
+					queued.add(file);
+					if (have.has(file)) continue;
+					let entry = owned.find((e) => e.sessionFile === file);
+					if (!entry) {
+						const item = await scanFile(file, input.state?.get(file));
+						if (!item) continue;
+						entry = item.entry;
+						states.set(entry.sessionFile, item.state);
+					}
+					if (matchKey && normalizePathKey(entry.cwd || "") !== matchKey) continue;
+					take(entry);
+					finalEntries.push(entry);
+					queue.push(entry);
+				}
+			}
+			let changed = true;
+			while (changed) {
+				changed = false;
+				for (const [file, st] of states) {
+					if (have.has(file)) continue;
+					const L = st?.subagentLink;
+					if (!L) continue;
+					const lp = norm(L.parentSessionFile);
+					const li = typeof L.parentSessionId === "string" ? L.parentSessionId.toLowerCase() : "";
+					if (!((lp && pf.has(lp)) || (li && ids.has(li)))) continue;
+					const m = listedByFile.get(norm(file));
+					if (!m || have.has(m.file)) continue;
+					let entry = owned.find((e) => e.sessionFile === m.file) ?? finalEntries.find((e) => e.sessionFile === m.file);
+					if (!entry) {
+						const item = await scanFile(m.file, input.state?.get(m.file));
+						if (!item) continue;
+						entry = item.entry;
+						states.set(entry.sessionFile, item.state);
+					}
+					if (matchKey && normalizePathKey(entry.cwd || "") !== matchKey) continue;
+					take(entry);
+					finalEntries.push(entry);
+					changed = true;
+				}
+			}
+			if (finalEntries.length > cap) finalEntries = finalEntries.slice().sort(byRank);
+		} catch {}
+	}
+	return { entries: finalEntries, states, total, skipped: false };
 }

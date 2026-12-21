@@ -40,6 +40,8 @@ export interface ConversationSummary {
 	questionId?: string;
 	questionTitle?: string;
 	isEphemeral?: boolean;
+	/** 带家谱的持久子会话（`kind: "child"` + `parentId`）：固定占一行、客户端把 × 当「删除会话」。 */
+	subagentChild?: boolean;
 	pinned?: boolean;
 	hasUserTerminals?: boolean;
 	forkFrom?: {

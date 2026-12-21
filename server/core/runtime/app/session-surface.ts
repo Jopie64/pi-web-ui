@@ -118,6 +118,9 @@ export interface SessionSurfaceOptions {
 	turnInFlight?(conversationId: ConversationId): boolean;
 	/** 当前时钟（LRU 冷却期判断用）；缺省 `Date.now()`。 */
 	clock?(): number;
+
+	/** 这个对话是不是跨引擎子代理的父对话（宿主缓存判定）：固定占运行行，别被历史行顶掉。 */
+	hasExternalSubagentChild?(id: string): boolean;
 }
 
 export interface SessionSurface {
@@ -246,6 +249,12 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 				...(isDraftEphemeral(conv.meta.kind, conv.ephemeral) ? { isEphemeral: true } : {}),
 				...(nativeCli ? { nativeCli } : {}),
 				...(conv.meta.parentId ? { parentId: conv.meta.parentId } : {}),
+				// 带家谱的持久子会话（`child` + `parentId`）：固定占一行（见 `conversationRowKind`），
+				// 不然它会被历史行顶掉、丢掉父子边。
+				...(conv.meta.kind === "child" && conv.meta.parentId ? { subagentChild: true } : {}),
+				// 跨引擎子代理（别的引擎里的会话，parentId 指回本对话）的父对话：同样固定占一行——
+				// 否则一切走就被自己的历史行顶掉、别引擎那行找不到父 → 掉成顶层行。
+				...(options.hasExternalSubagentChild?.(conv.id) ? { externalSubagentParent: true } : {}),
 				...(opened?.sessionId ? { sessionId: opened.sessionId } : {}),
 				...(conv.meta.sessionFile ? { sessionFile: conv.meta.sessionFile } : {}),
 				...(conv.meta.botId ? { botId: conv.meta.botId } : {}),

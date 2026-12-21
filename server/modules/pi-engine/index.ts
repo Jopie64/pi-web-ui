@@ -74,6 +74,7 @@ import type { SandboxManager } from "../../sandbox-service.js";
 import type { SchedulerStore } from "../../scheduler-tasks.js";
 import type { SkillCatalogEntry } from "../../skill-tool.js";
 import type { WebUIContext } from "../../webui-context.js";
+import type { CoreEngineOptions } from "../../core/runtime/app/core-engine-options.js";
 
 /** 装配面：只有组合根持有的有状态实例/运行时读回；纯函数与类由本模块直接 import 下层单源。 */
 export interface PiEngineDeps {
@@ -112,6 +113,7 @@ export interface PiEngineDeps {
 	memoryService: MemoryService;
 	resolveClientEngine: (clientId: string) => EngineId;
 	acpPool: AcpEnginePool;
+	externalSubagents?: CoreEngineOptions["externalSubagents"];
 }
 
 export function createPiEngine(deps: PiEngineDeps): EngineService {
@@ -139,11 +141,13 @@ export function createPiEngine(deps: PiEngineDeps): EngineService {
 		memoryService,
 		resolveClientEngine,
 		acpPool,
+		externalSubagents,
 	} = deps;
 	return new CoreEngine(CWD, {
 		// `serviceStatus().version`（`keel server status` 的「版本」行）= keel 自身版本，
 		// 与通用引擎（`UniversalService` 的 `getAppVersion()`）同一语义；SDK 版本另有 `piVersion`。
 		version: appVersion(),
+		externalSubagents,
 		agentDir: getAgentDir(),
 		headlessPageCall: (req, signal) => headlessBrowser.handle(req, signal),
 		onClientAdopted: (oldId, newId) => backgroundTasks.rebindClient(oldId, newId),
@@ -313,10 +317,8 @@ export function createPiEngine(deps: PiEngineDeps): EngineService {
 			skill: ({ cwd, clientId, lang }) =>
 				makeSkillTool({ listSkills: () => skillCatalogFor(clientId, cwd) }, lang as () => ServerLang),
 			// 浏览器两件（定义在宿主）：与内核的 `browser_page` 共用同一支 pageCall。
-			browserScript: ({ conversationId, lang }, pageCall) =>
-				makeBrowserScriptTool({ pageCall, lang }, conversationId),
-			browserDesign: ({ conversationId, lang }, pageCall) =>
-				makeBrowserDesignTool({ pageCall, lang }, conversationId),
+			browserScript: ({ conversationId, lang }, pageCall) => makeBrowserScriptTool({ pageCall, lang }, conversationId),
+			browserDesign: ({ conversationId, lang }, pageCall) => makeBrowserDesignTool({ pageCall, lang }, conversationId),
 			// 并行认领表：认领表是全局单源（跨对话/跨引擎互斥），一个实例给所有引擎共用。
 			claimFiles: ({ cwd, conversationId, title, lang }) =>
 				makeClaimFilesTool(

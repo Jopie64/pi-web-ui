@@ -830,6 +830,15 @@ export const BUILTIN_UI_ITEMS: BuiltinUiItem[] = [
 		order: 5,
 	},
 	{
+		id: "host:conv-detach",
+		slot: "contextmenu.session",
+		labelKey: "detachSubagent",
+		icon: "link",
+		kind: "action",
+		context: "session",
+		order: 8,
+	},
+	{
 		id: "host:conv-dismiss-subagents",
 		slot: "contextmenu.session",
 		labelKey: "dismissFinishedSubagents",

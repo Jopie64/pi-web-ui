@@ -73,7 +73,7 @@ export interface SubagentHostInput {
 	) => SubagentCompletionRecord | Promise<SubagentCompletionRecord>;
 	/** 运行账本（只有持久化引擎给得出）；不给 = 工具降级为只看活运行。 */
 	ledger?: {
-		list(opts?: { limit?: number }): Promise<LedgerRunRecord[]>;
+		list(opts?: { limit?: number; selfId?: string }): Promise<LedgerRunRecord[]>;
 		read(runId: string): Promise<LedgerRunRecord | undefined>;
 		events(runId: string, limit?: number): Promise<LedgerEvent[]>;
 	};

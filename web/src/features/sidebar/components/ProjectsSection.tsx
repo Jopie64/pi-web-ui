@@ -58,7 +58,7 @@ import {
 	SESSION_LIST_FIRST_PAGE,
 	SESSION_ROWS_STEP,
 } from "../model";
-import type { ProjectTreeEntry } from "../project-tree";
+import { type ProjectTreeEntry, visibleHistoryBlocks } from "../project-tree";
 import { EngineGlyph } from "./RowWidgets";
 
 export interface ProjectsSectionProps {
@@ -641,15 +641,16 @@ export function ProjectsSection({
 								const envInfo = parseProjectEnv(m.p.path, rawName);
 								if (envFilter === "local" && envInfo.isRemote) return null;
 								if (envFilter === "remote" && !envInfo.isRemote) return null;
-								const visibleIdle = new Set([
-									...m.idleSessions.slice(0, m.maxVisible),
+								const visibleIdle = new Set<SessionSummary>([
+									...m.idleSessions
+										.filter((s) => !s.subagentParentSessionId && !s.subagentParentSessionFile)
+										.slice(0, m.maxVisible),
 									...m.idleSessions.filter((s) => s.pinned),
 								]);
 								const visibleModel = {
 									...m,
-									orderedBlocks: m.orderedBlocks.filter(
-										(block) => block.kind === "conversation" || visibleIdle.has(block.target),
-									),
+									// 分页名额只数一级会话：父块保留时，挂它名下的子代理块整族一起显示。
+									orderedBlocks: visibleHistoryBlocks(m.orderedBlocks, visibleIdle),
 								};
 								if (!q) return visibleModel;
 								const name = rawName.toLowerCase();
@@ -707,6 +708,10 @@ export function ProjectsSection({
 									: parseProjectEnv(p.path, dispName);
 								const hasRunning = actuallyRunningCount > 0;
 								const hasHistory = idleSessions.length > 0;
+								// 一级历史会话数（子代理历史行跟着父块显示，不占分页名额、也不计进「显示更多」的剩余数）。
+								const rootHistoryCount = idleSessions.filter(
+									(s) => !s.subagentParentSessionId && !s.subagentParentSessionFile,
+								).length;
 								const hasUnread = unreadCount > 0;
 
 								if (!isCollapsed && !q) {
@@ -1021,7 +1026,7 @@ export function ProjectsSection({
 																		...prev,
 																		[pNorm]: nextVisible,
 																	}));
-																	if (serverHasMore && nextVisible >= idleSessions.length) {
+																	if (serverHasMore && nextVisible >= rootHistoryCount) {
 																		const limit = Math.max(SESSION_LIST_FIRST_PAGE, nextVisible + SESSION_ROWS_STEP);
 																		requestSessions({ type: "list_sessions", path: p.path, limit });
 																	}
@@ -1032,8 +1037,8 @@ export function ProjectsSection({
 																		? t("loadingSessions")
 																		: t("lpShowMore", {
 																				n:
-																					idleSessions.length > maxVisible
-																						? `${idleSessions.length - maxVisible}${serverHasMore ? "+" : ""}`
+																					rootHistoryCount > maxVisible
+																						? `${rootHistoryCount - maxVisible}${serverHasMore ? "+" : ""}`
 																						: "…",
 																			})}
 																</span>
@@ -1053,7 +1058,7 @@ export function ProjectsSection({
 														}}
 														title={t("expandSection")}
 													>
-														<span>{t("lpCollapsedHistory", { n: idleSessions.length })}</span>
+														<span>{t("lpCollapsedHistory", { n: rootHistoryCount })}</span>
 														<span aria-hidden="true">›</span>
 													</button>
 												)}

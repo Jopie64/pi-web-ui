@@ -9,10 +9,12 @@ import {
 	createSpawnRequestNormalizer,
 	type NormalizedSpawnSpec,
 	type SubagentSpawnRequest,
+	buildSpawnExtra,
 } from "./subagent-spawn-request.js";
 import { applyLaunchCwd } from "./launch-cwd.js";
 import { computeWaitCapMs, subagentStallThresholdMs } from "./subagent-timeouts.js";
 import { stallTrackerFor } from "./subagent-stall.js";
+import { formatResumeContinue, reviveColdSteer } from "./subagent-tool-revive.js";
 
 export type { NormalizedSpawnSpec, SubagentSpawnRequest } from "./subagent-spawn-request.js";
 export { computeWaitCapMs } from "./subagent-timeouts.js";
@@ -60,18 +62,18 @@ export interface SubagentCompletionRecord {
 	evidence?: SubagentEvidence;
 }
 
-/** 续跑结果：进程内子代理会话不落盘，所以续跑是「带上下文重派」，不是假装接上原转录。 */
+/** 续跑结果：持久子会话续写原转录（`continue`）；无转录才退回「带上下文重派」（`relaunch`）。 */
 export type SubagentResumeResult =
 	| {
 			ok: true;
 			runId: string;
 			convId: string;
 			executionId?: string;
-			mode: "relaunch";
+			mode: "relaunch" | "continue";
 			previousState: LedgerRunState;
 			sessionFile?: string;
 	  }
-	| { ok: false; error: string; runId?: string };
+	| { ok: false; error: string; runId?: string; convId?: string; previousState?: LedgerRunState };
 
 export function isSubagentTerminal(r: SubagentSnapshot | undefined): boolean {
 	return !!r && !r.streaming && (!r.taskPending || !!r.error || !!r.canceled);
@@ -109,7 +111,6 @@ export interface SubagentSnapshot extends SubagentActivity {
 		error?: string;
 	};
 }
-
 export interface SubagentToolHost {
 	completeSubagent?(
 		selfId: string,
@@ -117,7 +118,7 @@ export interface SubagentToolHost {
 		evidence?: SubagentEvidenceInput,
 	): SubagentCompletionRecord | Promise<SubagentCompletionRecord>;
 	/** 运行账本（重启后可读）：只支持持久化的引擎提供；缺省时工具降级为只看活运行。 */
-	listLedgerRuns?(opts?: { limit?: number }): Promise<LedgerRunRecord[]>;
+	listLedgerRuns?(opts?: { limit?: number; selfId?: string }): Promise<LedgerRunRecord[]>;
 	getLedgerRun?(runId: string): Promise<LedgerRunRecord | undefined>;
 	getLedgerEvents?(runId: string, limit?: number): Promise<LedgerEvent[]>;
 	resumeLedgerRun?(selfId: string, runId: string, message?: string): Promise<SubagentResumeResult>;
@@ -178,14 +179,11 @@ export interface SubagentToolHost {
 	finalizeSubagentWorktree?(convId: string): Promise<void>;
 	lang?: () => ServerLang;
 }
-
 export function subagentTitle(prompt: string): string {
 	const line = prompt.split("\n")[0]?.trim() ?? "";
 	return line.length > 40 ? `${line.slice(0, 40)}…` : line;
 }
-
 export { withSubagentOwner } from "./subagent-owner.js";
-
 export const SUBAGENT_ACTIONS = [
 	"spawn",
 	"complete",
@@ -207,9 +205,9 @@ export type SubagentAction = (typeof SUBAGENT_ACTIONS)[number];
 
 /** Compact action signature: the single place documenting parameters, so field schemas stay prose-free. */
 export const MANAGEMENT_ACTION_SIGNATURE =
-	"spawn(prompt,type?,key? | tasks[{key,prompt,type?,template?,model?,thinking?,isolation?,persist?,notifyOnDone?}]) | " +
+	"spawn(prompt,type?,key?,engine? | tasks[{key,prompt,type?,template?,model?,thinking?,isolation?,persist?,notifyOnDone?,engine?}]) | " +
 	"steer/answer(runId,message,requestId?) | complete(summary,evidence{files?,commands?,none?,blocked?}) | consult(message) | " +
-	"escalate(runId,requestId) | get_result/stop/resume(runId,message?) | wait_all/dismiss(runIds? keys accepted) | " +
+	"escalate(runId,requestId) | get_result/stop/resume(runId,message?) | wait_all/dismiss(runIds?) | " +
 	"handoff(toRunId,payload) | list(kind?) | templates";
 
 /**
@@ -316,7 +314,7 @@ export function makeSubagentTool(
 			? host.listTemplates().find((t) => t.name === spec.templateName)
 			: undefined;
 		const securityMode = resolveSecurityMode(spec.type, matchedTemplate);
-		const extra: SubagentSpawnExtra | undefined = securityMode !== "normal" ? { securityMode } : undefined;
+		const extra = buildSpawnExtra(securityMode, spec.sessionDir, spec.engine) as SubagentSpawnExtra | undefined;
 		const spawnArgs: [
 			string,
 			string,
@@ -463,12 +461,14 @@ export function makeSubagentTool(
 						isolation: Type.Optional(Type.String({ enum: ["worktree", "none"] })),
 						persist: Type.Optional(Type.Boolean()),
 						notifyOnDone: Type.Optional(Type.Unsafe<boolean | "manual">({ type: ["boolean", "string"] })),
+						engine: Type.Optional(Type.String()),
 						cwd: Type.Optional(Type.String()),
+						sessionDir: Type.Optional(Type.String()),
 					}),
 				),
 			),
 			brief: Type.Optional(delegationBriefSchema),
-			message: Type.Optional(Type.String({ description: "Steer instruction, consult question, or answer text." })),
+			message: Type.Optional(Type.String({ description: "Message." })),
 			summary: Type.Optional(Type.String()),
 			evidence: Type.Optional(
 				Type.Object({
@@ -483,12 +483,14 @@ export function makeSubagentTool(
 			runIds: Type.Optional(Type.Array(Type.String())),
 			toRunId: Type.Optional(Type.String()),
 			requestId: Type.Optional(Type.String()),
-			type: Type.Optional(Type.String({ description: "Role/template (explore, implement, review, general)." })),
+			type: Type.Optional(Type.String({ description: "Role/template." })),
 			template: Type.Optional(Type.String()),
 			model: Type.Optional(Type.String()),
 			thinking: Type.Optional(Type.String({ enum: [...THINKING_LEVELS] })),
 			notifyOnDone: Type.Optional(Type.Unsafe<boolean | "manual">({ type: ["boolean", "string"] })),
+			engine: Type.Optional(Type.String()),
 			cwd: Type.Optional(Type.String()),
+			sessionDir: Type.Optional(Type.String()),
 			persist: Type.Optional(Type.Boolean()),
 			isolation: Type.Optional(Type.String({ enum: ["worktree", "none"] })),
 			kind: Type.Optional(Type.String({ enum: ["all", "subagent", "persistent"] })),
@@ -675,7 +677,9 @@ export function makeSubagentTool(
 									model: p.model,
 									thinking: p.thinking,
 									isolation: p.isolation,
+									engine: p.engine,
 									cwd: p.cwd,
+									sessionDir: p.sessionDir,
 									persist: p.persist,
 									notifyOnDone: p.notifyOnDone,
 								},
@@ -793,7 +797,8 @@ export function makeSubagentTool(
 					const subagentType = single.type;
 					const matchedTemplate = templateName ? host.listTemplates().find((t) => t.name === templateName) : undefined;
 					const securityMode = resolveSecurityMode(subagentType, matchedTemplate);
-					const extra: SubagentSpawnExtra | undefined = securityMode !== "normal" ? { securityMode } : undefined;
+					const extra = buildSpawnExtra(securityMode, single.sessionDir, single.engine) as
+						SubagentSpawnExtra | undefined;
 
 					try {
 						const spawnArgs: [
@@ -1048,6 +1053,10 @@ export function makeSubagentTool(
 								"原父对话已不可用，续跑挂不回去。请直接在当前对话里 spawn 一次。",
 								"The original parent is gone, so the relaunch cannot attach to it. Spawn from this conversation instead.",
 							],
+							missed: [
+								"那一轮没送进去（对话刚被关或正在压缩），稍后再试一次。",
+								"The turn was not accepted (the conversation just closed or is compacting); try again shortly.",
+							],
 						};
 						const [zhReason, enReason] = reasons[result.error] ?? [
 							`续跑失败：${result.error}`,
@@ -1059,6 +1068,9 @@ export function makeSubagentTool(
 						);
 					}
 					const newRunId = result.executionId ?? result.convId;
+					if (result.mode === "continue") {
+						return text(formatResumeContinue(getLang, shortId(result.convId), result.previousState), result);
+					}
 					const transcript = result.sessionFile
 						? pick(
 								getLang(),
@@ -1108,6 +1120,8 @@ export function makeSubagentTool(
 					}
 					const steerTarget = resolveRunRef(p.runId);
 					if (!host.getSubagent(steerTarget)) {
+						const revivedReply = await reviveColdSteer(host, selfIdOf(), steerTarget, p.message, getLang, text);
+						if (revivedReply) return revivedReply;
 						const missingSteerId = shortId(p.runId);
 						return text(
 							pick(
@@ -1163,13 +1177,15 @@ export function makeSubagentTool(
 				}
 
 				case "list": {
-					const list = host.listSubagents(p.kind as "all" | "subagent" | "persistent" | undefined, selfIdOf());
+					const listSelf = selfIdOf();
+					const list = host.listSubagents(p.kind as "all" | "subagent" | "persistent" | undefined, listSelf);
 					const tLang = getLang();
 					// 账本追加：活运行永远以内存快照为准，账本只补「已经不在进程里」的那些。
+					// 按当前对话过滤（不然 69 条全局账本里截前 10 条，常把自己名下的子代理截没）。
 					const ledgerLines: string[] = [];
 					if (host.listLedgerRuns) {
 						try {
-							const recorded = await host.listLedgerRuns({ limit: 32 });
+							const recorded = await host.listLedgerRuns({ limit: 64, selfId: listSelf });
 							for (const rec of recorded) {
 								if (rec.state === "dismissed") continue;
 								if (host.getSubagent(rec.runId)) continue;
@@ -1192,7 +1208,7 @@ export function makeSubagentTool(
 										{ id: shortId(rec.runId), type: rec.type, state: rec.state, title: rec.title, tag, resumed },
 									),
 								);
-								if (ledgerLines.length >= 10) break;
+								if (ledgerLines.length >= 20) break;
 							}
 						} catch {
 							// 账本读失败不影响活运行列表。

@@ -178,6 +178,8 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	/** 别处开着且没在跑 → 把那条对话过户到本客户端（跨客户端单一写者）。 */
 	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<boolean>;
 	findRuntime?: (clientId: string) => ClientRuntime | undefined;
+	/** 跨引擎子代理挂靠的父对话判定（宿主缓存）：事实投影据此固定父行。 */
+	hasExternalSubagentChild?: (conversationId: string) => boolean;
 	checkParallelWork?: (conv: Conversation | undefined) => void;
 }
 

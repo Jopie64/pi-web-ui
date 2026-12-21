@@ -22,6 +22,12 @@ export interface SessionSummary {
 	pinned?: boolean;
 	unread?: boolean;
 	parentSessionPath?: string;
+	/** 子代理家谱（`keel/subagent-link`）：历史行也带父子边。 */
+	subagentParentSessionFile?: string;
+	subagentParentSessionId?: string;
+	subagentDepth?: number;
+	/** 父会话自己的子代理登记数（`keel/subagent-child`）。 */
+	subagentChildCount?: number;
 }
 
 export interface MessageAnchor {

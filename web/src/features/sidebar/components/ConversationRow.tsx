@@ -1,5 +1,5 @@
 import type { CSSProperties, Dispatch, MouseEvent, MutableRefObject, ReactNode, SetStateAction } from "react";
-import { FiCheck, FiEdit2, FiMoreVertical, FiSquare, FiX } from "react-icons/fi";
+import { FiCheck, FiEdit2, FiMoreVertical, FiSquare, FiTrash2, FiX } from "react-icons/fi";
 import type { ConvRowItem } from "../../../conv-groups";
 import { HostIcon } from "../../../host-icon";
 import { useT } from "../../../i18n";
@@ -43,6 +43,7 @@ export interface ConversationRowProps {
 			| { type: "take_over_conversation"; owner: string; id: string }
 			| { type: "peek_elsewhere_question"; owner: string; id: string }
 			| { type: "dismiss_conversation"; id: string; withFinishedSubagents?: boolean; force?: boolean; owner?: string }
+			| { type: "delete_session"; path: string; engine?: EngineId }
 			| { type: "stop_subagent"; id: string },
 	) => boolean;
 	toggleSubagents: (id: string) => void;
@@ -585,6 +586,21 @@ export function ConversationRow({
 				const nFinished = finishedSubagentCount(conversations, c.id);
 				const nRunning = countRunningSubagentDescendants(conversations, c.id);
 				const nAll = countScopeSubagents(conversations, c.id);
+				// 子代理会话不该被「移出运行列表」（它本来就不在运行列表里）：× 是直接删除转录。
+				if (c.subagentChild && nAll === 0 && !c.isStreaming) {
+					return delButton(
+						key,
+						t("deleteSession"),
+						t("deleteSessionConfirm"),
+						() =>
+							panelSend({
+								type: "delete_session",
+								path: c.sessionFile ?? "",
+								...(c.engine ? { engine: c.engine } : {}),
+							}),
+						<FiTrash2 />,
+					);
+				}
 				if (nAll === 0 && !c.isStreaming) {
 					if (c.hasUserTerminals) {
 						return delButton(

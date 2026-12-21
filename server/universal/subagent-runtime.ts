@@ -11,7 +11,7 @@ import type { SubagentSnapshot, SubagentState, SubagentToolHost } from "../subag
 import { computeWaitCapMs, isSubagentTerminal, subagentTitle } from "../subagents.js";
 import { pickTemplatePrompt, type SubagentTemplate, type SubagentTemplatesStore } from "../subagent-templates.js";
 import { deriveSubagentActivity } from "../core/runtime/subagent-activity.js";
-import type { ClientStateStore } from "../client-state.js";
+import { normalizePathKey, type ClientStateStore } from "../client-state.js";
 import type { AgentEventSink, AgentTurnMeta, BaseAgentDriver } from "./driver-base.js";
 import type { UniversalConversation, UniversalConversationStats } from "./universal-types.js";
 import type { UniversalSessionStore } from "./session-store.js";
@@ -47,6 +47,7 @@ export interface SubagentRuntimeHost {
 	liveSubagentCount(): number;
 	emptyStats(): UniversalConversationStats;
 	emitNotice(level: "info" | "warning" | "error", text: string, textEn?: string): void;
+	emitConversations(): void;
 	flushSnapshot(forceFull?: boolean): void;
 	refreshSessions(): void;
 	scheduleThrottledSnapshot(forceFull?: boolean): void;
@@ -76,6 +77,8 @@ export interface SubagentRuntime {
 	waitSubagents(timeoutSeconds?: number, runIds?: string[], callerId?: string): Promise<SubagentSnapshot[]>;
 	listSubagents(scope?: "all" | "subagent" | "persistent"): SubagentSnapshot[];
 	steerSubagent(convId: string, message: string): Promise<void>;
+	continueSubagent(convId: string, message: string): Promise<{ convId: string; resumed: boolean }>;
+	detachSubagent(input?: string | { id?: string }): Promise<void>;
 	handoffSubagent(fromRunId: string, toRunId: string, payload: string): Promise<void>;
 	waitForSubagentChange(ids: string[], opts: { timeoutMs: number; signal?: AbortSignal }): Promise<SettleWakeReason>;
 	notifySubagentWaitListeners(): void;
@@ -364,6 +367,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 			subagentNotifyOnDone: shouldAutoNotify(notifyOnDone),
 			subagentTemplate: template,
 			subagentModel: effectiveModel,
+			...(thinkingLevel ? { subagentThinking: thinkingLevel } : {}),
 			stats: host.emptyStats(),
 		};
 
@@ -390,7 +394,13 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 		return { convId };
 	}
 
-	async function runSubagent(convId: string, subDriver: BaseAgentDriver, prompt: string, cwd: string): Promise<void> {
+	async function runSubagent(
+		convId: string,
+		subDriver: BaseAgentDriver,
+		prompt: string,
+		cwd: string,
+		resumed = false,
+	): Promise<void> {
 		const conv = host.conversations.get(convId);
 		if (!conv) return;
 		const generation = host.projectGeneration;
@@ -533,7 +543,7 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 		};
 
 		try {
-			if (subDriver.createSession) {
+			if (!resumed && subDriver.createSession) {
 				const sid = await subDriver.createSession();
 				conv.driverSessionId = sid;
 			}
@@ -702,6 +712,149 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 		});
 	}
 
+	async function continueSubagent(convId: string, message: string): Promise<{ convId: string; resumed: boolean }> {
+		const conv = host.conversations.get(convId);
+		if (!conv || !conv.isSubagent) {
+			throw new Error(`Subagent ${convId} not found`);
+		}
+		if (host.disposed || host.switchingProject) throw new Error("session is disposed");
+		if (conv.subagentReadOnly) throw new Error(`Subagent ${convId} is read-only`);
+		if (conv.subagentStreaming || drivers.get(convId)) throw new Error(`Subagent ${convId} is still running`);
+		const text = typeof message === "string" ? message : String(message ?? "");
+		if (!text.trim()) throw new Error("continueSubagent requires a message");
+		const targetCwd = conv.cwd ?? host.cwd;
+		assertEngineWorkspaceSupported(host.sandboxes, targetCwd, host.engine);
+		if (!host.driverFactory) throw new Error("this engine cannot continue a finished subagent");
+		const subDriver = host.driverFactory(targetCwd);
+		try {
+			if (conv.subagentModel && typeof subDriver.setModel === "function") {
+				try {
+					await subDriver.setModel(conv.subagentModel);
+				} catch {}
+			}
+			// 思考档位必须原样接回：换档位等于换了请求配置（推理强度/缓存都不再命中），
+			// 续聊就只能白付一遍钱、拿一份和原来不一样的上下文。
+			if (conv.subagentThinking && typeof subDriver.setThinkingLevel === "function") {
+				try {
+					subDriver.setThinkingLevel(conv.subagentThinking);
+				} catch {}
+			}
+			let resumed = false;
+			if (conv.driverSessionId) {
+				// 续跑绝不能换线程：有旧引擎会话就必须严格接回（load/resume 失败直接报错，
+				// 不回落 session/new —— 否则同一份转录会横跨两个引擎线程，旧上下文全丢还看不出来）。
+				if (typeof subDriver.resumeSession !== "function")
+					throw new Error(`this engine cannot resume the finished subagent's session ${conv.driverSessionId}`);
+				await subDriver.resumeSession(conv.driverSessionId, { strict: true });
+				resumed = true;
+			}
+			conv.cwd = conv.cwd ?? targetCwd;
+			const now = Date.now();
+			conv.messages.push({
+				id: `u-${now}-${randomUUID().slice(0, 6)}`,
+				role: "user",
+				content: [{ type: "text", text }],
+				timestamp: now,
+			});
+			conv.updatedAt = now;
+			conv.subagentStreaming = true;
+			conv.subagentState = "running";
+			conv.subagentCanceled = false;
+			conv.subagentError = undefined;
+			// 上一轮已发过的完成通知必须清零：否则 isNoticeSettled 会拦住这一轮的新通知。
+			conv.subagentNotifyAt = undefined;
+			conv.subagentNotifyError = undefined;
+			drivers.set(convId, subDriver);
+			host.flushSnapshot();
+			void host.refreshSessions();
+			void runSubagent(convId, subDriver, text, targetCwd, resumed);
+			return { convId, resumed };
+		} catch (err) {
+			if (drivers.get(convId) === subDriver) drivers.delete(convId);
+			try {
+				void subDriver.dispose();
+			} catch {}
+			throw err;
+		}
+	}
+
+	/**
+	 * 脱离父子关系：把一条子代理会话恢复成普通独立会话（清 subagent 标记与父边，
+	 * 迁到当前项目的会话桶里，落盘文件仍是同一份消息）。刷新 / 重启后不再挂回父行。
+	 */
+	async function detachSubagent(input: string | { id?: string } = {}): Promise<void> {
+		const id = typeof input === "string" ? input : typeof input?.id === "string" ? input.id : undefined;
+		if (!id) {
+			host.emitNotice("error", "缺少要脱离的会话 ID", "Missing conversation id to detach");
+			return;
+		}
+		let conv = host.conversations.get(id);
+		let oldCwd = conv?.cwd ?? host.cwd;
+		if (!conv) {
+			try {
+				const found = host.store.findConversationById(id);
+				if (found) {
+					conv = found.conv;
+					oldCwd = found.cwd ?? conv.cwd ?? oldCwd;
+				}
+			} catch {}
+		}
+		if (!conv) {
+			host.emitNotice("error", "找不到该子代理会话", "Subagent conversation not found");
+			return;
+		}
+		if (!conv.isSubagent && !conv.subagentParentId) {
+			host.emitNotice("info", "这条会话本来就不在父子关系中", "That conversation is not attached to a parent");
+			return;
+		}
+		if (conv.subagentStreaming || drivers.get(id)) {
+			host.emitNotice(
+				"warning",
+				"子代理还在运行，先等它结束或停止再脱离父子关系",
+				"The subagent is still running — wait for it to finish or stop it before detaching",
+			);
+			return;
+		}
+		const previous = { ...conv };
+		conv.isSubagent = false;
+		conv.subagentParentId = undefined;
+		conv.subagentType = undefined;
+		conv.subagentPrompt = undefined;
+		conv.subagentState = undefined;
+		conv.subagentStreaming = false;
+		conv.subagentNotifyOnDone = undefined;
+		conv.subagentCanceled = undefined;
+		conv.subagentNotifyAt = undefined;
+		conv.subagentError = undefined;
+		conv.subagentReadOnly = undefined;
+		const newCwd = host.cwd;
+		conv.cwd = newCwd;
+		conv.updatedAt = Date.now();
+		host.conversations.set(id, conv);
+		try {
+			await host.store.saveConversation(newCwd, conv);
+			if (oldCwd && normalizePathKey(oldCwd) !== normalizePathKey(newCwd)) {
+				await host.store.deleteConversation(oldCwd, id);
+			}
+		} catch (error) {
+			for (const key of Object.keys(conv)) {
+				if (!(key in previous)) delete (conv as unknown as Record<string, unknown>)[key];
+			}
+			Object.assign(conv, previous);
+			const message = error instanceof Error ? error.message : String(error);
+			host.emitNotice("error", `脱离父子关系失败：${message}`, `Failed to detach from parent: ${message}`);
+			return;
+		}
+		host.emitConversations();
+		host.flushSnapshot();
+		void host.refreshSessions();
+		host.emitNotice(
+			"info",
+			"已脱离父子关系，现在是独立会话",
+			"Detached from the parent — this is now an independent conversation",
+		);
+	}
+
 	return {
 		spawnHostSubagent,
 		async spawnSubagent(...args) {
@@ -731,15 +884,22 @@ export function createSubagentRuntime(host: SubagentRuntimeHost): SubagentRuntim
 			if (!conv || !conv.isSubagent) {
 				throw new Error(`Subagent ${convId} not found`);
 			}
-			conv.messages.push({
-				id: `u-${Date.now()}-${randomUUID().slice(0, 6)}`,
-				role: "user",
-				content: [{ type: "text", text: message }],
-				timestamp: Date.now(),
-			});
-			conv.updatedAt = Date.now();
-			host.flushSnapshot();
+			// 运行中的子代理：消息进消息表（现有行为，不打断本轮）；已收口的：真的续跑一轮。
+			if (conv.subagentStreaming || drivers.get(convId)) {
+				conv.messages.push({
+					id: `u-${Date.now()}-${randomUUID().slice(0, 6)}`,
+					role: "user",
+					content: [{ type: "text", text: message }],
+					timestamp: Date.now(),
+				});
+				conv.updatedAt = Date.now();
+				host.flushSnapshot();
+				return;
+			}
+			await continueSubagent(convId, message);
 		},
+		continueSubagent,
+		detachSubagent,
 		async handoffSubagent(fromRunId: string, toRunId: string, payload: string): Promise<void> {
 			const fromConv = host.conversations.get(fromRunId);
 			const toConv = host.conversations.get(toRunId);

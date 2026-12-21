@@ -4,7 +4,7 @@ import type { TurnInput } from "../contracts/session.js";
 import { flushConversationAndPeer } from "./host-frames.js";
 import type { SessionSurface } from "./session-surface.js";
 import { createSessionSurface } from "./session-surface.js";
-import { resolveLeadingSessionFile } from "./leading-session.js";
+import { convIdFromFile, resolveLeadingSessionFile } from "./leading-session.js";
 import { emptyView } from "./conversation-handlers.js";
 import { createDispatchHandlers } from "./dispatch-handlers.js";
 import type { ClientFrames, ClientRuntimeOptions, DispatchAssembly } from "./client-runtime-types.js";
@@ -81,7 +81,6 @@ export class ClientRuntime {
 		const questions = this.options.getQueuedQuestions();
 		this.options.transport.send({ type: "question_queue", questions });
 	};
-
 	constructor(readonly options: ClientRuntimeOptions) {
 		this.workspaceCwd = options.cwd;
 		this.workspaceRoots = options.workspaceRoots ?? [];
@@ -121,7 +120,6 @@ export class ClientRuntime {
 			onTurnError: options.onTurnError,
 		});
 	}
-
 	get clientId(): ClientId {
 		return this.options.clientId;
 	}
@@ -168,7 +166,6 @@ export class ClientRuntime {
 	optionalFrames(): ClientFrames | undefined {
 		return this.frames;
 	}
-
 	/** 工作树全貌（工作树域的发布口写它，快照组帧读它）。 */
 	currentWorktreeInfo(): WorktreeInfo | null {
 		return this.worktreeInfo;
@@ -212,6 +209,7 @@ export class ClientRuntime {
 				: {}),
 			...(this.options.isAllowedPath ? { isAllowedPath: this.options.isAllowedPath } : {}),
 			...(this.options.hasQuestionOf ? { hasQuestionOf: this.options.hasQuestionOf } : {}),
+			hasExternalSubagentChild: this.options.hasExternalSubagentChild,
 			...(this.options.elsewhere ? { elsewhere: this.options.elsewhere } : {}),
 			...(this.options.findSessionOwner ? { findSessionOwner: this.options.findSessionOwner } : {}),
 			...(this.options.takeOverElsewhere ? { takeOverElsewhere: this.options.takeOverElsewhere } : {}),
@@ -327,7 +325,7 @@ export class ClientRuntime {
 	/** 只注册不激活：候选对话由重绑原语控制何时变成活动对话。 */
 	private newConversation(init: Partial<ConversationInit>): Conversation {
 		const conv = new Conversation({
-			id: init?.id ?? `c-${this.registry.nextSeq()}`,
+			id: init?.id ?? convIdFromFile(init?.sessionFile) ?? `c-${this.registry.nextSeq()}`,
 			kind: init?.kind ?? "user",
 			createdAt: init?.createdAt ?? this.options.clock.now(),
 			...init,
@@ -370,6 +368,7 @@ export class ClientRuntime {
 		cwd?: string;
 		id?: string;
 		persist?: boolean;
+		sessionDir?: string;
 	}): Conversation {
 		const { kind, ephemeral } = dispatchedConversationOf(init.persist);
 		const conv = this.newConversation({
@@ -379,6 +378,7 @@ export class ClientRuntime {
 			parentId: init.parentId,
 			title: init.title,
 			cwd: init.cwd,
+			...(init.sessionDir ? { sessionDir: init.sessionDir } : {}),
 		});
 		this.surface().conversations().markListed(conv.id);
 		this.pushConversations();

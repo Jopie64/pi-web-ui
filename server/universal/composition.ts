@@ -111,6 +111,8 @@ export interface UniversalSessionOptions {
 	onQuit?: () => boolean;
 	onRunEvent?: (event: PluginRunEvent) => void;
 	onConversationChanged?: () => void;
+	/** 跨引擎子代理完成通知：父对话在别的引擎（pi）时，交给宿主桥投递。 */
+	crossEngineDeliver?: (parentId: string, text: string) => Promise<boolean> | boolean;
 	/** 别处持有方投影（宿主注入：本引擎里别的席位还开着的对话）。 */
 	elsewhere?: () => ElsewhereRunning[];
 	/** 这条对话是不是**别的席位**的当前对话（新席位开局不许默默落上去，否则两个页面同时写同一份）。 */
@@ -194,6 +196,7 @@ export interface UniversalSessionCompositionHost {
 	handoffSubagent(fromRunId: string, toRunId: string, payload: string): Promise<void>;
 	liveSubagentCount(): number;
 	emptyStats(): UniversalConversationStats;
+	deliverSubagentNotice(parentId: string, text: string): Promise<void>;
 	scheduleThrottledSnapshot(forceFull?: boolean): void;
 	requestApproval(
 		requestId: string,
@@ -272,7 +275,7 @@ export function composeUniversalSession(
 	void host.refreshWorktreeInfo();
 	const subagentNotices = createSubagentNotices({
 		now: () => Date.now(),
-		deliver: (parentId, text) => host.noteConversation(parentId, text),
+		deliver: (parentId, text) => host.deliverSubagentNotice(parentId, text),
 		markNotified: (runId) => host.markSubagentNotified(runId),
 		markNotifyFailed: (runId, reason) => host.markSubagentNotifyFailed(runId, reason),
 		// 会话字段就是本引擎的持久半边：已通知 / 已按终态失败留痕的 run 不再通告。
@@ -357,6 +360,7 @@ export function composeUniversalSession(
 		subagentTemplates,
 		sandboxes,
 		store: host.store,
+		emitConversations: () => host.emitConversations(),
 		get stateStore() {
 			return host.stateStore;
 		},

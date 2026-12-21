@@ -16,6 +16,8 @@ export interface ConversationInit {
 	title?: string;
 	parentId?: ConversationId;
 	sessionFile?: SessionFile;
+	/** 子会话的转录落点覆盖（缺省按 cwd 算；派发展开时用「跟主会话同一会话文件夹」）。 */
+	sessionDir?: string;
 	/** 临时对话（老实现 `conv.isEphemeral`）：会话不落盘，`persist_conversation` 才转正。 */
 	ephemeral?: boolean;
 	botId?: string;
@@ -69,6 +71,7 @@ export class Conversation {
 			lastActiveAt: init.createdAt,
 			parentId: init.parentId,
 			sessionFile: init.sessionFile,
+			sessionDir: init.sessionDir,
 			ephemeral: init.ephemeral === true,
 			botId: init.botId,
 			botName: init.botName,

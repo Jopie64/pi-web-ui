@@ -1,4 +1,4 @@
-import type { Dispatch, MouseEvent, ReactNode, SetStateAction } from "react";
+import type { CSSProperties, Dispatch, MouseEvent, ReactNode, SetStateAction } from "react";
 import { FiEdit2 } from "react-icons/fi";
 import { HostIcon } from "../../../host-icon";
 import { useT } from "../../../i18n";
@@ -10,7 +10,7 @@ import { normalizeSessionPathKey } from "../../../use-chat";
 import { categorizeTitle, type SessionMenuTarget } from "../model";
 import type { HistoryRunningInfo } from "../project-tree";
 import { rowErrorTitle, rowIsActive, rowStatusOf, type RowActivityFacts, type RowStatusKind } from "../row-status";
-import { EngineGlyph, RowMain, RowStatusIndicator } from "./RowWidgets";
+import { EngineGlyph, RowMain, RowStatusIndicator, SubagentTreeBadge } from "./RowWidgets";
 
 export interface HistorySessionRowProps {
 	session: SessionSummary;
@@ -39,6 +39,9 @@ export interface HistorySessionRowProps {
 	delButton: (key: string, title: string, confirmTitle: string, onConfirm: () => void) => ReactNode;
 	renderInlineEntries: (entries: UiSlotEntry[] | undefined, cls: string) => ReactNode;
 	historyRowEntries: UiSlotEntry[];
+	/** 折叠 / 展开这条历史会话名下的子代理（与运行行共用同一份折叠状态）。 */
+	toggleSubagents: (id: string) => void;
+	collapsedSubagents: Set<string>;
 }
 
 export function HistorySessionRow({
@@ -63,6 +66,8 @@ export function HistorySessionRow({
 	delButton,
 	renderInlineEntries,
 	historyRowEntries,
+	toggleSubagents,
+	collapsedSubagents,
 }: HistorySessionRowProps) {
 	const t = useT();
 	const displayTitle = s.displayName || s.name || s.firstMessage?.trim();
@@ -132,9 +137,15 @@ export function HistorySessionRow({
 				? (rowErrorTitle(rowFacts) ?? t("nativeCliSession.error"))
 				: undefined;
 
+	const subagentTotal = (s as SessionSummary & { subagentTotalCount?: number }).subagentTotalCount ?? 0;
 	return (
 		<div
-			className="lp-row"
+			className={`lp-row${s.subagentDepth && s.subagentDepth > 0 ? " lp-sub" : ""}`}
+			style={
+				s.subagentDepth && s.subagentDepth > 0
+					? ({ "--depth": Math.min(s.subagentDepth, 4) } as CSSProperties)
+					: undefined
+			}
 			data-session-key={sessionKey}
 			data-row-kind="history"
 			onMouseLeave={() => setConfirmDel((k) => (k === `sess:${s.path}` ? null : k))}
@@ -213,6 +224,13 @@ export function HistorySessionRow({
 						)}
 						{isCli && <span className="lp-cli-badge">CLI</span>}
 						<span className="conv-meta-zone">
+							{subagentTotal > 0 && (
+								<SubagentTreeBadge
+									count={subagentTotal}
+									isCollapsed={collapsedSubagents.has(s.path)}
+									onToggle={() => toggleSubagents(s.path)}
+								/>
+							)}
 							<RowStatusIndicator kind={statusKind} time={s.modified} title={statusTitle} />
 						</span>
 					</div>

@@ -427,6 +427,8 @@
 		"pinnedConversation": "ピン留め中：他の会話に切り替えても「実行中のチャット」に残り、手動で移出するまで保持されます",
 		"dismissFinishedSubagents": "終了済みサブエージェントを閉じる（{n}）",
 		"dismissFinishedSubagentsScoped": "この会話配下の終了済みサブエージェントを閉じる（ネスト含む、{n}）",
+		"detachSubagent": "Detach from parent",
+		"detachSubagentConfirm": "Detach this subagent from its parent and make it an independent conversation?",
 		"stopSubagent": "Stop subagent (parent keeps running)",
 		"dismissStreamingConfirm": "実行中です。強制終了しますか？（実行は中断されます）",
 		"dismissForceAll": "すべて強制終了",

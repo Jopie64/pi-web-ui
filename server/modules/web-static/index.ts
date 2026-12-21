@@ -86,7 +86,9 @@ export function mountWebStatic(app: Express, opts: { dataDir: string }): void {
 		express.static(webDist, {
 			setHeaders(res, filePath) {
 				if (filePath.includes(`${sep}assets${sep}`)) {
-					res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+					// 同名资源（本地热修 / 重新构建但文件名不变）改为校验式缓存：带上 ETag/Last-Modified 回源，
+					// 不再 immutable 强缓存——否则每次改完 css/js 都必须手动硬刷新才看得到。
+					res.setHeader("Cache-Control", "no-cache");
 				}
 			},
 		}),
