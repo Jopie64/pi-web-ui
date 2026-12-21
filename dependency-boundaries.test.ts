@@ -4,8 +4,7 @@
  * 目标方向（参照 keel）：shared（协议/纯函数） ← server ← web
  * - server 不得 import web/desktop/mobile/browser 的代码
  * - shared 不得 import 任何上层
- * - web 目前直接 import 了 server 的模块（历史欠账）。清单**只减不增**：
- *   新代码先把要用的东西上收到 shared/，别再往白名单里加。
+ * - web 不得 import server 的模块：跨端类型与纯函数一律上收到 shared/。
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative, resolve, dirname, sep } from "node:path";
@@ -13,12 +12,8 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = resolve(__dirname);
 
-/** web 允许继续引用的 server 模块（历史欠账，只减不增）。 */
-const WEB_SERVER_ALLOWLIST = new Set([
-	"server/device-center/bots",
-	"server/device-center/store",
-	"server/prompt-composer",
-]);
+/** web 允许继续引用的 server 模块（历史欠账，只减不增；现已清零）。 */
+const WEB_SERVER_ALLOWLIST = new Set<string>();
 
 function collect(dir: string, exts: RegExp): string[] {
 	const out: string[] = [];

@@ -18,7 +18,7 @@ import { apiFetch, readApiFailure } from "../api-client";
 import { useI18n, useT } from "../i18n";
 import type { MessageKey } from "../i18n/catalog";
 import { useCopyFeedback } from "../use-copy-feedback";
-import type { GroupBlackboard } from "../../../server/device-center/store";
+import type { GroupBlackboard } from "../../../shared/protocol.js";
 
 export interface BlackboardSectionDef {
 	id: string;

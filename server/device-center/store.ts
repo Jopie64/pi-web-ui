@@ -13,8 +13,11 @@ import type {
 	DeviceDelivery,
 	DeviceIntegration,
 	DeviceReview,
+	GroupBlackboard,
+	GroupWebhook,
+	GroupWebhookEventType,
 } from "../../shared/protocol.js";
-export type { BlackboardSection } from "../../shared/protocol.js";
+export type { BlackboardSection, GroupBlackboard, GroupWebhook, GroupWebhookEventType } from "../../shared/protocol.js";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { assertDirectRoom, DirectRoomInvariantError, isDirectRoom } from "./direct-rooms.js";
 import {
@@ -152,33 +155,6 @@ export interface HubTask {
 	executionCompleted?: boolean;
 	artifactProduced?: boolean;
 }
-export interface GroupBlackboard {
-	version: number;
-	updatedAt: number;
-	updatedBy: { type: "human" | "bot"; id: string; name: string };
-	title?: string;
-	content: string;
-	sections?: Record<string, BlackboardSection>;
-}
-
-export type GroupWebhookEventType = "message" | "task_completed" | "task_failed" | "delivery";
-
-export interface GroupWebhook {
-	id: string;
-	roomId: string;
-	name: string;
-	type: "incoming" | "outgoing";
-	enabled: boolean;
-	createdAt: number;
-	updatedAt: number;
-	token?: string;
-	allowBotTrigger?: boolean;
-	url?: string;
-	secret?: string;
-	events?: GroupWebhookEventType[];
-	relayViaHub?: boolean;
-}
-
 export interface Room {
 	id: string;
 	accountId: string;

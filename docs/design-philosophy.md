@@ -19,7 +19,7 @@ shared（协议类型 + 纯函数） ← server ← web
 - `web/` 只能依赖 shared 里的协议与纯函数，**不得** import `server/` 的运行时实现（类型也只能走 shared/protocol）。
 - `desktop/`、`mobile/`、`browser/` 各自是独立入口，不反向依赖 `web/src` 的业务组件。
 
-**现状是欠账**：约 60 个 `web/src` 文件直接 import `server/` 的 3 个模块（部分是运行时函数，不只是类型）。协议簇已经上收到 `shared/`（`protocol.ts` 及附件/后台/调度/canvas/引擎目录/引擎契约），边界守卫 `tests/unit/dependency-boundaries.test.ts` 钉住剩余清单：白名单只减不增，新增引用必须先上收。迁移顺序与阶段见 [project-outline.md](./project-outline.md)。
+**现状**：`web/src` 已不再直接 import `server/` 的模块，边界守卫 `dependency-boundaries.test.ts` 的白名单为空。协议簇与跨端纯函数都在 `shared/`（`protocol.ts` 为统一出口，按域拆在 `protocol-*.ts`：附件/后台/调度/canvas/引擎目录/引擎契约/设备中心/UI/客户端消息/服务端消息/插件/设置等；提示词模板在 `prompt-template.ts`）：新增跨端引用必须先上收，不得直接引 `server/`。迁移顺序与阶段见 [project-outline.md](./project-outline.md)。
 
 ## 3. 不变量（能力 → 单源）
 

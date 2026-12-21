@@ -57,8 +57,8 @@ export function groupConversationHits(
 	});
 }
 
-export type GroupWebhook = import("../../server/device-center/store.js").GroupWebhook;
-export type GroupWebhookEventType = import("../../server/device-center/store.js").GroupWebhookEventType;
+export type GroupWebhook = import("../../shared/protocol.js").GroupWebhook;
+export type GroupWebhookEventType = import("../../shared/protocol.js").GroupWebhookEventType;
 
 export type GroupMessage = {
 	id: string;
@@ -108,7 +108,7 @@ export type GroupDetail = {
 		botIds: string[];
 		primaryBotId?: string;
 		canvasBinding?: { deviceId: string; graphId: string; cwd: string; title: string };
-		blackboard?: import("../../server/device-center/store.js").GroupBlackboard;
+		blackboard?: import("../../shared/protocol.js").GroupBlackboard;
 		webhooks?: GroupWebhook[];
 		hubRelayBaseUrl?: string;
 	};

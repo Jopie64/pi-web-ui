@@ -1,35 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { LocalBot } from "../../shared/protocol.js";
 import { DeviceWorkspaceError, validateDeviceProject } from "./workspaces.js";
 import { isBotToolHighPrivilege } from "./bot-execution.js";
 import { isBotPromptSection } from "./bot-prompt.js";
 
-export interface LocalBot {
-	id: string;
-	name: string;
-	description: string;
-	systemPrompt: string;
-	cwd: string;
-	model?: { provider: string; modelId: string };
-	tools: string[];
-	skills: string[];
-	mcpServers: string[];
-	enabled: boolean;
-	/** 是否使用全局系统提示词（缺省为 true：沿用全局模板/规则；false：仅使用 Bot 自身提示词及必要环境段）。 */
-	useGlobalPrompt?: boolean;
-	/** 显式勾选的系统提示词来源段（未设时按 useGlobalPrompt 推导默认集合）。 */
-	promptSections?: string[];
-	revision: number;
-	/**
-	 * 身份元数据（存量数据 / 迁移包兼容）：Bot registry 不按它自动调度。
-	 * 常驻由宿主 `plugins.alwaysOn` 承接，定时由 `schedule` 工具承接；这里只留痕，
-	 * 不要在 UI 或工具里把它当成已接线的能力。见 docs/archive/agent-bot-design.md §8.2。
-	 */
-	trigger?: "on_demand" | "always_on" | "scheduled";
-	/** 身份来源与修订：谁写的 systemPrompt、被改写几次。 */
-	identity?: { authoredBy: "human" | "model"; authoredAt: number; modelRevision: number };
-}
+export type { LocalBot } from "../../shared/protocol.js";
 export type LocalBotInput = Omit<LocalBot, "id" | "revision"> & {
 	id?: string;
 	revision?: number;

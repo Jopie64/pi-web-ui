@@ -25,7 +25,7 @@ import {
 	isReadonlyPromptSource,
 	overrideOf,
 	PROMPT_TOKENS,
-} from "../../../../server/prompt-composer.js";
+} from "../../../../shared/prompt-template.js";
 import { appSend } from "../../app-globals";
 import { useT } from "../../i18n";
 import { reconcileOverrideDraft, releaseConfirmedDrafts } from "../../settings-sync";

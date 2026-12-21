@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { LocalBot } from "../../../server/device-center/bots";
+import type { LocalBot } from "../../../shared/protocol.js";
 import type { GroupDevice } from "../device-group-messages";
 import { requestJson } from "../api-client";
 import { useT } from "../i18n";

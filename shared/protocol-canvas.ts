@@ -1,10 +1,11 @@
 /**
  * 画布协议：节点角色/状态、图、边、运行、日志与画布卡片。
  *
- * 事实源仍是 `protocol.ts`（`server/protocol.ts` 与 `web/src/types.ts` 只做 type-only re-export）；
+ * 统一出口仍是 `protocol.ts`（server 与 web 一律从那里 type-only 导入）；
  * 画布这一整块单独成文件，是为了让 `protocol.ts` 停在行数预算内（core-boundaries 守卫）。
  */
-import type { CanvasEngineId } from "./protocol.js";
+export type CanvasEngineId = "pi" | "dsh" | "codex" | "claude" | "agy" | "opencode" | "durable";
+
 export type CanvasNodeRole =
 	| "architect"
 	| "coder"

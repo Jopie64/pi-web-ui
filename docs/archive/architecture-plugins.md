@@ -27,6 +27,7 @@
 - [manifest 可选字段](#manifest-可选字段)
 - [插件 AI 工具的可见性与开关](#插件-ai-工具的可见性与开关)
 - [MCP 工具桥（server/mcp-bridge.ts）](#mcp-工具桥servermcp-bridgets)
+- [server/plugins 拆分布局](#serverplugins-拆分布局)
 
 ## GitHub 日常工作台
 
@@ -391,3 +392,35 @@ HTTP MCP 卡片的 OAuth 登录通过 `mcp_oauth_start {reqId,name,scope}` 发�
 **生效时机不需要额外机制。** `AcpAgentDriver.sendPrompt` 每一轮都 `spawn` 一个新的 `dsh acp` 进程（`stopRun()` 收尾），插件树在 boot 时重新组合 —— 所以插件行改动**下一轮对话**就生效，既不用开 `hmr`（`dsh-acp-app` 默认把它关掉，官方不对「自动化客户端 + 运行中重载」担保），也不用重启服务或重启对话。
 
 **工具面**：`server/engine-plugin-tool.ts` 的 `engine_plugin`（`list` / `enable` / `disable` / `clear`）由宿主定义，pi 走 `HostToolPorts.enginePlugin`（`server/index.ts` 装配），外部引擎走内部 MCP 桥（`server/tool-bridge-host.ts`），两边是同一个工厂。默认关（等于允许模型动引擎装配），改开关时命中默认审批规则 `builtin.engine-plugin.toggle`（先问一句）；纯 `list` 不问。回归：`tests/unit/dsh-plugin-overlay.test.ts`、`tests/unit/dsh-acp-driver.test.ts`、`tests/unit/tool-registration.test.ts`。
+
+## server/plugins 拆分布局
+
+`server/plugins.ts` 是插件系统的唯一入口，只做装配与再导出：装配即实例化 `PluginManager` 并接上宿主，再导出即把公共契约、管理器与 `plugin-proxy.ts` 的公开工具挂回同一面。入口内不得出现函数、类、常量或状态实现；行数由 `server/plugins/plugin-split.test.ts` 的 `ENTRY_MAX` 棘轮守住，只降不升。
+
+子模块全部位于 `server/plugins/`，文件名即职责名（kebab-case，一个文件一个职责）。依赖方向只有一条：**入口 → 子模块**；子模块之间单向依赖、不得成环，也不得 `import "../plugins.js"` 反向依赖入口。下表是当前全部子模块的职责、主要导出与内部依赖：
+
+| 子模块                                   | 职责                                                                                   | 主要导出                                                                         | 依赖                                                                                                                                       |
+| ---------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `server/plugins/contracts.ts`            | 插件契约的共享原语与常量单源；单向再导出宿主端口与已加载插件记录（不依赖宿主实例状态） | `PLUGIN_API_VERSION`、`PluginEffectStack`、`PluginHost`（再导出）等              | `host-contract`、`effect-stack`、`loaded-plugin`                                                                                           |
+| `server/plugins/host-contract.ts`        | 插件宿主能力端口与注册面类型：`PluginHost`、消息结果、命令、标记、会话列表项           | `PluginHost`、`PluginChatResult`、`PluginCommandDef`、`PluginMarkerDef`          | `loaded-plugin`                                                                                                                            |
+| `server/plugins/loaded-plugin.ts`        | 已加载插件的运行态记录：工具事件、后台任务、加载结果、权限门与消息发送通道             | `PluginToolEvent`、`PluginBgTask`、`LoadedPlugin`、`GateRecord`、`Sender`        | `effect-stack`                                                                                                                             |
+| `server/plugins/effect-stack.ts`         | 可回滚副作用的登记、移除与整体释放                                                     | `PluginEffect`、`PluginEffectStack`                                              | 无                                                                                                                                         |
+| `server/plugins/events.ts`               | 运行时事件与对话快照分发、工具/命令/标记登记、UI 运行时、面板推送                      | `PluginEventsHost`、`emit*` / `register*`                                        | `contracts`、`plugin-diagnostics`                                                                                                          |
+| `server/plugins/session-tools.ts`        | 插件工具同步进会话：维护会话工具表并触发刷新钩子，不依赖插件宿主                       | `syncPluginToolsIntoSession`                                                     | 无                                                                                                                                         |
+| `server/plugins/plugin-diagnostics.ts`   | 插件诊断与日志：运行期/清单诊断合并与插件日志缓冲，只依赖传入的最小宿主视图            | `PluginDiagnosticsHost`、`pushRuntimeDiag`、`appendPluginLog` 等                 | `contracts`                                                                                                                                |
+| `server/plugins/lifecycle.ts`            | 懒加载世代、常驻插件体检、单插件拆解与全量收摊                                         | `ensureLoaded`、`rescanAlwaysOn`、`dispose`、`flushPersistence` 等               | `contracts`、`manager-delivery`                                                                                                            |
+| `server/plugins/manager-delivery.ts`     | 投递账本：入站 inbox 与出站 delivery 三元组的获取与聚合统计                            | `PluginDeliveryHost`、`ledgerFor`、`inboxFor`、`deliveryFor`、`deliveryStats`    | 无                                                                                                                                         |
+| `server/plugins/manager-state.ts`        | `PluginManager` 跨模块共享运行态的唯一来源，外加工作区上下文、目录与服务注册表         | `PluginManagerState`                                                             | `contracts`、`manager-delivery`、`plugin-service-registry`                                                                                 |
+| `server/plugins/http-serving.ts`         | 宿主请求面适配器：插件 HTTP 路由的请求上下文与派发、声明式设置的校验与落盘             | `PluginHttpHost`、`handlePluginHttp`、`PluginSettingsHost`、`savePluginSettings` | `contracts`                                                                                                                                |
+| `server/plugins/manager-host.ts`         | `PluginManagerHost` 的唯一装配点；标量字段走 getter/setter                             | `createManagerHost`                                                              | `events`、`plugin-diagnostics`、`lifecycle`、`manager-delivery`、`manager-state`、`host-assembly`、`builtin-sync`、`messaging`             |
+| `server/plugins/messaging.ts`            | 插件消息通道：发送者登记、消息/日志下行、通知广播与状态推送去重                        | `PluginMessagingHost`、`addSender`、`handleMessage`、`sendTo`、`broadcast` 等    | `contracts`                                                                                                                                |
+| `server/plugins/manager.ts`              | 对外管理器类：把各领域模块装成 `PluginManager`                                         | `PluginManager`                                                                  | `contracts`、`events`、`http-serving`、`lifecycle`、`manager-delivery`、`manager-state`、`manager-host`、`messaging`、`plugin-diagnostics` |
+| `server/plugins/host-assembly.ts`        | 单插件激活编排的组合根：预检 → 工作区/宿主装配 → 加载登记 → 回滚                       | `activatePlugin`、`PluginActivationHost`                                         | `contracts`、`activation-host`、`activation-preflight`、`activation-workspace`                                                             |
+| `server/plugins/activation-host.ts`      | 激活期宿主装配：`PluginActivationHost` 表面契约、依赖对象与失效守卫                    | `PluginActivationHost`、`ActivationHostInput`、`createActivationHost`            | `contracts`                                                                                                                                |
+| `server/plugins/activation-preflight.ts` | 激活预检：manifest、宿主 API 版本、requires、engines 与 peer 校验                      | `ActivationPreflightPort`、`preflightManifest`、`preflightCapabilities`          | `contracts`                                                                                                                                |
+| `server/plugins/activation-workspace.ts` | 激活的工作区文件边界：授权根判断与 `WorkspaceFS`/跨目录 FS 适配                        | `ActivationWorkspacePort`、`createActivationWorkspace`                           | 无                                                                                                                                         |
+| `server/plugins/builtin-sync.ts`         | 随包插件同步：把安装包内置插件物化/升级到插件目录                                      | `BuiltinSyncHost`、`syncBuiltinPlugins`                                          | 无                                                                                                                                         |
+
+**新增模块的落位与命名。** 新文件一律放 `server/plugins/`，用职责的 kebab-case 命名（`manager-*` 只给管理器运行态/装配，`activation-*` 只给激活链），一个文件只承担一个职责；禁止建空模块或纯转发占位模块来凑模块数。新模块必须从入口（直接或经现有子模块）可达；拆走实现后要同步删除旧模块的文档行。
+
+**棘轮常量。** `server/plugins/plugin-split.test.ts` 固定四个上限/下限：`ENTRY_MAX`（入口行数）、`MODULE_MAX`（单个子模块最大行数）、`TOTAL_MAX`（入口 + 全部子模块总行数）、`MIN_MODULES`（最少子模块数）。规则是**先降行数、再降常量**：只有实现真实搬出或删减、行数确实下降后，才在同一次改动里下调常量；禁止先改常量再拆，也禁止靠新增空模块/纯转发模块满足 `MIN_MODULES`。守卫同时校验入口无实现、子模块不反向依赖入口、依赖图无环、入口可达全部子模块。
