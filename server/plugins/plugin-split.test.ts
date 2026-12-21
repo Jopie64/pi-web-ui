@@ -13,9 +13,9 @@ const pluginsRoot = dirname(fileURLToPath(import.meta.url));
 const entry = resolve(pluginsRoot, "..", "plugins.ts");
 
 const ENTRY_MAX = 10;
-const MODULE_MAX = 344;
-const TOTAL_MAX = 3034;
-const MIN_MODULES = 18;
+const MODULE_MAX = 336;
+const TOTAL_MAX = 3027;
+const MIN_MODULES = 19;
 
 const modules = readdirSync(pluginsRoot)
 	.filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"))
