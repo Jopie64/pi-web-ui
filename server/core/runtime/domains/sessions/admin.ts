@@ -100,7 +100,7 @@ export function renameSession(name: { sessionFile: string; title: string }): { t
 export function renameConversation(input: RenameConversationInput): RenameConversationResult {
 	const conversation = input.registry.get(input.conversationId);
 	if (!conversation) return { renamed: false };
-	conversation.rename(input.title, input.now);
+	conversation.rename(input.title);
 	return { renamed: true, title: conversation.meta.title };
 }
 

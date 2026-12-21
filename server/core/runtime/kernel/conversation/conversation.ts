@@ -122,12 +122,11 @@ export class Conversation {
 		this.phaseState = transition(this.phaseState, "retired");
 	}
 
-	rename(title: string, now?: number): void {
+	rename(title: string): void {
 		this.meta.title = normalizeTitle(title);
-		if (now !== undefined) this.touch(now);
 	}
 
-	/** 用户编辑（发消息 / 带时间的改名）：活跃时间与「修改时间」一起走（物化与回合收尾不经过这里）。 */
+	/** 排序/编辑时间只由开始对话（`beginTurn`）写入：改名、打开、回合收尾均不经过这里。 */
 	touch(now: number): void {
 		this.meta.lastActiveAt = now;
 		this.meta.lastEditedAt = Math.max(this.meta.lastEditedAt ?? now, now);

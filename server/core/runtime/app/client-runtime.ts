@@ -359,12 +359,10 @@ export class ClientRuntime {
 		return conv;
 	}
 
-	/** 预开钉住的会话（连接期恢复运行列表用）：建对话并入列，但不抢走当前激活对话的焦点。 */
+	/** 预开背景会话（不抢走当前激活对话的焦点）。 */
 	openBackgroundConversation(init: Partial<ConversationInit>): Conversation {
 		const conv = this.newConversation(init);
-		const convs = this.surface().conversations();
-		convs.markListed(conv.id);
-		convs.markPrompted(conv.id);
+		this.surface().conversations().markPrompted(conv.id);
 		return conv;
 	}
 
@@ -395,7 +393,6 @@ export class ClientRuntime {
 			cwd: init.cwd,
 			...(init.sessionDir ? { sessionDir: init.sessionDir } : {}),
 		});
-		this.surface().conversations().markListed(conv.id);
 		this.pushConversations();
 		return conv;
 	}

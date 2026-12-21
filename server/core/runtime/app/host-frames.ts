@@ -102,14 +102,15 @@ export function applyPromptAutoTitle(conv: Conversation, text: string): void {
 	if ((conv.meta.title === "新对话" || conv.meta.title === "New Chat") && text.trim()) {
 		const first = text.trim().split("\n")[0].trim();
 		const clean = first.length > 30 ? `${first.slice(0, 30)}…` : first;
-		if (clean) conv.rename(clean, Date.now());
+		if (clean) conv.rename(clean);
 	}
 }
 
-export function restoreTranscriptTitle(conv: Conversation, transcriptTitle: string | undefined, now: number): boolean {
+/** 从磁盘转录恢复标题：属于打开时的元数据还原，不能算用户编辑（绝不传 `now` 推高 `lastEditedAt`）。 */
+export function restoreTranscriptTitle(conv: Conversation, transcriptTitle: string | undefined): boolean {
 	if (conv.meta.kind !== "user" || !conv.meta.sessionFile || conv.meta.title !== DEFAULT_CONV_TITLE) return false;
 	if (!transcriptTitle || transcriptTitle === DEFAULT_CONV_TITLE) return false;
-	conv.rename(transcriptTitle, now);
+	conv.rename(transcriptTitle);
 	return true;
 }
 

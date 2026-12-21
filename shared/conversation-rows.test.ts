@@ -10,18 +10,20 @@ describe("conversation-rows", () => {
 	});
 
 	describe("conversationRowKind", () => {
-		it("进行中的回合、提问、强制出行都归 open", () => {
+		it("强制出行、未落盘对话归 open；已有历史行的在跑/提问/固定/CLI 统一归 history", () => {
 			expect(conversationRowKind({ forceOpen: true, hasHistoryRow: true })).toBe("open");
 			expect(conversationRowKind({ isStreaming: true })).toBe("open");
-			expect(conversationRowKind({ completionPending: true })).toBe("open");
-			expect(conversationRowKind({ hasQuestion: true })).toBe("open");
+			expect(conversationRowKind({ isStreaming: true, hasHistoryRow: true })).toBe("history");
+			expect(conversationRowKind({ completionPending: true, hasHistoryRow: true })).toBe("history");
+			expect(conversationRowKind({ hasQuestion: true, hasHistoryRow: true })).toBe("history");
+			expect(conversationRowKind({ pinned: true, hasHistoryRow: true })).toBe("history");
+			expect(conversationRowKind({ nativeCli: {}, hasHistoryRow: true })).toBe("history");
 		});
 
-		it("一次性子代理 / 固定 / 临时 / 原生 CLI 自占一行", () => {
+		it("一次性子代理 / 持久子会话 / 临时对话自占一行", () => {
 			expect(conversationRowKind({ isSubagent: true, hasHistoryRow: true })).toBe("open");
-			expect(conversationRowKind({ pinned: true, hasHistoryRow: true })).toBe("open");
+			expect(conversationRowKind({ subagentChild: true, hasHistoryRow: true })).toBe("open");
 			expect(conversationRowKind({ isEphemeral: true })).toBe("open");
-			expect(conversationRowKind({ nativeCli: {}, hasHistoryRow: true })).toBe("open");
 		});
 
 		it("明确有历史行才归 history；未声明时宁可多一行", () => {

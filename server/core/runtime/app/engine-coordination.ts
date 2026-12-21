@@ -303,7 +303,7 @@ export async function chatFromScheduler(
 		const taskTitle = (task.name || "").trim() || (text.length > 30 ? text.slice(0, 30) : text);
 		if (conversationId && taskTitle && conv) {
 			// 正常对话的正常标题：走 `rename`（不是裸改 meta），跑完后写进转录，历史里就叫这个名字。
-			conv.rename(taskTitle, Date.now());
+			conv.rename(taskTitle);
 		}
 		const turn = cs.prompt(text);
 		const signal = opts.signal;

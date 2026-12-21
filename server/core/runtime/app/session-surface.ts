@@ -152,12 +152,8 @@ export interface SessionSurface {
 export interface SessionConversations {
 	/** 推一帧 `conversations`：钉住变了、激活变了、轮次结算了都要推。 */
 	push(): void;
-	/** 标记对话已列入运行列表。 */
-	markListed(id: string): void;
-	/** 标记「用户真的用过它」（历史打开 / 喂过轮）：老 `promptedSinceActive`，保留判据的一半。 */
+	/** 标记「用户真的用过它」（历史打开 / 喂过轮）：保留判据用。 */
 	markPrompted(id: string): void;
-	/** 已经在运行列表里（老 `conv.listed`）：移出当前对话时挑继任者读这一位。 */
-	isListed(id: string): boolean;
 }
 
 /**
@@ -200,15 +196,13 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		promptInFlight: (conv) => evidenceOf(conv).promptInFlight ?? options.turnInFlight?.(conv.id),
 		streaming: (conv) => evidenceOf(conv).streaming,
 		started: (conv) =>
-			pinIndex.stateOf(conv.id)?.listed === true || (options.sessions?.get(conv.id)?.session.messages?.length ?? 0) > 0,
+			pinIndex.stateOf(conv.id)?.prompted === true ||
+			(options.sessions?.get(conv.id)?.session.messages?.length ?? 0) > 0,
 		keepsFinished: () => options.store?.()?.getSettingsSnapshot(options.clientId).retainFinishedConversations === true,
 		pinned: (conv) => pinIndex.isPinned(conv.id),
-		listed: (conv) => pinIndex.stateOf(conv.id)?.listed === true,
-		// 老判据的最后一条：`listed && promptedSinceActive`。没有这一位，从历史打开的对话在
-		// 换对话 / 新建对话时会被退役 —— 切回来只能从盘上重开，已展开的历史窗口就丢了。
+		// 用户明确打开过或发过消息的对话，换对话时留着内存句柄，切回来无需从盘上重开。
 		promptedSinceActive: (conv) => pinIndex.stateOf(conv.id)?.prompted === true,
 	});
-	const markListed = (id: ConversationId): void => pinIndex.markListed(id);
 	const markPrompted = (id: ConversationId): void => pinIndex.markPrompted(id);
 	/** 腾位时说一句「为什么留着」用：宿主证据优先，拿不到就用内核自己的在飞账。 */
 	const inFlightOf = (conv: Conversation): boolean =>
@@ -338,7 +332,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		createConversation: (init: { cwd: string; sessionFile?: SessionFile }) => options.createConversation(init),
 		onActivated: options.onActivated,
 		shouldRetainPrevious,
-		markListed,
 		markPrompted,
 		makeRoom: makeRoomFor,
 		notice: options.notice,
@@ -396,7 +389,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			},
 			...(host ? { host } : {}),
 			shouldRetainPrevious,
-			markListed,
 			markPrompted,
 			makeRoom: makeRoomFor,
 			// 老 `setCwd` 的 `openRecent`（设置项缺省 true）。
@@ -422,7 +414,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			(entity ??= createSessionEntityHandlers({
 				registry,
 				rebind,
-				markListed,
 				markPrompted,
 				displace: (conversation) =>
 					void displacePrevious(
@@ -430,7 +421,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 							registry,
 							sessions: sessionsOf(),
 							shouldRetainPrevious,
-							markListed,
 							notice: options.notice,
 							inFlight: inFlightOf,
 						},
@@ -469,7 +459,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 				// SDK 窄口：派生必须用新开的 manager（否则会把活动会话迁到新文件）。
 				createBranchFile,
 				...(options.evidence ? { evidence: options.evidence } : {}),
-				markListed: (id) => pinIndex.markListed(id),
 				flushSnapshot: () => options.frames.flush(false),
 				notice: options.notice,
 			})),
@@ -487,9 +476,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 
 		conversations: () => ({
 			push: pushConversations,
-			markListed,
 			markPrompted,
-			isListed: (id: string) => pinIndex.isListed(id),
 		}),
 
 		makeRoom: (cwd: string, previous?: Conversation): boolean => {

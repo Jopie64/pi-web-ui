@@ -13,7 +13,32 @@ import type { Conversation } from "../kernel/conversation/index.js";
 import { projectSessionMessages, projectStreamingMessage } from "../adapters/sdk/view.js";
 import { statsOfSession } from "../adapters/sdk/session-stats.js";
 import { QuiesceRejectedError } from "../contracts/quiesce.js";
-import { PluginTurnTimer } from "../plugin-run-timing.js";
+import { PluginTurnTimer, lastAssistantOutcome } from "../plugin-run-timing.js";
+import { modelKeyOf, parseModelId } from "../domains/models/project-memory.js";
+
+/**
+ * 把插件请求的模型套到这条会话上。
+ *
+ * 两条硬约束：
+ * 1) **不写项目记忆** —— 插件（QQ / 微信 …）的「这条聊天用什么模型」是会话级选择，
+ *    写进项目记忆会连网页端该项目的模型一起改掉，两边互相覆盖（用户看到的就是「模型选择记不住」）；
+ * 2) **失败要出声** —— `setModel` 把错误发成 notice，而插件运行时的 transport 是空实现，
+ *    静默失败会让用户以为「切了模型但没生效」。
+ */
+async function applyPluginModel(runtime: ClientRuntime, conv: Conversation, modelId: string): Promise<void> {
+	const session = runtime.options.sessions?.get?.(conv.id)?.session;
+	const before = modelKeyOf(session?.model);
+	await runtime.handlers().setModel(modelId, { remember: false });
+	const wanted = parseModelId(modelId);
+	const after = modelKeyOf(session?.model);
+	// 拿得到会话模型才校验（会话未开 / 测试替身不参与判断）。
+	// 判据是「没变且不是目标」：目标模型被别名解析到另一个 id 也算成功。
+	const unchanged = before && after ? before.provider === after.provider && before.id === after.id : before === after;
+	const isTarget = Boolean(wanted && after && after.provider === wanted.provider && after.id === wanted.id);
+	if (session && !isTarget && unchanged) {
+		throw new Error(`模型切换失败：${modelId}（模型不存在、供应商未注册或该供应商没有可用凭据）`);
+	}
+}
 
 export function modelChangeKey(snap: { clientId: string; conversationId: string; model?: string }): string {
 	return `${snap.clientId}\u0000${snap.conversationId}\u0000${snap.model ?? ""}`;
@@ -306,12 +331,16 @@ export function subscribePluginSessionEvents(options: {
 							at: now,
 						});
 					}
+					// 结局只从会话的最后一条 assistant 消息取：失败轮正文为空、也没有 `message` 事件，
+					// 不把 `stopReason` / `errorMessage` 带出去，插件就只能把失败回成「任务已完成」。
+					const outcome = lastAssistantOutcome(options.session?.messages);
 					options.onRunEvent?.({
 						type: "run_end",
 						conversationId: options.conv.id,
 						clientId: options.clientId,
 						sessionId: options.sessionId,
 						at: now,
+						...outcome,
 					});
 					break;
 				}
@@ -375,7 +404,7 @@ export async function chatFromPlugin(
 		}
 		await runtime.options.sessions?.ensure(conv);
 		keepTitle(runtime, conv);
-		if (req.model) await runtime.handlers().setModel(req.model);
+		if (req.model) await applyPluginModel(runtime, conv, req.model);
 		if (req.thinkingLevel)
 			runtime
 				.handlers()
@@ -425,7 +454,7 @@ export async function chatFromPlugin(
 	// 否则插件存下的是易逝的 `c-1`，重启后无法续开同一段对话。
 	await runtime.options.sessions?.ensure(conv);
 	if (req.model) {
-		await runtime.handlers().setModel(req.model);
+		await applyPluginModel(runtime, conv, req.model);
 	}
 	if (req.thinkingLevel) {
 		runtime.handlers().setThinking(req.thinkingLevel as any);

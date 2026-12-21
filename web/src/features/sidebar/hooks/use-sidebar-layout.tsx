@@ -31,13 +31,7 @@ import {
 	PLUGIN_STATUS_KEY,
 	type LpWeights,
 } from "../model";
-import {
-	LS_COLLAPSE_CONVS,
-	LS_COLLAPSE_PROJECTS,
-	LS_COLLAPSE_SESSIONS,
-	useCollapsed,
-	usePluginSectionCollapse,
-} from "./use-collapsed-state";
+import { LS_COLLAPSE_PROJECTS, useCollapsed, usePluginSectionCollapse } from "./use-collapsed-state";
 
 /** 管理左栏区块折叠、分割条拖拽权重、插件运行组渲染、引擎新建菜单与内联重命名状态。 */
 export function useSidebarLayout({
@@ -163,8 +157,6 @@ export function useSidebarLayout({
 	}, [sessions, projectSessions, conversations, projects]);
 
 	const [collapseProjects] = useCollapsed(LS_COLLAPSE_PROJECTS, false);
-	const [collapseConvs] = useCollapsed(LS_COLLAPSE_CONVS, false);
-	const [collapseSessions] = useCollapsed(LS_COLLAPSE_SESSIONS, false);
 	const [pluginCollapsed, togglePluginCollapsed] = usePluginSectionCollapse();
 	const [collapseGroups, setCollapseGroups] = useState(false);
 
@@ -194,16 +186,8 @@ export function useSidebarLayout({
 
 	const collapsedOf = useCallback(
 		(k: LpSectionKey): boolean =>
-			k === "projects"
-				? collapseProjects
-				: k === "convs"
-					? collapseConvs
-					: k === "sessions"
-						? collapseSessions
-						: k === "groups"
-							? collapseGroups
-							: pluginCollapsed.has(k),
-		[collapseProjects, collapseConvs, collapseSessions, collapseGroups, pluginCollapsed],
+			k === "projects" ? collapseProjects : k === "groups" ? collapseGroups : pluginCollapsed.has(k),
+		[collapseProjects, collapseGroups, pluginCollapsed],
 	);
 
 	const flexKeys = useMemo(

@@ -10,6 +10,7 @@ import {
 	type AcpSubagentRuntimeHost,
 } from "./acp-subagent-runtime.js";
 import { finishTurnTiming } from "../turn-timing.js";
+import { lastAssistantOutcome } from "../core/runtime/plugin-run-timing.js";
 import { closeOrphanToolCalls, type ActiveUniversalTurn } from "./turn-plan.js";
 import type { UniversalConversation, UniversalConversationStats } from "./universal-types.js";
 
@@ -28,6 +29,10 @@ export interface TurnFinalizeHost {
 		sessionId?: string;
 		runId: string;
 		at: number;
+		/** 这一轮的结局（失败/中止/正常），插件只凭它区分「真的完成但无正文」与「失败」。 */
+		stopReason?: string;
+		errorMessage?: string;
+		isError?: boolean;
 	}): void;
 	clientId(): string;
 	acpHost(): AcpSubagentRuntimeHost;
@@ -67,6 +72,9 @@ export function finalizeUniversalTurn(host: TurnFinalizeHost, turn: ActiveUniver
 		sessionId: turn.conv.driverSessionId,
 		runId: turn.runId,
 		at: Date.now(),
+		// 结局只从本会话的最后一条 assistant 消息取（错误气泡带 stopReason/errorMessage），
+		// 中止则看本轮的 abort 信号：消息里可能没有任何痕迹。
+		...lastAssistantOutcome(turn.conv.messages, { aborted: turn.abortController?.signal?.aborted === true }),
 	});
 	host.deleteActiveTurn(turn.conv.id);
 	// 在 settle 之前数：settle 会把仍 streaming 的原生子行标成 unknown。

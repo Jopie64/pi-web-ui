@@ -34,9 +34,7 @@ export interface DisplaceRetainFacts {
 	compacting?: boolean;
 	/** 还开着会阻塞的终端（老 `conv.terminals.countBlockingLive()`）。 */
 	openTerminals?: number;
-	/** 已列入运行列表（老 `conv.listed`）。 */
-	listed?: boolean;
-	/** 本次激活期间被喂过消息（老 `conv.promptedSinceActive`）。 */
+	/** 本次激活期间被喂过消息或明确打开过（老 `conv.promptedSinceActive`）。 */
 	promptedSinceActive?: boolean;
 	/** 还有活着的子代理运行（宿主扫描；内核没有这份账）。 */
 	hasActiveSubagentRun?: boolean;
@@ -68,8 +66,8 @@ export function shouldRetainOnDisplace(facts: DisplaceRetainFacts): boolean {
 	if (facts.hasActiveSubagentRun === true) return true;
 	if (facts.hasPendingWake === true) return true;
 	if (facts.hasRunningBackgroundTask === true) return true;
-	// 老口径：用户明确打开过、并且在其中说过话的对话，切走也留着。
-	if (facts.listed === true && facts.promptedSinceActive === true) return true;
+	// 用户明确打开过或发过消息的对话，切走也留着内存句柄（切回来无需重开盘）。
+	if (facts.promptedSinceActive === true) return true;
 	return false;
 }
 
@@ -85,11 +83,9 @@ export interface RetainEnv {
 	started?(conversation: Conversation): boolean | undefined;
 	/** 设置项 `retainFinishedConversations`（临时对话由内核自己认）。 */
 	keepsFinished?(): boolean | undefined;
-	/** 运行列表内存态（老 `conv.pinned`）。 */
+	/** 内存态（老 `conv.pinned`）。 */
 	pinned?(conversation: Conversation): boolean | undefined;
-	/** 运行列表内存态（老 `conv.listed`）。 */
-	listed?(conversation: Conversation): boolean | undefined;
-	/** 本次激活期间被喂过消息（老 `conv.promptedSinceActive`）：内核没有这个状态位。 */
+	/** 本次激活期间被喂过消息或明确打开过（老 `conv.promptedSinceActive`）：内核没有这个状态位。 */
 	promptedSinceActive?(conversation: Conversation): boolean | undefined;
 	/** 目标评审（老 `conv.goal.reviewing`）：目标运行在宿主。 */
 	reviewing?(conversation: Conversation): boolean | undefined;
@@ -130,7 +126,6 @@ export function retainFactsOf(
 		keepsFinished: conversation.ephemeral || env.keepsFinished?.() === true,
 		started: conversation.meta.title !== DEFAULT_CONV_TITLE || env.started?.(conversation) === true,
 		pinned: env.pinned?.(conversation) === true,
-		listed: env.listed?.(conversation) === true,
 		promptedSinceActive: env.promptedSinceActive?.(conversation) === true,
 		reviewing: env.reviewing?.(conversation) === true,
 		wizardRunning: env.wizardRunning?.(conversation) === true,

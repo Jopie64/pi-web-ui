@@ -292,9 +292,9 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 			// 被移出的转录还在盘上：先立即下发单条补丁帧并重扫历史列表，再推 conversations，
 			// 客户端既无需等全目录重扫，也不会在两帧之间把这一行抹掉（#1126）。
 			if (res.dismissed && sessionFile && targetCwd) {
-				// 补丁帧代表的是「历史行」：时间是**用户创作时间**，不是物化/打开时刻，也不能编 `now()`
-				// （那就是「关掉一条刚打开的会话 = 刚编辑过 = 顶到最上面」）。没编辑过的回落创建时刻。
-				const editedAt = conversation.meta.lastEditedAt ?? conversation.meta.createdAt;
+				// 补丁帧代表的是「历史行」：时间是**用户创作时间**，不是物化/打开时刻，也不能拿 `createdAt`
+				// （那就是「关掉一条刚打开的会话 = 刚编辑过 = 顶到最上面」）。
+				const editedAt = conversation.meta.lastEditedAt;
 				options.patchSession?.({
 					cwd: targetCwd,
 					path: sessionFile,
@@ -304,8 +304,8 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 						displayName: conversation.meta.title,
 						firstMessage: conversation.meta.title,
 						messageCount,
-						modified: editedAt,
-						editedAt,
+						modified: editedAt ?? 0,
+						...(editedAt ? { editedAt } : {}),
 						cwd: targetCwd,
 					},
 				});

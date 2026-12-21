@@ -33,7 +33,11 @@ export interface SessionRegistryOptions {
 	 * `conv.meta.kind === "subagent"` 传 `undefined`（headless：dialog 立刻 `null`，不等浏览器）。
 	 */
 	uiContextOf?(conversation: Conversation): unknown;
-	onOpened?(conversation: Conversation, opened: OpenedSession): void;
+	/**
+	 * 会话打开后的宿主收尾。可以返回 Promise：`ensure()` 会等它完成后才把会话交给调用方
+	 * （例：项目记忆的模型恢复必须在调用方套显式模型之前落定，否则两边抢写同一格）。
+	 */
+	onOpened?(conversation: Conversation, opened: OpenedSession): void | Promise<void>;
 	onClosed?(conversationId: string): void;
 	onTransferred?(sourceRegistry: SessionRegistry, sourceId: string, targetId: string): void;
 	onSessionFile?(conversation: Conversation, sessionFile: string): void;
@@ -279,7 +283,12 @@ export class SessionRegistry {
 		// 每轮事实端口与工具门控同一条规则：挂给谁由装配层在这里算一次（`turnContextFor` 只看对话身份）。
 		const turnContext = this.options.turnContextFor?.(conv);
 		if (turnContext) this.turnContexts.set(conv.id, turnContext);
-		this.options.onOpened?.(conv, opened);
+		try {
+			await this.options.onOpened?.(conv, opened);
+		} catch (error) {
+			// 收尾失败不能把已登记的会话变成半死状态（老实现是同步调用，抛错同样会把条目留在表里）。
+			console.error("[session-registry] onOpened failed:", error);
+		}
 		return opened;
 	}
 

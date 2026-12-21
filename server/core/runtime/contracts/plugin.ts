@@ -94,7 +94,13 @@ export interface PluginRunEvent {
 	resultText?: string;
 	durationMs?: number;
 	isError?: boolean;
+	/**
+	 * 这一轮的结局（`run_end` 携带）：正常 `stop` / 工具调用 `toolUse` / 失败 `error` / 中止 `aborted`。
+	 * 插件只凭它区分「真的完成但没正文」与「失败/中止」，不要自己猜。
+	 */
 	stopReason?: string;
+	/** `run_end` 且 `stopReason === "error"` 时模型/宿主的失败原文（可能很长，展示方自己截断）。 */
+	errorMessage?: string;
 }
 
 /** 插件注册给智能体的工具（`engine-service` 只用它的名字与描述做投影）。 */

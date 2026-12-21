@@ -22,7 +22,7 @@ import { DeviceGroupSection } from "./DeviceGroupSection";
 import type { SessionSummary } from "../types";
 import { useAppField, useEngineCapabilities } from "../app-globals";
 import { useUnreadConversationKeys } from "../unread-conversations";
-import { type LpSectionKey } from "../left-sections";
+import { isPluginSectionKey, type LpSectionKey } from "../left-sections";
 import { type ConvRowItem } from "../conv-groups";
 import { useConversationOrderVersion } from "../conversation-order";
 import { ProjectPicker } from "./ProjectPicker.js";
@@ -367,7 +367,7 @@ export const LeftPanel = memo(function LeftPanel({
 		/>
 	);
 
-	const sectionNodes: Record<"groups" | "projects" | "convs" | "sessions", React.ReactNode> = {
+	const sectionNodes: Partial<Record<"groups" | "projects", React.ReactNode>> = {
 		projects: (
 			<ProjectsSection
 				hasGroupsSection={hasGroupsSection}
@@ -461,14 +461,14 @@ export const LeftPanel = memo(function LeftPanel({
 				onCollapsedChange={setCollapseGroups}
 			/>
 		),
-		convs: null,
-		sessions: null,
 	};
 
 	const renderSection = (key: LpSectionKey): React.ReactNode => {
-		return key === "groups" || key === "projects" || key === "convs" || key === "sessions"
+		return key === "groups" || key === "projects"
 			? sectionNodes[key]
-			: renderPluginSection(key, sectionHeader);
+			: isPluginSectionKey(key)
+				? renderPluginSection(key, sectionHeader)
+				: null;
 	};
 
 	return (

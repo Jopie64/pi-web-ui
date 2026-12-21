@@ -490,7 +490,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				// 家谱落盘：从子会话转录里读回父子边（完成 / 切走 / 重启后重开历史子会话时，
 				// parentId 与 child 身份装回对话对象；运行中派发的路径自带 parentId，这里不动）。
 				restoreSubagentLink(conv, opened);
-				restoreTranscriptTitle(conv, opened.title, runtime.options.clock.now());
+				restoreTranscriptTitle(conv, opened.title);
 				// 上次压缩在进程死掉时没走完（#1042）：打开时提示一句，读完即删（只说一次）。
 				const interruptedNotice = interruptedCompactionNotice(deps.compactionMarker, sessionFile);
 				if (interruptedNotice && !deps.transport.isClosed()) deps.transport.send(interruptedNotice);
@@ -547,7 +547,9 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				});
 				if (jitUnsubscribe) jitUnsubscribers.set(conv.id, jitUnsubscribe);
 				// 项目记忆（该项目的 {模型, provider key}）：晚于预设与门禁，失败不影响会话可用。
-				void restoreProjectMemory(conv, opened);
+				// 返回 Promise 让 `ensure()` 等它落定：否则它和调用方随后的 `setModel(req.model)`
+				// （插件显式指定的模型）抢同一格，项目模型会把它覆盖掉（用户看到的就是「模型选择记不住」）。
+				const projectMemoryRestore = restoreProjectMemory(conv, opened);
 				const requestOwnerPublish = () => {
 					const cid = conv.meta.clientId;
 					(typeof cid === "string" && cid.length > 0
@@ -579,6 +581,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 					offPlugin();
 					offCompaction?.();
 				});
+				return projectMemoryRestore;
 			},
 			onClosed: (conversationId) => {
 				gatingRefresh.onClosed(conversationId);

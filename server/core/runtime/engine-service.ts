@@ -196,7 +196,11 @@ export interface DispatchSession {
 	revealEntry(path: string): Promise<void>;
 	openDefaultEntry(path: string): Promise<void>;
 	listModels(refresh?: boolean): Promise<void>;
-	setModel(modelId: string): Promise<void>;
+	/**
+	 * 切换当前对话的模型。
+	 * `options.remember === false`：只改这条会话，**不写项目记忆**（插件自己的会话级模型选择走这条）。
+	 */
+	setModel(modelId: string, options?: { remember?: boolean }): Promise<void>;
 	setDefaultModel?(modelId: string): Promise<void>;
 	clearDefaultModel?(): void;
 	setThinking(level: string): void;

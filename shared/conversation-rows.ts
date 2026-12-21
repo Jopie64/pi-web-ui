@@ -43,10 +43,9 @@ export interface ConversationRowInput {
 	forceOpen?: boolean;
 }
 
-/** `open` = 对话自占一行；`history` = 由历史会话行代表（只有明确知道有历史行时才这么判）。 */
+/** `open` = 对话自占一行（仅未落盘草稿 / 子代理 / 缺历史行时）；`history` = 统一归入唯一历史列表（运行态作为状态叠加）。 */
 export function conversationRowKind(input: ConversationRowInput): ConversationRowKind {
 	if (input.forceOpen) return "open";
-	if (input.isStreaming || input.completionPending || input.hasQuestion) return "open";
 	// 只有**一次性子代理**固定自占一行：它不会有历史行（不落盘）。
 	// `parentId` 不参与判定——那是树边（缩进 / 家谱），不是身份：`persist: true` 派生的普通对话
 	// 也是「有父对话」的，但它有转录、要回历史（#1135）。
@@ -54,8 +53,8 @@ export function conversationRowKind(input: ConversationRowInput): ConversationRo
 	// 带家谱的持久子会话（`subagentChild`）：虽然落盘，但它仍是父对话的子代理 —— 归入历史行
 	// 就会被历史行代表（不带 parentId），左栏的父子关系随之丢掉。固定占一行才能继续挂在父行下。
 	if (input.subagentChild === true) return "open";
-	if (input.pinned || input.isEphemeral || input.nativeCli) return "open";
-	// 未声明有历史行时宁可多一行，也不让对话凭空消失
+	if (input.isEphemeral) return "open";
+	// 未声明有历史行时宁可多一行（如新开空白对话或未进当前分页的运行对话），也不让对话凭空消失
 	return input.hasHistoryRow === true ? "history" : "open";
 }
 

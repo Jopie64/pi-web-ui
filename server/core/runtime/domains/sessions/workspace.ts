@@ -35,9 +35,7 @@ export interface WorkspaceSwitcherOptions {
 	refreshFiles?(): void | Promise<void>;
 	/** 换掉旧对话之前的保留判定（老 `displaceActive`）：见 `domains/sessions/retain.ts`。 */
 	shouldRetainPrevious?(conversation: Conversation): boolean;
-	/** 保留的旧对话要记进运行列表（老 `conv.listed = true`）；缺省 = 只保留、不列入。 */
-	markListed?(conversationId: ConversationId): void;
-	/** 同上，另一头：老 `conv.promptedSinceActive = true`（保留判据的一半，见 `retain.ts`）。 */
+	/** 老 `conv.promptedSinceActive = true`（保留判据的一半，见 `retain.ts`）。 */
 	markPrompted?(conversationId: ConversationId): void;
 	/** 设置项 `openRecentSessionOnProjectSwitch`（老 `setCwd` 的 `openRecent`）；缺省 `false` = 不恢复。 */
 	openRecentSession?(): boolean;
@@ -91,7 +89,6 @@ export function createWorkspaceSwitcher(options: WorkspaceSwitcherOptions): Work
 		createConversation: (init: { cwd: string }) => options.createConversation(init),
 		...(options.onActivated ? { onActivated: options.onActivated } : {}),
 		...(options.shouldRetainPrevious ? { shouldRetainPrevious: options.shouldRetainPrevious } : {}),
-		...(options.markListed ? { markListed: options.markListed } : {}),
 		...(options.markPrompted ? { markPrompted: options.markPrompted } : {}),
 		...(options.makeRoom ? { makeRoom: options.makeRoom } : {}),
 		notice: options.notice,

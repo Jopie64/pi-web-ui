@@ -31,8 +31,17 @@ export interface ModelSwitcherOptions {
 const missingModelMessage = (modelId: string): string =>
 	`模型不存在或供应商未注册：${modelId}（扩展注册的 provider 需对应扩展已加载）`;
 
+export interface SetModelOptions {
+	/**
+	 * 是否把这次选择记进项目记忆（默认记）。
+	 * 插件（QQ / 微信 …）的会话级模型选择传 `false`：那不是用户在项目上的选择，
+	 * 写进项目记忆会连网页端该项目的模型一起改掉。
+	 */
+	remember?: boolean;
+}
+
 export interface ModelSwitchers {
-	setModel(modelId: string): Promise<void>;
+	setModel(modelId: string, options?: SetModelOptions): Promise<void>;
 	setDefaultModel(modelId: string): Promise<void>;
 	clearDefaultModel(): void;
 	setThinking(level: string): void;
@@ -61,7 +70,7 @@ export function createModelSwitchers(options: ModelSwitcherOptions): ModelSwitch
 			: undefined;
 
 	return {
-		async setModel(modelId: string): Promise<void> {
+		async setModel(modelId: string, opts?: SetModelOptions): Promise<void> {
 			try {
 				const session = options.sessionOf();
 				if (!session) throw new Error("没有可切换模型的会话");
@@ -73,7 +82,7 @@ export function createModelSwitchers(options: ModelSwitcherOptions): ModelSwitch
 				if (!session.setModel) throw new Error("当前会话不支持切换模型");
 				await session.setModel(model);
 				options.onSessionModelChanged?.();
-				project()?.rememberModel(options.cwd(), modelId);
+				if (opts?.remember !== false) project()?.rememberModel(options.cwd(), modelId);
 			} catch (err) {
 				notice("error", `切换模型失败：${(err as Error).message}`, `Failed to switch model: ${(err as Error).message}`);
 			}

@@ -16,13 +16,8 @@ export interface SessionEntityOptions {
 	 */
 	displace?(conversation: Conversation): void;
 	/**
-	 * 记进运行列表（老 `switchSession` 里打开会话时的 `conv.listed = true`）：
-	 * 不记的话，从历史打开的对话一旦切走就从运行列表消失（它没有标题/内容撑着 `inRunningList`）。
-	 */
-	markListed?(conversationId: ConversationId): void;
-	/**
 	 * 标记「用户真的用过它」（老 `switchSession` 里的 `conv.promptedSinceActive = true`）：
-	 * 保留判据（`listed && promptedSinceActive`）靠它，否则切回已打开的对话时窗口要从盘上重开。
+	 * 保留判据靠它，否则切回已打开的对话时窗口要从盘上重开。
 	 */
 	markPrompted?(conversationId: ConversationId): void;
 	frames: RebindFrames;
@@ -94,8 +89,6 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 		const active = options.registry.activeConv();
 		if (active && active.id !== conversation.id) options.displace?.(active);
 		options.registry.activate(conversation.id);
-		// 老 `switchSession` 打开历史会话时记的 `conv.listed = true`：用户是明确回来看它的。
-		options.markListed?.(conversation.id);
 		options.markPrompted?.(conversation.id);
 		options.noteSessionFile?.(target, conversation.meta.cwd);
 		options.frames.flush(true);
@@ -156,9 +149,6 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 			return ownerCwdOf(target, fallback).then(async (cwd) => {
 				try {
 					const result = await rebind({ cwd, sessionFile: target });
-					// 先从历史打开的对话也要先进运行列表（老 `switchSession` 的 `conv.listed = true`）：
-					// 它此刻是活动对话、标题还是默认值，`inRunningList` 不会自己收它。
-					options.markListed?.(result.conversation.id);
 					// 老 `switchSession` 同一处的 `conv.promptedSinceActive = true`：从历史里明确打开过 = 用户用过它，
 					// 换对话时要保留（否则切回来只能从盘上重开，已展开的历史窗口丢了）。
 					options.markPrompted?.(result.conversation.id);

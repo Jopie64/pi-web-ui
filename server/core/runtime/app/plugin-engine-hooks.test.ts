@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { chatFromPlugin } from "./plugin-engine-hooks.js";
+import { chatFromPlugin, subscribePluginSessionEvents } from "./plugin-engine-hooks.js";
 
 function makeConv(id: string, sessionFile?: string) {
 	return {
@@ -150,5 +150,102 @@ describe("chatFromPlugin session persistence & resumption", () => {
 		expect(handlers.switchConversation.mock.invocationCallOrder[0]).toBeLessThan(
 			handlers.prompt.mock.invocationCallOrder[0],
 		);
+	});
+
+	it("插件指定的模型只改会话、不写项目记忆（remember:false）", async () => {
+		const convA = makeConv("c-1", "/tmp/sessions/a.jsonl");
+		const { runtime, handlers } = makeRuntime({ initialConvs: [convA], activeId: "c-1" });
+		(runtime.options as any).sessions.get = (id: string) =>
+			id === "c-1" ? { session: { model: { provider: "openai", id: "gpt-5" } } } : undefined;
+		const engine = {
+			runtimes: new Map([[runtime.clientId, runtime]]) as any,
+			attach: vi.fn(),
+			isQuiesced: () => false,
+		};
+
+		await chatFromPlugin(engine, "qq", {
+			text: "hi",
+			accountId: "qq-dm-1",
+			sessionId: "/tmp/sessions/a.jsonl",
+			model: "openai/gpt-5",
+		});
+
+		expect(handlers.setModel).toHaveBeenCalledWith("openai/gpt-5", { remember: false });
+	});
+
+	it("插件指定的模型没真的套上时明确报错，不静默滑回旧模型", async () => {
+		const convA = makeConv("c-1", "/tmp/sessions/a.jsonl");
+		const { runtime } = makeRuntime({ initialConvs: [convA], activeId: "c-1" });
+		// setModel 是 no-op（模型不存在 / 没凭据时 `models.setModel` 会吞掉异常），会话模型没变。
+		(runtime.options as any).sessions.get = (id: string) =>
+			id === "c-1" ? { session: { model: { provider: "openai", id: "gpt-4" } } } : undefined;
+		const engine = {
+			runtimes: new Map([[runtime.clientId, runtime]]) as any,
+			attach: vi.fn(),
+			isQuiesced: () => false,
+		};
+
+		await expect(
+			chatFromPlugin(engine, "qq", {
+				text: "hi",
+				accountId: "qq-dm-1",
+				sessionId: "/tmp/sessions/a.jsonl",
+				model: "openai/gpt-5",
+			}),
+		).rejects.toThrow(/模型切换失败/);
+	});
+});
+
+describe("subscribePluginSessionEvents run_end 结局", () => {
+	function subscribeWith(messages: unknown[]) {
+		let handler: ((event: any) => void) | undefined;
+		const session = {
+			messages,
+			getLastAssistantText: () => "",
+			subscribe: (h: (event: any) => void) => {
+				handler = h;
+				return () => {};
+			},
+		};
+		const events: any[] = [];
+		subscribePluginSessionEvents({
+			session,
+			conv: makeConv("c-1") as any,
+			clientId: "plugin:qq:qq-dm-1",
+			sessionId: "/tmp/sessions/a.jsonl",
+			onChange: () => {},
+			onRunEvent: (ev) => events.push(ev),
+		});
+		return { fire: (event: any) => handler?.(event), events };
+	}
+
+	it("失败轮把 stopReason/errorMessage/isError 带在 run_end 上（不再与「正常无正文」同形）", () => {
+		const { fire, events } = subscribeWith([
+			{ role: "user", content: [{ type: "text", text: "你好" }] },
+			{
+				role: "assistant",
+				content: [],
+				stopReason: "error",
+				errorMessage: "403: model is not one of the models ticked",
+			},
+		]);
+		fire({ type: "agent_end" });
+		const end = events.find((ev) => ev.type === "run_end");
+		expect(end).toMatchObject({
+			stopReason: "error",
+			errorMessage: "403: model is not one of the models ticked",
+			isError: true,
+		});
+		expect(events.some((ev) => ev.type === "message")).toBe(false);
+	});
+
+	it("正常结束的 run_end 不带 isError，stopReason 照实带上", () => {
+		const { fire, events } = subscribeWith([
+			{ role: "assistant", content: [{ type: "text", text: "done" }], stopReason: "stop" },
+		]);
+		fire({ type: "agent_end" });
+		const end = events.find((ev) => ev.type === "run_end");
+		expect(end?.stopReason).toBe("stop");
+		expect(end?.isError).toBeUndefined();
 	});
 });

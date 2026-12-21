@@ -20,8 +20,6 @@ export interface SessionForkOptions {
 	evidence?(): ForkEvidencePort | undefined;
 	/** 重绑原语（切到新会话）；缺省 = 未接，同步抛。 */
 	rebind?(request: RebindRequest): Promise<RebindResult>;
-	/** 新对话进运行列表（老树 `newConv.listed` 由 spawn/激活保证）；缺省 = 不记账。 */
-	markListed?(conversationId: ConversationId): void;
 	flushSnapshot(): void;
 	notice(level: "info" | "warning" | "error", text: string, textEn: string): void;
 }
@@ -114,8 +112,7 @@ export function createSessionForks(options: SessionForkOptions): SessionForkHand
 			branchFile = await createBranchFile({ sessionFile: sourceFile, leafId });
 			const evidence = options.evidence?.();
 			if (evidence) await evidence.copy(sourceFile, branchFile);
-			const result = await rebind({ cwd, sessionFile: branchFile });
-			options.markListed?.(result.conversation.id);
+			await rebind({ cwd, sessionFile: branchFile });
 			notice(
 				"info",
 				"🌱 已派生新分支会话并自动切换（原对话保持不变）",

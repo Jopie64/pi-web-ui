@@ -1703,6 +1703,7 @@ export class QqBotBridge {
 				if (["default", "默认", "clear", "reset"].includes(args.toLowerCase())) {
 					if (!(await this.resetAuthorSession(authorId, replyTarget, cfg))) return true;
 					this.userModels.delete(authorId);
+					this.scheduleSavePeers();
 					await this.replyMessage(replyTarget, "🤖 已恢复跟随全局默认模型。\n✨ 已新开一条会话（标题不变）。").catch(
 						() => {},
 					);
@@ -1748,6 +1749,7 @@ export class QqBotBridge {
 				if (["default", "默认", "clear", "reset"].includes(args.toLowerCase())) {
 					if (!(await this.resetAuthorSession(authorId, replyTarget, cfg))) return true;
 					this.userThinkingLevels.delete(authorId);
+					this.scheduleSavePeers();
 					await this.replyMessage(
 						replyTarget,
 						"🧠 已恢复跟随全局思考强度设置。\n✨ 已新开一条会话（标题不变）。",
@@ -2134,7 +2136,11 @@ export class QqBotBridge {
 
 				const rawText = run.accumulatedText || "";
 				const cleanText = stripInternalMarkers(rawText);
-				const finalText = cleanText || "✅ 任务已完成（无文本输出）。";
+				const finalText = this.formatRunReply(cleanText, ev);
+				if (ev.stopReason === "error" || ev.isError === true) {
+					const reason = String(ev.errorMessage || "").trim();
+					this.log("warn", `QQ run failed: ${reason ? reason.slice(0, 500) : "无文本输出"}`);
+				}
 
 				const targetConvId = run.canonicalId || convId;
 				this.recordRecentChat(targetConvId, run.authorId, { assistantText: finalText });
@@ -2247,9 +2253,34 @@ export class QqBotBridge {
 			.join("\n");
 	}
 
+	/**
+	 * 把一轮的结局翻成给用户看的话。
+	 *
+	 * `run_end` 现在带结局（`stopReason` / `errorMessage` / `isError`）：失败轮（比如模型 403）正文是空的，
+	 * 以前和「正常完成但没正文」长得一模一样，于是回出去的是「✅ 任务已完成（无文本输出）」——用户以为成了。
+	 */
+	formatRunReply(cleanText, ev = {}) {
+		const reason = String(ev.errorMessage || "").trim();
+		const failed = ev.stopReason === "error" || ev.isError === true;
+		const aborted = ev.stopReason === "aborted" || ev.stopReason === "user_interrupt";
+		if (failed) {
+			const brief = reason.length > 500 ? `${reason.slice(0, 500)}…` : reason;
+			const note = `❌ 任务执行失败${brief ? `：${brief}` : "（无文本输出）"}`;
+			return cleanText ? `${cleanText}\n\n${note}` : note;
+		}
+		if (cleanText) return cleanText;
+		if (aborted) return "⏹️ 任务已停止。";
+		return "✅ 任务已完成（无文本输出）。";
+	}
+
 	formatRunEndNotification(conversationId, { task, assistantText, stopReason, durationSec } = {}) {
 		const isAborted = stopReason === "aborted" || stopReason === "user_interrupt";
-		const statusLine = isAborted ? "⚠️ 【AI 任务已中止】" : "✅ 【AI 任务已完成】";
+		const isFailed = stopReason === "error";
+		const statusLine = isAborted
+			? "⚠️ 【AI 任务已中止】"
+			: isFailed
+				? "❌ 【AI 任务执行失败】"
+				: "✅ 【AI 任务已完成】";
 		const durLine = durationSec ? `⏱️ 耗时：${durationSec} 秒` : "";
 
 		const cleanText = stripInternalMarkers(assistantText);
@@ -2257,7 +2288,7 @@ export class QqBotBridge {
 		if (cleanText) {
 			const snippet = cleanText.length > 200 ? `${cleanText.slice(0, 197)}…` : cleanText;
 			summaryLine = `📝 结果摘要：\n${snippet}`;
-		} else if (!isAborted) {
+		} else if (!isAborted && !isFailed) {
 			summaryLine = "📝 任务已顺利执行完毕。";
 		}
 
@@ -2296,7 +2327,7 @@ export function mergeSavedSecrets(incoming, prev = {}, savedSecrets = {}) {
 	return out;
 }
 
-export const VERSION = "0.6.3";
+export const VERSION = "0.6.6";
 
 /**
  * 扫码绑定 = 你本人给这台机器授权：把扫码者的 openid 写进白名单。

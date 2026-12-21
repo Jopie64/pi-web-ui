@@ -512,6 +512,7 @@ export const MessageList = memo(function MessageList({
 		handleWheel,
 		handleTouchStart,
 		handleTouchMove,
+		handleTouchEnd,
 		handlePointerDown,
 		onScroll,
 	} = useChatScroll({
@@ -613,6 +614,8 @@ export const MessageList = memo(function MessageList({
 				onWheel={handleWheel}
 				onTouchStart={handleTouchStart}
 				onTouchMove={handleTouchMove}
+				onTouchEnd={handleTouchEnd}
+				onTouchCancel={handleTouchEnd}
 				onPointerDown={handlePointerDown}
 			>
 				{state.messages.length === 0 &&

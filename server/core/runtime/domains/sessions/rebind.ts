@@ -37,12 +37,6 @@ export interface RebindContext {
 	 */
 	shouldRetainPrevious?(conversation: Conversation): boolean;
 	/**
-	 * 被保留的旧对话要记进运行列表（老 `displaceActive` 里的 `conv.listed = true`）：
-	 * 少了这一笔，它这一轮跑完就再也不会出现在运行列表里（`inRunningList` 只认 listed / 在跑 / 钉住）。
-	 * 缺省 = 只保留、不列入。
-	 */
-	markListed?(conversationId: ConversationId): void;
-	/**
 	 * 消息已受理、这一轮还没真正开始（老 `conv.promptInFlight`）：运行时在 `feedTurn` 的 `ensure` 窗口里记住它。
 	 * 保留的对话正处于这个窗口时，腾位会说明一声（老 `displaceActive` 的 info notice）。
 	 */
@@ -101,7 +95,7 @@ function retire(conversation: Conversation): void {
  */
 export type DisplaceContext = Pick<
 	RebindContext,
-	"registry" | "sessions" | "shouldRetainPrevious" | "markListed" | "markPrompted" | "notice" | "inFlight"
+	"registry" | "sessions" | "shouldRetainPrevious" | "markPrompted" | "notice" | "inFlight"
 >;
 
 /**
@@ -113,8 +107,6 @@ export type DisplaceContext = Pick<
  */
 export function displacePrevious(ctx: DisplaceContext, conversation: Conversation): boolean {
 	if (ctx.shouldRetainPrevious?.(conversation) === true) {
-		// 保留 = 会话一个字节都不动 + 继续占运行列表一行（老 `conv.listed = true`）。
-		ctx.markListed?.(conversation.id);
 		// 老 `displaceActive` 在同一处还解释了一句：消息刚受理、还没开始流式，所以先不换。
 		// 没有这句，用户会觉得「点了切对话却没切」——它不改变任何状态。
 		if (ctx.inFlight?.(conversation) === true && conversation.phase !== "running") {

@@ -131,7 +131,9 @@ export class ConversationOrder {
 		const known = [
 			...new Set(candidates.filter((entry) => !sessionId || !entry.sessionId || entry.sessionId === sessionId)),
 		].sort((a, b) => a.key - b.key);
-		const orderedAt = target.editedAt ?? target.modified ?? Date.now();
+		// 排序时间只认「开始对话/用户消息时间」（`editedAt`）；仅有磁盘路径而缺 `editedAt` 的旧/CLI 会话才回落 `modified`。
+		const edited = target.editedAt ?? (target.path ? target.modified : undefined);
+		const orderedAt = edited ?? 0;
 		const position: Position = known[0] ?? { key: this.nextKey++, orderedAt, promoted: 0 };
 		if (position.promoted === 0 && this.persistedPromoted.size > 0) {
 			for (const key of aliases) {
@@ -140,10 +142,6 @@ export class ConversationOrder {
 			}
 		}
 		if (sessionId) position.sessionId = sessionId;
-		// **排序键只接受「用户创作时间」**（`editedAt`，老引擎回落 `modified`）：`modified` 在会话摘要里是
-		// 「最近活动」，引擎输出 / 工具结果 / 回合收尾都会把它推高 —— 多个对话同时跑时，按它排序就是
-		// 「谁刚吐了一段谁跳到最上面」，用户来回切换时会看到左栏自己重排。
-		const edited = target.editedAt ?? target.modified;
 		if (edited != null) {
 			if ((!this.initialized.has(scope) && position.promoted === 0) || edited > position.orderedAt) {
 				position.orderedAt = edited;

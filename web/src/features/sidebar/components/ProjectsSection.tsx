@@ -681,6 +681,7 @@ export function ProjectsSection({
 								const shouldMountChildren =
 									!isCollapsed ||
 									pRunningRows.length > 0 ||
+									hasRunning ||
 									hasUnread ||
 									projectActive ||
 									hasPinnedHistory ||
@@ -997,7 +998,7 @@ export function ProjectsSection({
 													</div>
 												</div>
 
-												{isCollapsed && hasHistory && (pRunningRows.length > 0 || hasUnread) && (
+												{isCollapsed && hasHistory && (pRunningRows.length > 0 || hasRunning || hasUnread) && (
 													<button
 														type="button"
 														className="lp-collapsed-history-tip"

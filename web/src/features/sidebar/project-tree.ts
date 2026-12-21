@@ -269,6 +269,7 @@ function ownsOpenRow(source: ProjectRowSource, c: RowConv): boolean {
 			completionPending: c.completionPending,
 			hasQuestion: Boolean(c.hasQuestion),
 			isSubagent: c.isSubagent,
+			subagentChild: c.subagentChild,
 			pinned: c.pinned,
 			isEphemeral: c.isEphemeral,
 			nativeCli: c.nativeCli,
@@ -593,26 +594,31 @@ export function buildProjectBlocks(
 /** 项目头部的两个计数：真的在跑的有几条、未读有几条（未读与「在跑」互斥）。 */
 export function countProjectActivity(input: {
 	rows: ConvRowItem[];
+	pConvsAll: RowConv[];
 	openRowConvs: RowConv[];
 	idleSessions: SessionSummary[];
 	checkUnread: CheckUnread;
 }): { actuallyRunning: number; unread: number } {
-	// 折叠子代理时 pRunningRows 里看不到被折叠的行；「在跑」计数必须按合并会话算，折叠不影响计数。
-	const actuallyRunning = input.openRowConvs.filter(
-		(c) =>
-			c.isStreaming ||
-			c.hasQuestion ||
-			c.completionPending ||
-			Boolean(c.nativeCli && nativeCliRowState(c.nativeCli, c.error) === "busy"),
-	).length;
+	// 运行态对话可能统一归在历史行里（`rowKind: "history"`），因此「在跑」计数直接看项目内全部运行态会话。
+	const isConvRunning = (c: RowConv) =>
+		c.isStreaming ||
+		c.hasQuestion ||
+		c.completionPending ||
+		Boolean(c.nativeCli && nativeCliRowState(c.nativeCli, c.error) === "busy");
+	const actuallyRunning = input.pConvsAll.filter(isConvRunning).length;
+	const activeRunningKeys = new SessionIdentityIndex<true>();
+	for (const c of input.pConvsAll) {
+		if (c.isStreaming || c.completionPending) activeRunningKeys.add(c, true);
+	}
 	const unreadRunning = input.openRowConvs.filter(
 		(c) =>
 			!c.isStreaming &&
 			!c.completionPending &&
 			input.checkUnread({ id: c.id, sessionId: c.sessionId, sessionFile: c.sessionFile }),
 	).length;
-	const unreadHistory = input.idleSessions.filter((s) =>
-		input.checkUnread({ sessionId: s.sessionId, sessionFile: s.path, path: s.path }),
+	const unreadHistory = input.idleSessions.filter(
+		(s) =>
+			!activeRunningKeys.has(s) && input.checkUnread({ sessionId: s.sessionId, sessionFile: s.path, path: s.path }),
 	).length;
 	return { actuallyRunning, unread: unreadRunning + unreadHistory };
 }
@@ -702,6 +708,7 @@ export function buildProjectTreeModel({
 		const { openRowConvs, pRunningRows, idleSessions } = resolveProjectRows(source);
 		const { actuallyRunning, unread } = countProjectActivity({
 			rows: pRunningRows,
+			pConvsAll: source.pConvsAll,
 			openRowConvs,
 			idleSessions,
 			checkUnread,

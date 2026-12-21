@@ -157,10 +157,9 @@ export interface ConversationFrameFact {
 	botName?: string;
 }
 
-/** 运行列表的内存态（老树 `conv.pinned` / `conv.listed`）：由 `domains/sessions/pins` 合流后交进来。 */
+/** 运行列表的内存态（老树 `conv.pinned`）：由 `domains/sessions/pins` 合流后交进来。 */
 export interface ConversationFrameState {
 	pinned: boolean;
-	listed: boolean;
 }
 
 export interface ConversationsFrameInput {
@@ -175,15 +174,14 @@ export interface ConversationsFrameInput {
 }
 
 /**
- * 运行列表的入选判定（老 `shownInRunningList`）：钉住 / 已列入 / 在生成或等你回话，
- * 或「就是当前对话且已经有内容」。**入选与行归属是两件事**：行归属仍只由 `conversationRowKind` 裁定。
+ * 运行列表的入选判定：仅保留需要向客户端传递实时状态或尚未落盘的对话，
+ * 不再维护「打开列表（listed）」语义。
  */
-function inRunningList(fact: ConversationFrameFact, state: ConversationFrameState, activeId: string): boolean {
-	if (state.pinned || state.listed) return true;
-	// 临时对话是用户显式开的「草稿对话」：老实现里它在切换时被保留并记成 `listed`（`displaceActive`），
-	// 所以切走之后也继续占一行，直到转正（有转录）或被关掉。
+function inRunningList(fact: ConversationFrameFact, _state: ConversationFrameState, activeId: string): boolean {
+	// 临时对话是用户显式开的「草稿对话」：切走之后也继续占一行，直到转正（有转录）或被关掉。
 	if (fact.isEphemeral) return true;
 	if (fact.isStreaming || fact.completionPending || fact.hasQuestion) return true;
+	if (fact.nativeCli) return true;
 	// 一次性子代理固定占一行（它不会有历史行）；`parentId` 是树边，不靠它出行。
 	if (fact.kind === "subagent") return true;
 	// 带家谱的持久子会话（`child` + `parentId`）也固定占一行：落盘了但仍挂在父对话下面，
@@ -192,6 +190,8 @@ function inRunningList(fact: ConversationFrameFact, state: ConversationFrameStat
 	// 挂着跨引擎子代理的父对话：也固定占一行（子行在别的引擎的会话表里，父行不能被历史行顶掉）。
 	if (fact.externalSubagentParent === true) return true;
 	if (fact.id !== activeId) return false;
+	// 新开的空白对话（尚未落盘）在当前激活时暂占一行
+	if (!fact.sessionFile) return true;
 	if (fact.botId) return true;
 	if (fact.title !== DEFAULT_CONV_TITLE) return true;
 	return fact.messageCount > 0;
@@ -250,7 +250,7 @@ function summaryOfConversation(
  * 没内容也得占一行，那一行用 `forceOpen` 强制 `open`）。
  */
 export function buildConversationsFrame(input: ConversationsFrameInput): ServerMessage {
-	const stateOf = (id: string): ConversationFrameState => input.stateOf?.(id) ?? { pinned: false, listed: false };
+	const stateOf = (id: string): ConversationFrameState => input.stateOf?.(id) ?? { pinned: false };
 	const visible = new Set<string>();
 	const parents = new Set<string>();
 	for (const fact of input.conversations) {

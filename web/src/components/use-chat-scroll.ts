@@ -54,6 +54,7 @@ export interface UseChatScrollReturn {
 	handleWheel: (e: React.WheelEvent<HTMLDivElement>) => void;
 	handleTouchStart: (e: React.TouchEvent<HTMLDivElement>) => void;
 	handleTouchMove: (e: React.TouchEvent<HTMLDivElement>) => void;
+	handleTouchEnd: () => void;
 	handlePointerDown: (e: React.PointerEvent<HTMLDivElement>) => void;
 	onScroll: () => void;
 }
@@ -98,7 +99,9 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 	const userUpwardGestureTimeRef = useRef(0);
 	const isPointerDownRef = useRef(false);
 	const middleDownRef = useRef(false);
-	const touchStartYRef = useRef(0);
+	const touchActiveRef = useRef(false);
+	const lastTouchYRef = useRef(0);
+	const lastTouchEndTimeRef = useRef(0);
 
 	const scrollTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 	const clearScrollTimers = useCallback(() => {
@@ -165,14 +168,15 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 	loadEarlierRef.current = loadEarlier;
 
 	const maybePreloadEarlier = useCallback(
-		(isMovingUp: boolean) => {
+		(isMovingUp: boolean, metrics?: { scrollTop: number; scrollHeight: number; clientHeight: number }) => {
+			if (!hasEarlierRef.current || !isMovingUp) return;
 			const el = scrollRef.current;
-			if (!el) return;
+			if (!el && !metrics) return;
 			if (
 				shouldPreloadEarlier({
-					scrollTop: el.scrollTop,
-					scrollHeight: el.scrollHeight,
-					clientHeight: el.clientHeight,
+					scrollTop: metrics ? metrics.scrollTop : el!.scrollTop,
+					scrollHeight: metrics ? metrics.scrollHeight : el!.scrollHeight,
+					clientHeight: metrics ? metrics.clientHeight : el!.clientHeight,
 					hasEarlier: hasEarlierRef.current,
 					isMovingUp,
 				})
@@ -211,30 +215,35 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 
 	const handleTouchStart = useCallback((e: React.TouchEvent<HTMLDivElement>) => {
 		if (e.touches.length > 0) {
-			touchStartYRef.current = e.touches[0].clientY;
+			touchActiveRef.current = true;
+			lastTouchYRef.current = e.touches[0].clientY;
 		}
 	}, []);
 
 	const handleTouchMove = useCallback(
 		(e: React.TouchEvent<HTMLDivElement>) => {
-			if (e.touches.length > 0) {
-				const deltaY = e.touches[0].clientY - touchStartYRef.current;
-				if (deltaY > 8) {
+			if (e.touches.length === 0) return;
+			const y = e.touches[0].clientY;
+			const deltaY = y - lastTouchYRef.current;
+			lastTouchYRef.current = y;
+			if (deltaY > 2) {
+				// Finger moved down -> scrolling UP toward older messages.
+				userUpwardGestureTimeRef.current = Date.now();
+				if (stickRef.current || !escapedRef.current) {
 					disengageStick();
-					maybePreloadEarlier(true);
-				} else if (deltaY < -8) {
-					userUpwardGestureTimeRef.current = 0;
-					const el = scrollRef.current;
-					if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 96) {
-						escapedRef.current = false;
-						stickRef.current = true;
-						setStickBottom(true);
-					}
 				}
+			} else if (deltaY < -4) {
+				// Finger moved up -> scrolling DOWN toward bottom; let onScroll re-stick at nearBottom.
+				userUpwardGestureTimeRef.current = 0;
 			}
 		},
-		[disengageStick, maybePreloadEarlier, scrollRef],
+		[disengageStick],
 	);
+
+	const handleTouchEnd = useCallback(() => {
+		touchActiveRef.current = false;
+		lastTouchEndTimeRef.current = Date.now();
+	}, []);
 
 	const handlePointerDown = useCallback(
 		(e: React.PointerEvent<HTMLDivElement>) => {
@@ -297,21 +306,31 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 	const onScroll = useCallback(() => {
 		const el = scrollRef.current;
 		if (!el || !activeRef.current) return;
-		const dSt = el.scrollTop - prevStRef.current;
-		const dSh = el.scrollHeight - prevScrollHeightRef.current;
-		prevStRef.current = el.scrollTop;
-		savedScrollTopRef.current = el.scrollTop;
-		prevScrollHeightRef.current = el.scrollHeight;
-		const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 36;
-		const programmatic = Date.now() < progUntilRef.current;
+		const st = el.scrollTop;
+		const sh = el.scrollHeight;
+		const ch = el.clientHeight;
+		const dSt = st - prevStRef.current;
+		const dSh = sh - prevScrollHeightRef.current;
+		prevStRef.current = st;
+		savedScrollTopRef.current = st;
+		prevScrollHeightRef.current = sh;
+		const nearBottom = sh - st - ch < 36;
+		const now = Date.now();
+		const programmatic = now < progUntilRef.current;
 
 		if (middleDownRef.current && dSt < 0) {
-			userUpwardGestureTimeRef.current = Date.now();
+			userUpwardGestureTimeRef.current = now;
 			disengageStick();
 		}
 
+		const recentTouch = touchActiveRef.current || now - lastTouchEndTimeRef.current < 2500;
+		if (!programmatic && recentTouch && dSt < 0 && dSh >= 0) {
+			userUpwardGestureTimeRef.current = now;
+		}
+
 		const hasUserUpwardIntent =
-			Date.now() - userUpwardGestureTimeRef.current < 800 ||
+			now - userUpwardGestureTimeRef.current < 800 ||
+			(recentTouch && dSt < 0) ||
 			(isPointerDownRef.current && dSt < 0) ||
 			middleDownRef.current;
 
@@ -338,15 +357,17 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 			pinToBottom();
 		}
 
-		if (!programmatic && !hasUserUpwardIntent) {
-			if (dSt < 0) {
-			} else if (nearBottom && (dSt > 0 || !escapedRef.current)) {
+		if (!programmatic) {
+			if (dSt < 0 && !nearBottom && dSh >= 0 && (hasUserUpwardIntent || recentTouch)) {
+				escapedRef.current = true;
+				stickRef.current = false;
+			} else if (!hasUserUpwardIntent && nearBottom && (dSt > 0 || !escapedRef.current)) {
 				stickRef.current = true;
 				escapedRef.current = false;
 			}
 		}
-		const isMovingUp = dSt < 0 || Date.now() - userUpwardGestureTimeRef.current < 800;
-		maybePreloadEarlier(isMovingUp);
+		const isMovingUp = dSt < 0 || hasUserUpwardIntent;
+		maybePreloadEarlier(isMovingUp, { scrollTop: st, scrollHeight: sh, clientHeight: ch });
 		setStickBottom((prev) => (prev !== stickRef.current ? stickRef.current : prev));
 	}, [pinToBottom, disengageStick, maybePreloadEarlier, scrollRef]);
 
@@ -476,11 +497,15 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 			const h = el.clientHeight;
 			const grew = h - prevH;
 			prevH = h;
-			if (grew > 0) el.scrollTop = Math.min(el.scrollTop, el.scrollHeight - el.clientHeight);
+			if (grew > 0) {
+				el.scrollTop = Math.min(el.scrollTop, el.scrollHeight - el.clientHeight);
+			} else if (grew < 0 && stickRef.current && !escapedRef.current) {
+				pinToBottom();
+			}
 		});
 		ro.observe(el);
 		return () => ro.disconnect();
-	}, [scrollRef]);
+	}, [pinToBottom, scrollRef]);
 
 	useEffect(() => {
 		const el = scrollRef.current;
@@ -553,6 +578,7 @@ export function useChatScroll(opts: UseChatScrollOptions): UseChatScrollReturn {
 		handleWheel,
 		handleTouchStart,
 		handleTouchMove,
+		handleTouchEnd,
 		handlePointerDown,
 		onScroll,
 	};

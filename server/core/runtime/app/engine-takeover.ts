@@ -176,7 +176,6 @@ export async function executeTakeOverConversation(
 				c.meta.clientId = target.options.clientId;
 				target.registry.add(c);
 				inserted.add(c);
-				target.surface().conversations().markListed(newId);
 				if (source.options.sessions && target.options.sessions) {
 					target.options.sessions.transferFrom(source.options.sessions, oldId, newId);
 				}
@@ -193,7 +192,6 @@ export async function executeTakeOverConversation(
 			const mainNewId = fixId(convId);
 			target.registry.activate(mainNewId);
 			target.publisher.switchConversation(mainNewId);
-			target.surface().conversations().markListed(mainNewId);
 			target.pushConversations();
 			target.publisher.flush({ forceFull: true });
 			target.pushQuestionQueue();
