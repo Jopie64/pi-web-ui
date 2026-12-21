@@ -601,14 +601,6 @@ const bootThemeCatalogDisabled = !BOOT_THEME_CATALOG_URL || /^(0|off|false|no)$/
 // 「在文件管理器中显示」用哪个管理器：服务级系统集成配置（不是 per-client 设置），
 // 存 `<dataDir>/file-manager.json`；没有配置就回自动探测到的那个，供设置页回显。
 
-app.get("/api/conversation-order", (_req, res) => {
-	res.json(sharedStateStore.getConversationOrder());
-});
-app.put("/api/conversation-order", (req, res) => {
-	const body = (req.body ?? {}) as { version?: number; entries?: [string, number][] };
-	res.json(sharedStateStore.mergeConversationOrder(body));
-});
-
 mountHttpAssetsRoutes({
 	app,
 	dataDir: DATA_DIR,
@@ -619,6 +611,7 @@ mountHttpAssetsRoutes({
 	officialThemeCatalogUrl: OFFICIAL_THEME_CATALOG_URL,
 	localeBaseUrl: LOCALE_BASE_URL,
 	appVersion,
+	sharedStateStore,
 });
 
 mountHttpPluginsRoutes({

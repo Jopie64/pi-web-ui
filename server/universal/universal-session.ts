@@ -1,6 +1,5 @@
 import { captureQuickAskConversation } from "../quick-ask-context.js";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import {} from "../../shared/data-dir.js";
 import { isDefaultConversationTitle } from "../../shared/conversation-rows.js";
 import type { DispatchSession, TerminalManagerLike } from "../engine-service.js";
@@ -28,7 +27,6 @@ import { PlanStore } from "../core/runtime/domains/goals/plan-store.js";
 import { FilesService } from "../files-service.js";
 import {} from "../payload-limits.js";
 import { TerminalManager, makePersistentTerminalTools } from "../terminals.js";
-import { backgroundToolFace } from "../bg-tasks/index.js";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { type BackgroundPanel } from "../background-panel.js";
 import {} from "../background-task-service.js";
@@ -79,7 +77,15 @@ import {} from "./drivers/claude-acp-driver.js";
 import {} from "./drivers/codex-catalog.js";
 import type { UniversalSessionStore } from "./session-store.js";
 import type { UniversalConversation, UniversalConversationStats } from "./universal-types.js";
-import { buildRebuiltContext, makeTurnErrorMessage, planTurnOpen, type ActiveUniversalTurn } from "./turn-plan.js";
+import { buildRebuiltContext, planTurnOpen, type ActiveUniversalTurn } from "./turn-plan.js";
+import {
+	abortUniversalConversation,
+	attachUniversalTurnError,
+	emitUniversalDelta,
+	guardUniversalSink,
+	settleUniversalTranscript,
+	type TurnAbortHost,
+} from "./turn-abort.js";
 import { continueUniversalTurn, handleActiveTurnInput, type UniversalTurnRunHost } from "./turn-run.js";
 import { deleteUniversalMessage, type TranscriptEditHost } from "./transcript-edits.js";
 import {
@@ -93,7 +99,6 @@ import { messageTextWithQuotes } from "../../shared/text-quote.js";
 import { DEFAULT_UNIVERSAL_CAPABILITIES } from "../engine-capabilities.js";
 import { SandboxManager } from "../sandbox-service.js";
 import { assertEngineWorkspaceSupported } from "../sandbox-engines.js";
-import { getWorktreeContext, removeWorktree } from "../worktree-service.js";
 import { MarkerService } from "../marker-service.js";
 import type { PageCallRequest, PageCallResult } from "../core/runtime/browser-page-tool.js";
 import type { PhoneCallRequest, PhoneCallResult } from "../core/runtime/contracts/phone.js";
@@ -165,17 +170,14 @@ import {
 	updateUniversalPlanMarkdown,
 	updateUniversalPlanStep,
 } from "./plan-ops.js";
-import { bridgeToolContext, buildKeelHostTools } from "../tool-bridge-host.js";
-import { getSharedMemoryService } from "../memory/index.js";
+import { bridgeToolContext } from "../tool-bridge-host.js";
 import type { AskUserPort } from "../core/runtime/adapters/tools/ask-question.js";
 import { type AskUserWaiter } from "../core/runtime/domains/interactions/index.js";
 import type { QuestionResult } from "../core/runtime/pending-question.js";
-import { collectToolBridgeCandidates, selectToolBridgeCandidates } from "../tool-bridge-inventory.js";
-import { isToolBridgeEngineId, resolveToolBridgeConfig } from "../tool-bridge-settings.js";
-import { isInternalMcpToolEligible, type InternalMcpToolDef } from "./internal-mcp.js";
+import { isToolBridgeEngineId } from "../tool-bridge-settings.js";
+import { type InternalMcpToolDef } from "./internal-mcp.js";
 import { SlashCommandsService, parseSlash } from "../slash-commands.js";
-import { discoverDiskSkills, type DiscoveredSkill } from "../skill-discovery.js";
-import type { SkillCatalogEntry } from "../skill-tool.js";
+import { type DiscoveredSkill } from "../skill-discovery.js";
 import { SentHistoryRows } from "./history-rows.js";
 import type { SchedulerStore } from "../scheduler-tasks.js";
 import type { ClaimStore } from "../claim-store.js";
@@ -189,27 +191,57 @@ import type {
 } from "../plugins.js";
 import { getAppVersion } from "../pkg-info.js";
 import { type UpdateChecker } from "../update-service.js";
-import { createQueuedEntry, removeQueuedEntry, toQueuedPromptItems } from "../queue-utils.js";
+import { createQueuedEntry, removeQueuedEntry } from "../queue-utils.js";
 import { SubagentTemplatesStore } from "../subagent-templates.js";
 import { type SubagentToolHost, type SubagentSnapshot } from "../subagents.js";
 import { type SubagentNotices } from "../subagent-notices.js";
-import { contextUsagePercent, type ContextWindowSource } from "../core/runtime/context-usage-percent.js";
+import { type ContextWindowSource } from "../core/runtime/context-usage-percent.js";
 import { THINKING_LEVELS } from "../../shared/thinking-levels.js";
 import { delegateNoticeText } from "../core/runtime/delegate-mode.js";
 import { delegateCompletionNotice, dispatchToDelegate } from "./delegate-dispatch.js";
 import { planModeNoticeText } from "../core/runtime/plan-mode.js";
 import type { DriverFactory } from "./universal-service.js";
 import { type ServerLang } from "../i18n.js";
-import { fetchRemoteSkillMarket, fetchRemoteSkillContent, fetchRemoteMcpMarket } from "../market-service.js";
+import {
+	fetchUniversalMcpMarket,
+	fetchUniversalSkillContent,
+	fetchUniversalSkillMarket,
+	type MarketOpsHost,
+} from "./market-ops.js";
+import {
+	collectSessionSkills,
+	listSlashModels,
+	reloadUniversalResources,
+	type SessionResourcesHost,
+} from "./session-resources.js";
+import {
+	refreshUniversalWorktreeInfo,
+	removeUniversalWorktree,
+	setUniversalCwd,
+	setUniversalWorkspaceRoots,
+	type WorkspaceOpsHost,
+} from "./workspace-ops.js";
 import {
 	exportPresetVia,
 	importPresetVia,
 	importPresetFromUrlVia,
 	pushPresetCatalogVia,
 	sharePresetVia,
-	sanitizePresetSettings,
 	type PresetSharePort,
 } from "../preset-share.js";
+import {
+	applyUniversalPreset,
+	createPresetSharePort,
+	deleteUniversalPreset,
+	saveUniversalPreset,
+	type PresetOpsHost,
+} from "./preset-ops.js";
+import {
+	buildInternalMcpTools as buildSessionInternalMcpTools,
+	toolBridgeCandidates as collectSessionToolBridgeCandidates,
+	type SessionToolBridgeHost,
+} from "./session-tool-bridge.js";
+import { buildUniversalSnapshotState } from "./snapshot-projection.js";
 import {
 	bootstrapUniversalSession,
 	composeUniversalSession,
@@ -776,98 +808,39 @@ export class UniversalSession implements DispatchSession {
 	private nextSnapshotState(): UiState {
 		this.rev++;
 		this.version++;
-
 		const conv = this.activeConv;
-		const curModel = this.resolveCurrentModelInfo();
-		const ctxMeta = this.resolveCurrentModelContextMeta();
-		const win = ctxMeta.contextWindow;
-		const convStats = conv.stats ?? {
-			tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-			cost: 0,
-			contextUsage: { tokens: null, contextWindow: win, percent: null, contextWindowSource: ctxMeta.source },
-		};
-		// 出帧这一层只做「换成当前模型的窗口」：窗口来源在 `applyContextUsage` 落过一次，百分比走单源算法。
-		const contextUsage = {
-			...convStats.contextUsage,
-			contextWindow: win,
-			contextWindowSource: convStats.contextUsage.contextWindowSource ?? ctxMeta.source,
-			percent: contextUsagePercent(convStats.contextUsage.tokens, win),
-		};
-		// 帧里的 `messages` 必须是**出帧那一刻**的快照（`conv.messages` 会继续长，模块外可能延后序列化）。
 		const activeTurn = this.activeTurns.get(conv.id);
-		const messages =
-			activeTurn && activeTurn.pendingToolResults.length > 0
-				? [...conv.messages, ...activeTurn.pendingToolResults]
-				: [...conv.messages];
-		const pendingQuestion = this.askWaiter.pendingForSnapshot(conv.id)[0];
-		const state: UiState = {
+		return buildUniversalSnapshotState({
 			clientId: this.clientId,
 			cwd: this.cwd,
-			sessionId: conv.id,
-			sessionFile: conv.id,
-			conversationId: conv.id,
 			rev: this.rev,
-			messages,
-			streamingMessage: activeTurn?.streamingMessage ?? null,
-			isStreaming: Boolean(activeTurn),
-			turnTiming: conv.turnTiming ?? null,
-			compaction: activeTurn?.compaction
-				? { reason: activeTurn.compaction.reason, startedAt: activeTurn.compaction.startedAt }
-				: null,
-			isEphemeral: Boolean(conv.isEphemeral),
-			readOnly: Boolean(conv.subagentReadOnly),
-			draft: this.sessionDrafts.get(conv.id) ?? null,
-			model: {
-				id: curModel.id,
-				name: curModel.name,
-				provider: curModel.provider,
-				vision: curModel.vision,
-			},
+			version: this.version,
+			conversation: conv,
+			activeTurn,
+			modelInfo: this.resolveCurrentModelInfo(),
+			contextMeta: this.resolveCurrentModelContextMeta(),
 			thinkingLevel: this.thinkingLevel,
 			availableThinkingLevels:
 				typeof this.driver.getSupportedThinkingLevels === "function"
 					? this.driver.getSupportedThinkingLevels(this.currentModel)
 					: [...THINKING_LEVELS],
-			queue: {
-				steering: activeTurn?.steeringQueue.map((q) => q.text) ?? [],
-				followUp: activeTurn?.followUpQueue.map((q) => q.text) ?? [],
-				entries: {
-					steering: toQueuedPromptItems(activeTurn?.steeringQueue ?? []),
-					followUp: toQueuedPromptItems(activeTurn?.followUpQueue ?? []),
-				},
-			},
-			tools: [],
-			version: this.version,
+			draft: this.sessionDrafts.get(conv.id) ?? null,
 			engineCapabilities: this.engineCapabilities(),
 			sandbox: this.sandboxes.getByCwd(this.cwd) ?? null,
 			worktree: this.worktreeInfo,
 			workspaceRoots: this.stateStore?.getWorkspaceRoots(this.clientId, this.cwd) ?? [],
 			actionSuggestions: this.markerSvc.getActionSuggestions(conv.id) ?? null,
 			plan: this.planStore.getPlan(conv.id, conv.id),
-			planMode: conv.planMode === true,
-			delegateMode: conv.delegateMode === true,
-			delegateConvId: conv.delegateConvId ?? null,
-			pendingQuestion: pendingQuestion
-				? { ...pendingQuestion, conversationId: conv.id, conversationTitle: conv.title }
-				: null,
+			pendingQuestion: this.askWaiter.pendingForSnapshot(conv.id)[0],
 			pendingApprovals: this.pendingApprovalsForSnapshot(conv.id),
-			subagentHandoffs: this.subagentRuntime.handoffs().length > 0 ? [...this.subagentRuntime.handoffs()] : undefined,
-			piConfigured: true,
-			piAgentInstalled: true,
+			subagentHandoffs: this.subagentRuntime.handoffs(),
 			modelDiscovery: (
 				this.driver as {
 					getDiscoveryState?: () =>
 						{ status: "ok" | "stale" | "error" | "empty"; updatedAt?: number; error?: string } | undefined;
 				}
 			).getDiscoveryState?.(),
-			stats: {
-				totalMessages: conv.messages.length,
-				tokens: convStats.tokens,
-				cost: convStats.cost,
-				contextUsage,
-			},
-		};
-		return state;
+		});
 	}
 
 	getCapabilities() {
@@ -1122,33 +1095,32 @@ export class UniversalSession implements DispatchSession {
 	 * 整条忽略那条消息里的 toolCall，它们就变成永远补不上的孤儿。推之前先 flush 本段，
 	 * 保证错误气泡排在本回合已吐内容与工具结果之后。
 	 */
+	private turnAbortHost(): TurnAbortHost {
+		return {
+			activeTurns: this.activeTurns,
+			conversationAborts: this.conversationAborts,
+			deltaSeqByConversation: this.deltaSeqByConversation,
+			store: this.store,
+			getCwd: () => this.cwd,
+			getCurrentModel: () => this.currentModel,
+			flushAssistantStretch: (t) => this.flushAssistantStretch(t),
+			denyPendingApprovals: (reason, convId) => this.denyPendingApprovals(reason, convId),
+			cancelQuestions: (convId, reason) => this.askWaiter.cancelConversation(convId, reason),
+			finalizeTurn: (t) => this.finalizeTurn(t),
+			emitNotice: (level, text, textEn) => this.emitNotice(level, text, textEn),
+			emitConversations: () => this.emitConversations(),
+			flushSnapshot: () => this.flushSnapshot(),
+			refreshSessions: () => this.refreshSessions(),
+			send: (msg) => this.send(msg),
+		};
+	}
+
 	private attachTurnError(turn: ActiveUniversalTurn, errText: string): void {
-		if (this.activeTurns.get(turn.conv.id) !== turn) return;
-		this.flushAssistantStretch(turn);
-		const now = Date.now();
-		turn.conv.messages.push(
-			makeTurnErrorMessage({
-				id: `a-${now}-${randomUUID().slice(0, 6)}`,
-				errText,
-				now,
-				model: this.currentModel,
-				...(turn.modelRetries ? { retries: turn.modelRetries } : {}),
-			}),
-		);
+		attachUniversalTurnError(this.turnAbortHost(), turn, errText);
 	}
 
 	private emitDelta(turn: ActiveUniversalTurn, assistantMessageEvent: { type: string; delta?: string }): void {
-		if (!turn.streamingMessage) return;
-		const seq = (this.deltaSeqByConversation.get(turn.conv.id) ?? 0) + 1;
-		this.deltaSeqByConversation.set(turn.conv.id, seq);
-		this.send({
-			type: "message_delta",
-			conversationId: turn.conv.id,
-			seq,
-			messageId: turn.streamingMessage.id,
-			usage: null,
-			assistantMessageEvent,
-		});
+		emitUniversalDelta(this.turnAbortHost(), turn, assistantMessageEvent);
 	}
 
 	private checkpointTurn(turn: ActiveUniversalTurn): void {
@@ -1238,25 +1210,7 @@ export class UniversalSession implements DispatchSession {
 	 * call's value, or async sink methods never resolve.
 	 */
 	private guardSink(sink: AgentEventSink, isCurrent: () => boolean, isReachable: () => boolean): AgentEventSink {
-		const reachableKeys = new Set<keyof AgentEventSink>([
-			"onSubagentSpawned",
-			"onSubagentMessage",
-			"onSubagentReset",
-			"onSubagentClosed",
-			"onApprovalRequest",
-			"onAskUserQuestions",
-		]);
-		return new Proxy(sink, {
-			get: (target, key: keyof AgentEventSink) => {
-				const value = target[key];
-				if (typeof value !== "function") return value;
-				const allowed = reachableKeys.has(key) ? isReachable : isCurrent;
-				return (...args: unknown[]) => {
-					if (!allowed()) return undefined;
-					return (value as (...args: unknown[]) => unknown).apply(target, args);
-				};
-			},
-		});
+		return guardUniversalSink(sink, isCurrent, isReachable);
 	}
 
 	/**
@@ -1298,28 +1252,7 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	private async abortConversation(conversationId: string): Promise<void> {
-		const existing = this.conversationAborts.get(conversationId);
-		if (existing) return existing;
-		const turn = this.activeTurns.get(conversationId);
-		if (!turn) return;
-		this.denyPendingApprovals("aborted", conversationId);
-		turn.abortController.abort();
-		this.askWaiter.cancelConversation(conversationId, "Generation stopped");
-		const aborting = Promise.resolve().then(async () => {
-			turn.steeringQueue.length = 0;
-			turn.followUpQueue.length = 0;
-			this.finalizeTurn(turn);
-			await turn.driver.abort();
-			this.emitNotice("info", "已停止生成", "Generation stopped");
-		});
-		this.conversationAborts.set(conversationId, aborting);
-		try {
-			await aborting;
-		} finally {
-			if (this.conversationAborts.get(conversationId) === aborting) {
-				this.conversationAborts.delete(conversationId);
-			}
-		}
+		return abortUniversalConversation(this.turnAbortHost(), conversationId);
 	}
 
 	async abort(): Promise<void> {
@@ -1337,15 +1270,7 @@ export class UniversalSession implements DispatchSession {
 
 	/** 改写转录后的统一收尾：落盘 → 通知前端 → 刷新历史。 */
 	private async settleTranscript(conv: UniversalConversation, resetDriver: boolean): Promise<void> {
-		if (resetDriver) {
-			conv.driverSessionId = undefined;
-			conv.pendingContextRebuild = conv.messages.length > 0;
-		}
-		conv.updatedAt = Date.now();
-		if (!conv.isEphemeral) await this.store.saveConversation(conv.cwd ?? this.cwd, conv);
-		this.emitConversations();
-		this.flushSnapshot();
-		void this.refreshSessions();
+		return settleUniversalTranscript(this.turnAbortHost(), conv, resetDriver);
 	}
 
 	private transcriptEditHost(): TranscriptEditHost {
@@ -1962,84 +1887,61 @@ export class UniversalSession implements DispatchSession {
 		setUniversalThinking(this.modelOpsHost(), level);
 	}
 
+	private workspaceOpsHost(): WorkspaceOpsHost {
+		return {
+			clientId: this.clientId,
+			engine: this.engine,
+			sandboxes: this.sandboxes,
+			store: this.store,
+			stateStore: this.stateStore,
+			conversations: this.conversations,
+			conversationDrivers: this.conversationDrivers,
+			getCwd: () => this.cwd,
+			setCwdValue: (path) => {
+				this.cwd = path;
+			},
+			getSwitchingProject: () => this.switchingProject,
+			setSwitchingProject: (switching) => {
+				this.switchingProject = switching;
+			},
+			bumpProjectGeneration: () => {
+				this.projectGeneration++;
+			},
+			getDriver: () => this.driver,
+			setDriver: (driver) => {
+				this.driver = driver;
+			},
+			freshDriver: (cwd) => this.freshDriver(cwd),
+			configureDriver: (driver) => this.configureDriver(driver),
+			stopAllSubagents: () => this.subagentRuntime.stopAll(),
+			activateConversation: (conv) => this.activateConversation(conv),
+			createEmptyConversation: (title, ephemeral) => this.createEmptyConversation(title, ephemeral),
+			refreshSessions: () => this.refreshSessions(),
+			pushProjects: () => this.pushProjects(),
+			getModelsListed: () => this.modelsListed,
+			getCurrentModel: () => this.currentModel,
+			isModelCompatible: (id) => this.isModelCompatible(id),
+			pickCompatibleFallbackModel: () => this.pickCompatibleFallbackModel(),
+			setModel: (id) => this.setModel(id),
+			setWorktreeInfo: (info) => {
+				this.worktreeInfo = info;
+			},
+			flushSnapshot: () => this.flushSnapshot(),
+			getLang: () => this.lang,
+			emitNotice: (level, text, textEn) => this.emitNotice(level, text, textEn),
+		};
+	}
+
 	async setCwd(path: string): Promise<void> {
-		assertEngineWorkspaceSupported(this.sandboxes, path, this.engine);
-		if (this.switchingProject) throw new Error("Workspace switch already in progress");
-		this.switchingProject = true;
-		try {
-			await this.subagentRuntime.stopAll();
-			const prevCwd = this.cwd;
-			for (const conv of this.conversations.values()) {
-				if (!conv.cwd) conv.cwd = prevCwd;
-			}
-			this.projectGeneration++;
-			this.cwd = path;
-			if ([...this.conversationDrivers.values()].includes(this.driver)) {
-				const template = this.freshDriver(path);
-				if (template && template !== this.driver) {
-					this.configureDriver(template);
-					this.driver = template;
-				}
-			}
-			this.driver.setCwd(path);
-
-			const existing = this.store.listConversations(this.cwd);
-			if (existing.length > 0) {
-				for (const conv of existing) {
-					if (!conv.cwd) conv.cwd = this.cwd;
-					if (!this.conversations.has(conv.id)) {
-						this.conversations.set(conv.id, conv);
-					}
-				}
-				this.activateConversation(this.conversations.get(existing[0].id) ?? existing[0]);
-			} else {
-				const inMemForCwd = Array.from(this.conversations.values()).filter(
-					(c) => normalizePathKey(c.cwd ?? this.cwd) === normalizePathKey(this.cwd),
-				);
-				if (inMemForCwd.length > 0) {
-					this.activateConversation(inMemForCwd[0]);
-				} else {
-					this.activateConversation(this.createEmptyConversation("新对话"));
-				}
-			}
-
-			await this.refreshSessions();
-			await this.refreshWorktreeInfo();
-			if (typeof this.stateStore?.remember === "function") {
-				this.stateStore.remember(this.clientId, path, { promote: false });
-			}
-			void this.pushProjects();
-			const savedModel =
-				this.stateStore?.getProjectModel(this.clientId, path, this.engine) ??
-				this.stateStore?.getDefaultModel(this.engine);
-			const targetModel =
-				savedModel && (!this.modelsListed || this.isModelCompatible(savedModel))
-					? savedModel
-					: this.modelsListed && !this.isModelCompatible(this.currentModel)
-						? this.pickCompatibleFallbackModel()
-						: undefined;
-			if (targetModel && targetModel !== this.currentModel) {
-				void this.setModel(targetModel).catch(() => {});
-			}
-			this.flushSnapshot();
-		} finally {
-			this.switchingProject = false;
-		}
+		return setUniversalCwd(this.workspaceOpsHost(), path);
 	}
 
 	async setWorkspaceRoots(roots?: string[]): Promise<void> {
-		if (this.stateStore) {
-			this.stateStore.saveWorkspaceRoots(this.clientId, this.cwd, roots ?? []);
-		}
-		this.flushSnapshot();
+		return setUniversalWorkspaceRoots(this.workspaceOpsHost(), roots);
 	}
 
 	async refreshWorktreeInfo(): Promise<void> {
-		const cwd = this.cwd;
-		const info = await getWorktreeContext(cwd);
-		if (this.cwd !== cwd) return;
-		this.worktreeInfo = info;
-		this.flushSnapshot();
+		return refreshUniversalWorktreeInfo(this.workspaceOpsHost());
 	}
 
 	private pageCallHost(): PageCallBridgeHost {
@@ -2091,122 +1993,39 @@ export class UniversalSession implements DispatchSession {
 		if (note) this.turnContextKeys.set(conversationId, note.key);
 	}
 
-	/** 工具桥接里的 `skill` 目录：磁盘发现的技能减去设置里禁用的那些。 */
-	private bridgeSkills(cwd: string): SkillCatalogEntry[] {
-		const disabled = new Set(this.stateStore?.getSettings(this.clientId)?.disabledSkills ?? []);
-		return discoverDiskSkills({ cwd, agentDir: this.agentDir })
-			.filter((s) => !s.disableModelInvocation && !disabled.has(s.name))
-			.map((s) => ({
-				name: s.name,
-				description: s.description,
-				filePath: s.filePath,
-				...(s.source ? { source: s.source } : {}),
-				...(s.scope ? { scope: s.scope } : {}),
-			}));
+	private toolBridgeHost(): SessionToolBridgeHost {
+		return {
+			clientId: this.clientId,
+			agentDir: this.agentDir,
+			dataDir: this.dataDir,
+			engine: this.engine,
+			getCwd: () => this.cwd,
+			setCwd: (path) => this.setCwd(path),
+			getLang: () => this.lang as ServerLang,
+			getStateStore: () => this.stateStore,
+			getSandboxes: () => this.sandboxes,
+			getTerminals: () => this.terminals,
+			getBackgroundTasks: () => this.backgroundTasks,
+			getSchedulerStore: () => this.schedulerStore,
+			getClaimStore: () => this.claimStore,
+			getSubagentHost: () => this.subagentHost,
+			getPluginToolsProvider: () => this.pluginToolsProvider,
+			getConversation: (id) => this.conversations.get(id),
+			nativeAskUser: () => Boolean(this.driver.capabilities.nativeAskUser),
+			askUserForConversation: (convId) => this.askUserForConversation(convId),
+			pageCall: (req, signal, convId) => this.pageCall(req, signal, convId),
+			phoneCall: (req, signal, convId) => this.phoneCall(req, signal, convId),
+			refreshWorktreeInfo: () => this.refreshWorktreeInfo(),
+			flushSnapshot: () => this.flushSnapshot(),
+		};
 	}
 
 	private toolBridgeCandidates(cwd = this.cwd, conversationId = this.activeConvId) {
-		const hostTools = buildKeelHostTools({
-			cwd,
-			ownerId: this.clientId,
-			conversationId,
-			// 派单：桥接给外部引擎的就是标准引擎那个 `conversation`（宿主侧模板/模型，issue #1079）。
-			subagents: this.subagentHost,
-			...(this.driver.capabilities.nativeAskUser ? {} : { askUser: this.askUserForConversation(conversationId) }),
-			getLang: () => this.lang as ServerLang,
-			pageCall: (req, signal, convId) => this.pageCall(req, signal, convId ?? conversationId),
-			terminals: this.terminals,
-			// 后台任务的工具面：**不在这里手写投影**。list/status/send_input/kill 的单源在
-			// `server/bg-tasks/tool-face.ts`，这里只把「本客户端的注册表视图」交给它 —— 与标准引擎
-			// 同一套隔离判据（`ClientJobs`），同一个工具在两种引擎下语义一致。
-			// 以前这里是 `as unknown as BackgroundPort` 的假实现：`Boolean(promise)` 恒报成功、
-			// 面板行（含端口行）被冒充成任务列表、status / send_input 压根没实现。
-			background: () => {
-				const tasks = this.backgroundTasks;
-				if (!tasks) return undefined;
-				return backgroundToolFace(tasks.registryFor(this.clientId));
-			},
-			// 定时任务：调度器只有一个，list/cancel 与标准引擎看到的是同一批任务。
-			// `engine` 是本会话的引擎 id：任务要记住「谁建的」，否则无头时会被悄悄当成 pi。
-			...(this.schedulerStore ? { schedule: { store: () => this.schedulerStore?.(), engine: () => this.engine } } : {}),
-			// 并行认领表同理：一份表给所有引擎共用，跨引擎互斥才成立。
-			...(this.claimStore
-				? {
-						claimFiles: {
-							store: () => this.claimStore?.(),
-							title: (id?: string) => this.conversations.get(id ?? "")?.title ?? "",
-						},
-					}
-				: {}),
-			// 取回被上下文打包外置的工具输出：objects 落在 agentDir/sessions 下。
-			...(this.agentDir ? { obsRecall: { sessionsDir: join(this.agentDir, "sessions") } } : {}),
-			// 画布：runtime/broadcaster 是服务端单源，工具只认 dataDir 与 cwd。
-			canvas: { dataDir: this.dataDir },
-			// 引擎自带插件行（DSH profile）：外部引擎经内部 MCP 调同一支工具，覆盖层落在 dataDir。
-			...(this.dataDir ? { enginePlugin: { dataDir: () => this.dataDir } } : {}),
-			// 全局记忆：共享进程单例，外部引擎经 Tool Bridge/MCP 复用同一份工作区+全局记忆。
-			...(this.dataDir ? { memory: { service: getSharedMemoryService(this.dataDir) } } : {}),
-			skills: () => this.bridgeSkills(cwd),
-			// 工作树 / 沙盒：引擎无关，切工作区由本会话的 `setCwd` 落地。
-			worktree: {
-				getCwd: () => this.cwd,
-				setCwd: (path) => this.setCwd(path),
-				onChanged: () => this.refreshWorktreeInfo(),
-			},
-			sandbox: {
-				sandboxes: this.sandboxes,
-				getCwd: () => this.cwd,
-				setCwd: (path) => this.setCwd(path),
-				onSandboxesChanged: async () => {
-					this.flushSnapshot();
-				},
-				getConversationId: () => conversationId,
-				resetSandbox: (target) => this.sandboxes.reset(target),
-				destroySandbox: (target) => this.sandboxes.destroy(target),
-				applySandboxToSource: (target, revision) => this.sandboxes.applyToSource(target, revision),
-			},
-			// 手机：本会话自己的挂起表（帧走 `phone_request`，回包走 `resolvePhoneCall`）。
-			phoneCall: (req, signal, convId) => this.phoneCall(req, signal, convId ?? conversationId),
-		});
-		return collectToolBridgeCandidates(hostTools, [this.pluginToolsProvider?.(cwd) ?? []]);
+		return collectSessionToolBridgeCandidates(this.toolBridgeHost(), cwd, conversationId);
 	}
 
 	private buildInternalMcpTools(conversationId = this.activeConvId): InternalMcpToolDef[] {
-		const cwd = this.conversations.get(conversationId)?.cwd ?? this.cwd;
-		const config = resolveToolBridgeConfig(this.stateStore?.getSettingsSnapshot(this.clientId), this.engine);
-		const selected = selectToolBridgeCandidates(this.toolBridgeCandidates(cwd, conversationId), config);
-		const out: InternalMcpToolDef[] = [];
-		for (const candidate of selected) {
-			const tool = candidate.raw as ToolDefinition;
-			if (!tool || !isInternalMcpToolEligible(tool.name)) continue;
-			if (tool.name === "ask_user_question" && this.driver.capabilities.nativeAskUser) continue;
-			if (
-				tool.name === "ask_user_question" &&
-				this.stateStore?.getSettingsSnapshot(this.clientId)?.questionnaireEnabled === false
-			)
-				continue;
-			out.push({
-				name: tool.name,
-				description: tool.description ?? tool.label ?? tool.name,
-				inputSchema: (tool.parameters as Record<string, unknown>) ?? { type: "object", properties: {} },
-				execute: async (args, signal) => {
-					try {
-						const res = (await tool.execute(
-							`mcp_${Date.now()}`,
-							args as never,
-							signal,
-							undefined as any,
-							bridgeToolContext(cwd),
-						)) as { content?: Array<{ type: string; text?: string }> };
-						const text = (res.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : "")).join("\n");
-						return { output: text };
-					} catch (err: unknown) {
-						return { error: err instanceof Error ? err.message : String(err) };
-					}
-				},
-			});
-		}
-		return out;
+		return buildSessionInternalMcpTools(this.toolBridgeHost(), conversationId);
 	}
 
 	getTerminalTools(): ToolDefinition[] {
@@ -2337,17 +2156,7 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	async removeWorktree(targetPath: string, force = false): Promise<void> {
-		try {
-			await removeWorktree(this.cwd, targetPath, force, () => this.getLang() as any);
-			await this.refreshWorktreeInfo();
-			this.emitNotice("info", `🗑️ 已移除 Git 工作树：${targetPath}`, `🗑️ Removed Git worktree: ${targetPath}`);
-		} catch (err) {
-			this.emitNotice(
-				"error",
-				`移除工作树失败：${(err as Error).message}`,
-				`Failed to remove worktree: ${(err as Error).message}`,
-			);
-		}
+		return removeUniversalWorktree(this.workspaceOpsHost(), targetPath, force);
 	}
 
 	async completePath(path: string): Promise<void> {
@@ -2383,46 +2192,27 @@ export class UniversalSession implements DispatchSession {
 		await this.slash.push();
 	}
 
+	private resourcesHost(): SessionResourcesHost {
+		return {
+			agentDir: this.agentDir,
+			getCwd: () => this.cwd,
+			getDriver: () => this.driver,
+			modelsMap: () => this.modelRegistry.modelsMap,
+			setSkillsCache: (skills) => {
+				this.skillsCache = skills;
+			},
+			hasModelAdmin: () => Boolean(this.modelAdmin),
+			listModels: () => this.listModels(),
+			pushSlashCommands: () => this.pushSlashCommands(),
+		};
+	}
+
 	async listAvailableModelsForSlash(): Promise<Array<{ id: string; name: string; provider?: string }>> {
-		const out: Array<{ id: string; name: string; provider?: string }> = [];
-		for (const m of this.modelRegistry.modelsMap.values()) {
-			if (!out.some((x) => x.id === m.id)) {
-				out.push({ id: m.id, name: m.name, provider: m.provider });
-			}
-		}
-		if (this.driver.listModels) {
-			try {
-				const driverModels = await this.driver.listModels();
-				for (const dm of driverModels) {
-					if (!out.some((x) => x.id === dm.id)) {
-						out.push({ id: dm.id, name: dm.name, provider: this.driver.id });
-					}
-				}
-			} catch {}
-		}
-		return out;
+		return listSlashModels(this.resourcesHost());
 	}
 
 	async collectUniversalSkills(cwd = this.cwd): Promise<DiscoveredSkill[]> {
-		const disk = discoverDiskSkills({ cwd, agentDir: this.agentDir });
-		const out = [...disk];
-		if (this.driver.getSkills) {
-			try {
-				const extra = await this.driver.getSkills();
-				for (const es of extra) {
-					if (!out.some((s) => s.name === es.name)) {
-						out.push({
-							name: es.name,
-							description: es.description,
-							filePath: es.filePath || "",
-							dirPath: cwd,
-						});
-					}
-				}
-			} catch {}
-		}
-		this.skillsCache = out;
-		return out;
+		return collectSessionSkills(this.resourcesHost(), cwd);
 	}
 
 	async compactActiveConversation(instructions?: string): Promise<void> {
@@ -2440,11 +2230,7 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	async reloadSessionResources(): Promise<void> {
-		await this.collectUniversalSkills();
-		if (this.modelAdmin) {
-			await this.listModels();
-		}
-		await this.pushSlashCommands();
+		return reloadUniversalResources(this.resourcesHost());
 	}
 
 	async listCommands(): Promise<void> {
@@ -2644,53 +2430,28 @@ export class UniversalSession implements DispatchSession {
 		return Promise.resolve();
 	}
 
+	private presetOpsHost(): PresetOpsHost {
+		return {
+			clientId: this.clientId,
+			stateStore: this.stateStore,
+			lang: () => this.getLang() as ServerLang,
+			appVersion: () => getAppVersion(),
+			pushSettings: () => this.pushSettings(),
+			emitNotice: (level, text, textEn) => this.emitNotice(level, text, textEn),
+			send: (msg) => this.send(msg),
+		};
+	}
+
 	async savePreset(name: string): Promise<void> {
-		if (!this.stateStore) return;
-		const s = this.stateStore.getSettings(this.clientId);
-		const currentPresets = this.stateStore.getPresets(this.clientId);
-		const filtered = currentPresets.filter((p) => p.name !== name);
-		filtered.push({
-			name,
-			promptMode: s.promptMode,
-			customSystemPrompt: s.customSystemPrompt,
-			promptTemplate: s.promptTemplate,
-			promptOverrides: s.promptOverrides ? { ...s.promptOverrides } : {},
-			promptDisabled: [...(s.promptDisabled ?? [])],
-			disabledSkills: [...(s?.disabledSkills ?? [])],
-			disabledExtensions: [...(s?.disabledExtensions ?? [])],
-			reviewPrompt: s.reviewPrompt ?? "",
-			reviewDisabledSkills: [...(s?.reviewDisabledSkills ?? [])],
-			retryMaxAttempts: s.retryMaxAttempts,
-			softCapTokens: s.softCapTokens,
-			softCapByModel: s.softCapByModel,
-			autoCompactionInstructions: s.autoCompactionInstructions ?? "",
-		});
-		this.stateStore.savePresets(this.clientId, filtered);
-		this.pushSettings();
-		this.emitNotice("info", `已保存设置预设「${name}」`, `Settings preset "${name}" saved`);
+		return saveUniversalPreset(this.presetOpsHost(), name);
 	}
 
 	async applyPreset(name: string): Promise<void> {
-		if (!this.stateStore) return;
-		const currentPresets = this.stateStore.getPresets(this.clientId);
-		const found = currentPresets.find((p) => p.name === name);
-		if (!found) {
-			this.emitNotice("error", `未找到名为「${name}」的设置预设`, `Settings preset "${name}" not found`);
-			return;
-		}
-		const { settings } = sanitizePresetSettings(found);
-		this.stateStore.saveSettings(this.clientId, settings);
-		this.pushSettings();
-		this.emitNotice("info", `已应用设置预设「${name}」`, `Settings preset "${name}" applied`);
+		return applyUniversalPreset(this.presetOpsHost(), name);
 	}
 
 	async deletePreset(name: string): Promise<void> {
-		if (!this.stateStore) return;
-		const currentPresets = this.stateStore.getPresets(this.clientId);
-		const filtered = currentPresets.filter((p) => p.name !== name);
-		this.stateStore.savePresets(this.clientId, filtered);
-		this.pushSettings();
-		this.emitNotice("info", `已删除设置预设「${name}」`, `Settings preset "${name}" deleted`);
+		return deleteUniversalPreset(this.presetOpsHost(), name);
 	}
 
 	async scmGenCommitMessage(reqId: number): Promise<void> {
@@ -2710,21 +2471,7 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	private sharePort(): PresetSharePort {
-		return {
-			lang: () => this.getLang() as any,
-			appVersion: () => getAppVersion(),
-			presets: () => this.stateStore?.getPresets(this.clientId) ?? [],
-			currentSettings: () => (this.stateStore?.getSettings(this.clientId) as any) ?? {},
-			upsertPreset: (preset) => {
-				const presets = this.stateStore?.getPresets(this.clientId) ?? [];
-				const filtered = presets.filter((p) => p.name !== preset.name);
-				filtered.push(preset);
-				this.stateStore?.savePresets(this.clientId, filtered);
-			},
-			applyPreset: async (name) => this.applyPreset(name),
-			pushSettings: () => this.pushSettings(),
-			emit: (msg) => this.send(msg),
-		};
+		return createPresetSharePort(this.presetOpsHost());
 	}
 
 	async exportPreset(msg: Extract<ClientMessage, { type: "preset_export" }>): Promise<void> {
@@ -2782,52 +2529,23 @@ export class UniversalSession implements DispatchSession {
 		};
 	}
 
-	async fetchMcpMarket(source?: string, query?: string, page?: number, refresh?: boolean): Promise<void> {
-		const res = await fetchRemoteMcpMarket({
-			source,
-			query,
-			page,
-			refresh,
+	private marketOpsHost(): MarketOpsHost {
+		return {
 			dataDir: this.dataDir,
-		});
-		this.send({
-			type: "mcp_market_result",
-			ok: res.ok,
-			servers: res.servers,
-			source: res.source,
-			total: res.total,
-			error: res.error,
-		});
+			send: (msg) => this.send(msg),
+		};
+	}
+
+	async fetchMcpMarket(source?: string, query?: string, page?: number, refresh?: boolean): Promise<void> {
+		return fetchUniversalMcpMarket(this.marketOpsHost(), source, query, page, refresh);
 	}
 
 	async fetchSkillMarket(repo?: string, refresh?: boolean): Promise<void> {
-		const res = await fetchRemoteSkillMarket({
-			repo,
-			refresh,
-			dataDir: this.dataDir,
-		});
-		this.send({
-			type: "skill_market_result",
-			ok: res.ok,
-			skills: res.skills,
-			repo: res.repo,
-			error: res.error,
-		});
+		return fetchUniversalSkillMarket(this.marketOpsHost(), repo, refresh);
 	}
 
 	async fetchSkillContent(repo: string, skillId: string): Promise<void> {
-		const res = await fetchRemoteSkillContent({
-			repo,
-			skillId,
-			dataDir: this.dataDir,
-		});
-		this.send({
-			type: "skill_content_result",
-			ok: res.ok,
-			skillId: res.skillId,
-			content: res.content,
-			error: res.error,
-		});
+		return fetchUniversalSkillContent(this.marketOpsHost(), repo, skillId);
 	}
 
 	/**

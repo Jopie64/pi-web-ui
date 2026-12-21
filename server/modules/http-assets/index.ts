@@ -7,6 +7,7 @@
 import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Express } from "express";
+import type { ClientStateStore } from "../../client-state.js";
 import { createDirectoryStrict, DirectoryCreateError } from "../../files-service.js";
 import {
 	installPack,
@@ -36,6 +37,7 @@ export interface HttpAssetsDeps {
 	officialThemeCatalogUrl: string;
 	localeBaseUrl: string;
 	appVersion: () => string;
+	sharedStateStore?: ClientStateStore;
 }
 
 export function mountHttpAssetsRoutes(deps: HttpAssetsDeps): void {
@@ -49,8 +51,19 @@ export function mountHttpAssetsRoutes(deps: HttpAssetsDeps): void {
 		officialThemeCatalogUrl,
 		localeBaseUrl,
 		appVersion,
+		sharedStateStore,
 	} = deps;
 	const defaultLocale = resolveSystemDefaultLocale();
+
+	if (sharedStateStore) {
+		app.get("/api/conversation-order", (_req, res) => {
+			res.json(sharedStateStore.getConversationOrder());
+		});
+		app.put("/api/conversation-order", (req, res) => {
+			const body = (req.body ?? {}) as { version?: number; entries?: [string, number][] };
+			res.json(sharedStateStore.mergeConversationOrder(body));
+		});
+	}
 
 	app.get("/api/themes", (_req, res) => {
 		res.json({ themes: listThemes(builtinThemesDir, userThemesDir) });

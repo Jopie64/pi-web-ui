@@ -5,14 +5,14 @@
  * `WsGatewayDeps` 暂定义在组合根，之后分组收敛。let 变量一律以 getter 注入。
  */
 import { WebSocket } from "ws";
-import { createConnection } from "node:net";
 import type { ClientMessage, EngineId, EngineStatus, ServerMessage } from "../../../shared/protocol.js";
 import type { DispatchSession, EngineService } from "../../core/runtime/engine-service.js";
-import { MultiEngineBroker } from "../../multi-engine.js";
+import { type MultiEngineBroker } from "../../multi-engine.js";
 import { createForwarder } from "./forward.js";
+import { handleHelloHandshake } from "./hello.js";
 import { startHeartbeat, trackSocketLiveness } from "./connection.js";
+import { attachWsUpgradeHandler } from "./upgrade.js";
 import {
-	ATTACH_SLOW_NOTICE_MS,
 	respondState,
 	serializeShared,
 	SNAPSHOT_BACKPRESSURE_FACTOR,
@@ -117,11 +117,6 @@ import { VERSION } from "@earendil-works/pi-coding-agent";
 import { PROTOCOL_VERSION } from "../../../shared/protocol-version.js";
 import { webBuildId } from "../web-static/index.js";
 import { botExecutionMessageAllowed } from "../../device-center/bot-execution.js";
-import { validateClientId } from "../../ws-client-id.js";
-import { randomUUID } from "node:crypto";
-import { configFilePath } from "../../server-config.js";
-import { isLoopbackHost } from "../../host-guard.js";
-import { QuiesceRejectedError, isQuiesceRejection } from "../../core/runtime/contracts/quiesce.js";
 
 export interface TrackedWebSocket extends WebSocket {
 	isAlive?: boolean;
@@ -182,84 +177,20 @@ export function mountWsGateway(deps: WsGatewayDeps): { heartbeatTimer: NodeJS.Ti
 		broadcastBackpressureMaxBytes,
 	} = deps;
 
-	httpServer.on("upgrade", (req, socket, head) => {
-		if (deviceLanAccess.handleUpgrade(req, socket, head)) return;
-		if (deviceDesktop.handleUpgrade(req, socket, head)) return;
-		let pathname = "/";
-		try {
-			pathname = new URL(req.url ?? "/", "http://localhost").pathname;
-		} catch {}
-		const proxyHit = pluginMgr.findProxy(pathname);
-		if (proxyHit) {
-			if (!originAllowed(req)) {
-				socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-				socket.destroy();
-				return;
-			}
-			if (authToken() && !tokenOk(req)) {
-				socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-				socket.destroy();
-				return;
-			}
-			const target = createConnection(proxyHit.port, proxyHit.host);
-			const tearDown = (): void => {
-				try {
-					socket.destroy();
-				} catch {}
-				try {
-					target.destroy();
-				} catch {}
-			};
-			target.on("error", tearDown);
-			socket.on("error", tearDown);
-			target.setTimeout(10000, tearDown);
-			target.on("connect", () => {
-				target.setTimeout(0);
-				let fwdPath = String(req.url ?? "/").slice(proxyHit.prefix.length) || "/";
-				if (!fwdPath.startsWith("/")) fwdPath = `/${fwdPath}`;
-				const lines = [`${req.method} ${fwdPath} HTTP/${req.httpVersion}`];
-				for (const [k, v] of Object.entries(req.headers)) {
-					if (k.toLowerCase() === "host") {
-						lines.push(`host: 127.0.0.1:${proxyHit.port}`);
-						continue;
-					}
-					if (Array.isArray(v)) for (const x of v) lines.push(`${k}: ${x}`);
-					else if (v !== undefined) lines.push(`${k}: ${v}`);
-				}
-				lines.push("", "");
-				try {
-					target.write(lines.join("\r\n"));
-					if (head?.length) target.write(head);
-					socket.pipe(target).pipe(socket);
-				} catch {
-					tearDown();
-				}
-			});
-			return;
-		}
-		if (pathname !== "/ws") {
-			socket.destroy();
-			return;
-		}
-		if (!originAllowed(req)) {
-			socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-			socket.destroy();
-			return;
-		}
-		let authSid: string | undefined;
-		if (authToken()) {
-			const auth = verifyRequestAuth(req);
-			if (!auth.ok) {
-				socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-				socket.destroy();
-				return;
-			}
-			if (auth.kind === "session") authSid = auth.sid;
-		}
-		wss.handleUpgrade(req, socket, head, (ws) => {
+	attachWsUpgradeHandler({
+		httpServer,
+		wss,
+		authToken,
+		originAllowed,
+		tokenOk,
+		verifyRequestAuth,
+		findProxy: (pathname) => pluginMgr.findProxy(pathname),
+		deviceLanAccess,
+		deviceDesktop,
+		onConnection: (ws, req, authSid) => {
 			if (authSid) (ws as TrackedWebSocket).authSid = authSid;
 			wss.emit("connection", ws, req);
-		});
+		},
 	});
 
 	wss.on("connection", (ws) => {
@@ -904,168 +835,51 @@ export function mountWsGateway(deps: WsGatewayDeps): { heartbeatTimer: NodeJS.Ti
 			}
 
 			if (msg.type === "hello") {
-				clearTimeout(helloTimer);
-				if (clientId) {
-					if (!closed) send(readyMsg(clientId));
-					return;
-				}
-				const cid = validateClientId(msg.clientId) ?? randomUUID();
-				clientId = cid;
-				if (msg.locale) {
-					const code = msg.locale.trim().slice(0, 16);
-					if (code) sharedStateStore.saveLocale(cid, code);
-				}
-				if (!closed) {
-					send(readyMsg(cid));
-					void probeAllEngines().then((engines) => {
-						if (!closed) send({ type: "engines_status", engines });
-					});
-					if (autoGeneratedToken()) {
-						send({
-							type: "notice",
-							level: "info",
-							text: `零信任保护：服务监听在非回环地址 (${HOST})，已生成访问口令并写入 ${configFilePath(DATA_DIR)}（0600）。`,
-							textEn: `Zero-Trust: Server is bound to non-loopback (${HOST}); an access token was generated and stored in ${configFilePath(DATA_DIR)} (0600).`,
-						});
-					} else if (!isLoopbackHost(HOST) && !authToken() && ALLOW_INSECURE_NO_AUTH) {
-						send({
-							type: "notice",
-							level: "warning",
-							text: `安全告警：服务监听在非回环地址 (${HOST}) 且开启了免密模式，局域网设备可在未授权状态下访问与执行命令！`,
-							textEn: `Security Warning: Server is bound to non-loopback (${HOST}) in insecure mode; any device on the network can access without authentication!`,
-						});
-					}
-				}
-				const slowTimer = setTimeout(() => {
-					if (closed) return;
-					send({
-						type: "notice",
-						level: "warning",
-						text: "会话初始化耗时较长（可能在扫描工作区目录），请稍候…",
-						textEn: "Session init is taking a while (possibly scanning the workspace) — hang on…",
-					});
-				}, ATTACH_SLOW_NOTICE_MS);
-				if (!cid.startsWith("device-task-")) {
-					clientTerminals.attach(cid, send, {
-						getCwd: () => clientCwd,
-						getLang: () => (broker?.getActiveSession() ?? service.get(cid))?.getLang() ?? "en",
-					});
-					broker = new MultiEngineBroker({
-						clientId: cid,
-						initialEngine: resolveClientEngine(cid),
-						allEngines: ["pi", "keel", "claude", "codex", "agy", "opencode", "dsh", "pi-acp", "durable"],
-						ensureEngine,
-						probeEngine: (engine, force) => probeEngine(engine, force, { skipUpdateCheck: true }),
-						send,
-						sendShared,
-						sessionIndex: unifiedSessionIndex,
-						buildReady: (engine) => {
-							setClientEngine(cid, engine);
-							return readyMsg(cid);
-						},
-						onEngineChanged: (engine) => {
-							setClientEngine(cid, engine);
-						},
-						onAfterActiveAttach: (_engine, nextCs) => {
-							nextCs.flushSnapshot(true);
-							nextCs.pushSettings();
-							nextCs.pushDefaultModel?.();
-							void nextCs.listModels();
-							void nextCs.pushProjects();
-							void nextCs.pushSlashCommands();
-						},
-					});
-					// 过户到本页的对话可能属于另一台引擎：搬完就把本页切过去，用户直接看到它。
-					engineFollowerHooks.set(cid, (engine) => {
-						void broker?.switchActiveEngine(engine);
-					});
-				}
-				const helloSvc = ensureEngine(resolveClientEngine(cid));
-				const helloGen = ++attachGen;
-				(broker ? broker.attachInitial() : helloSvc.attach(cid, send, sendShared))
-					.then((cs) => {
-						clearTimeout(slowTimer);
-						if (closed) {
-							if (broker) broker.dispose();
-							else helloSvc.detach(cid, send);
-							return;
-						}
-						if (helloGen !== attachGen) {
-							if (broker) broker.dispose();
-							else helloSvc.detach(cid, send);
-							return;
-						}
-						// device-task 连接没有 broker，引擎归属由本连接独占：显式激活，让活动空白对话能入列。
-						if (!broker) cs.setEngineActive?.(true);
-						pluginMgr
-							.ensureLoaded(() => service.get(cid)?.getLang() ?? "en")
-							.then((plugins) => {
-								if (closed) return;
-								send({ type: "plugins", plugins, epoch: pluginMgr.epoch });
-								send({
-									type: "plugin_catalog",
-									entries: pluginMgr.catalog(),
-									epoch: pluginMgr.catalogEpochValue,
-								});
-								pluginMgr.notifyAttach(cid);
-								send({ type: "plugin_panel_items", groups: pluginMgr.panelGroups() });
-								send({ type: "plugin_grants", grants: pluginMgr.grants.list() });
-								send({ type: "plugin_permissions", grants: pluginMgr.permGrants.list() });
-								service.applyPluginCommandCatalog();
-								cs.flushSnapshot();
-								void cs.pushProjects();
-								void cs.refreshSessions();
-								try {
-									send({ type: "scheduler_tasks", tasks: scheduler.list() });
-								} catch {}
-								replayQueued();
-							})
-							.catch(() => {
-								if (closed) return;
-								cs.flushSnapshot();
-								void cs.pushProjects();
-								void cs.refreshSessions();
-								replayQueued();
-							});
-						if (msg.locale) void service.setLocale(cid, msg.locale);
-						const replayQueued = (): void => {
-							attachDone = true;
-							drainPending();
-						};
-					})
-					.catch((err: unknown) => {
-						clearTimeout(slowTimer);
-						if (closed) {
-							service.closeSharedConversation?.(cid);
-							service.detach(cid, send);
-						}
-						clearTimeout(slowTimer);
-						if (err instanceof QuiesceRejectedError || isQuiesceRejection(err)) {
-							closed = true;
-							if (ws.readyState === WebSocket.OPEN) {
-								try {
-									ws.close(4403, "quiesced");
-								} catch {}
-								setTimeout(() => {
-									try {
-										if (ws.readyState !== WebSocket.CLOSED) ws.terminate?.();
-									} catch {}
-								}, 500);
-							} else {
-								try {
-									ws.terminate?.();
-								} catch {}
-							}
-							return;
-						}
-						pending.clear();
-						send({
-							type: "notice",
-							level: "error",
-							text: `会话初始化失败：${(err as Error).message}`,
-							textEn: `Failed to initialize session: ${(err as Error).message}`,
-						});
-					});
+				handleHelloHandshake({
+					ws,
+					msg,
+					helloTimer,
+					getClientId: () => clientId,
+					setClientId: (cid) => {
+						clientId = cid;
+					},
+					isClosed: () => closed,
+					markClosed: () => {
+						closed = true;
+					},
+					getClientCwd: () => clientCwd,
+					getBroker: () => broker,
+					setBroker: (next) => {
+						broker = next;
+					},
+					nextAttachGen: () => ++attachGen,
+					currentAttachGen: () => attachGen,
+					clearPending: () => pending.clear(),
+					markAttachDoneAndDrain: () => {
+						attachDone = true;
+						drainPending();
+					},
+					send,
+					sendShared,
+					readyMsg,
+					HOST,
+					DATA_DIR,
+					ALLOW_INSECURE_NO_AUTH,
+					authToken,
+					autoGeneratedToken,
+					sharedStateStore,
+					clientTerminals,
+					service,
+					ensureEngine,
+					resolveClientEngine,
+					setClientEngine,
+					unifiedSessionIndex,
+					engineFollowerHooks,
+					pluginMgr,
+					scheduler,
+					probeAllEngines,
+					probeEngine,
+				});
 				return;
 			}
 

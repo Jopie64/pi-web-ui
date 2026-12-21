@@ -26,7 +26,7 @@ export default defineConfig({
 	test: {
 		...(reporters ? { reporters } : {}),
 		include: ["**/*.test.ts"],
-		exclude: ["**/node_modules/**", "**/dist/**", "tests-archive/**"],
+		exclude: ["**/node_modules/**", "**/dist/**", "tests-archive/**", ".scratch/**"],
 		environment: "node",
 		// 子进程池：用例卡死时 worker 能被回收，不连坐整轮（vitest 5 移除 poolOptions，只能写 pool）。
 		pool: "forks",
