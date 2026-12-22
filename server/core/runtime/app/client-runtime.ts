@@ -38,6 +38,11 @@ import { projectConversationView } from "./conversation-view.js";
 import { deliverStructuredNote, type NoteDeliveryReceipt, type NoteStructured } from "./note-delivery.js";
 import { deliverNoteWhenIdle } from "./note-when-idle.js";
 import { TurnSubmission } from "./turn-submission.js";
+import {
+	startPiResidentSweep,
+	type PiResidentEvictionHost,
+	type ResidentEvictionOptions,
+} from "./resident-eviction.js";
 export type { NoteDeliveryReceipt, NoteStructured };
 /**
  * 一个客户端（浏览器标签）的全部运行态：对话注册表 + 出帧 + 分发表。
@@ -50,6 +55,8 @@ export class ClientRuntime {
 	readonly publisher: SnapshotPublisher;
 	readonly turns: TurnRunner;
 	private disposed = false;
+	/** 驻留自动淘汰的停止函数（连接建好后启动；`dispose` 时收口）。 */
+	private residentSweepStop: (() => void) | undefined;
 	private adapter: DispatchSession | undefined;
 	private assembly: DispatchAssembly | undefined;
 	private frames: ClientFrames | undefined;
@@ -594,9 +601,47 @@ export class ClientRuntime {
 		return { ok: true, state: receipt.state };
 	}
 
+	/**
+	 * 驻留自动淘汰（`app/resident-eviction.ts`）：连接建好后由 `CoreEngine.attach` 调一次（幂等），
+	 * `dispose` 时自动停。超出上限且空闲够久的对话从内存放掉（退役 + 摘出注册表 + 释放会话，不删盘）。
+	 */
+	startResidentSweep(options?: ResidentEvictionOptions): void {
+		if (this.residentSweepStop) return;
+		const host: PiResidentEvictionHost = {
+			isDisposed: () => this.disposed,
+			registry: this.registry,
+			isTurnInFlight: (id) => this.turnInFlight.has(id),
+			isPinned: (id) =>
+				this.surface()
+					.conversations()
+					.isPinned(id as ConversationId),
+			hasQuestionOf: (id) => this.options.hasQuestionOf?.(id as ConversationId) === true,
+			hasNativeCli: (id) => this.nativeCliOf(id as ConversationId) !== undefined,
+			hasExternalSubagentChild: (id) => this.options.hasExternalSubagentChild?.(id) === true,
+			isDelegateTarget: (conv) => {
+				const parentId = conv.meta.parentId;
+				return parentId ? this.chatModes?.delegateConvIdOf(parentId) === conv.id : false;
+			},
+			retainEvidence: (conv) => {
+				try {
+					return this.options.retainEvidence?.(conv) ?? {};
+				} catch {
+					return {};
+				}
+			},
+			dismiss: async (id) => {
+				if (this.disposed) return;
+				await this.handlers().dismissConversation(id, false);
+			},
+		};
+		this.residentSweepStop = startPiResidentSweep(host, options);
+	}
+
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.residentSweepStop?.();
+		this.residentSweepStop = undefined;
 		this.turnLifecycle.dispose();
 		this.publisher.dispose();
 		// bash 中止表：连接断开时把所有在跑的命令真拉死（不留孤儿进程，也不留表项）。

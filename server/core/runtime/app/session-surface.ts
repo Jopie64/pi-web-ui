@@ -153,6 +153,8 @@ export interface SessionConversations {
 	markPrompted(id: string): void;
 	/** 本进程的对话事实（与 `conversations` 帧同一份）：影子会话行（`session_rows`）读它。 */
 	facts(): ConversationFrameFact[];
+	/** 合流后的钉子判定（内存态 + 磁盘钉子，与 `conversations` 帧同一口径）：驻留淘汰保护置顶对话用。 */
+	isPinned(id: ConversationId): boolean;
 }
 
 /**
@@ -443,6 +445,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			push: pushConversations,
 			markPrompted,
 			facts: () => facts(registry.list()),
+			isPinned: (id) => stateOf(id).pinned,
 		}),
 
 		/**

@@ -750,3 +750,17 @@ Row 组件 (props: SessionRow)
 
 - `server/session-directory.test.ts`（11 例）：跨引擎冷启动列目录（不依赖 `index.json`）/ 置顶排序与 limit+hasMore / 跨引擎检索 / `resolveEngine`（通用 id、pi 路径、pi uuid）/ `knownEnginesForProject` / 运行态大小写不敏感命中 / `SessionFrameView` 的 conversations、projects、sessions 合并与 patch/prune/clear / `mergeSessionSearchResults` 去重与锚点优先。
 - `npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run` + `npm run lint`（0 error）+ `npm run check:protocol`（v73）。
+
+### 5.21 pi 侧驻留自动淘汰（补齐 §5.19 / §5.20 留下的最后一项）
+
+P3 的 idle LRU 之前只在通用引擎席位落地（`server/universal/resident-eviction.ts`），pi 席位的保留对话（换走时 `shouldRetainOnDisplace` 为真）会一直留在 `ClientRuntime.registry` 里。本次补齐同一策略的 pi 侧巡检：
+
+| 项           | 落地                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **新增**     | `server/core/runtime/app/resident-eviction.ts`：`piResidentSnapshots`（`registry` 里每条对话算成 `ResidentSnapshot`：`lastActiveAt = meta.lastActiveAt`、保护判定）、`sweepPiResidents`（`pickIdleEvictions` → 逐条 `host.dismiss`）、`startPiResidentSweep`（定时巡检，`unref`，席位 dispose 自停）。**策略与上限单源仍是 `server/residency.ts`**（上限 12 / 空闲 15min / 巡检 60s）                                                    |
+| **保护口径** | 当前激活 / 在跑（`phase: running`）/ 压缩中 / 排队中有消息（`queues.total()`）/ `turnInFlight` / 置顶（内存 + 磁盘钉子合流，`SessionConversations.isPinned`）/ 待答提问 / 原生 CLI / 未落盘草稿与一次性子代理（`ephemeral` / `kind: subagent`）/ 只读对话 / 有活着的子对话的父对话 / 跨引擎子代理父对话 / 委派的常驻执行对话（`delegateConvId`）/ 宿主证据（子代理运行、等唤醒订阅、在跑后台任务、阻塞终端、评审、向导、投递在飞、在流） |
+| **放掉**     | 走既有 `dismissConversation(id, false)` handler：退役 → 摘出注册表 → 释放 SDK 会话 → `session_patched` 补丁帧 + 刷新历史列表（`session_rows` 随之重发），**不删盘、不动转录**；单条失败不拦其余                                                                                                                                                                                                                                          |
+| **接线**     | `ClientRuntime.startResidentSweep(options?)`（幂等；`dispose` 时停）；`CoreEngine.attach` 在连接建好（首条空白对话已落座）后启动，重连 / 收养孤儿运行时也会补启                                                                                                                                                                                                                                                                          |
+| **测试**     | 新增 `server/core/runtime/app/resident-eviction.test.ts`（7 例）：保护判定两组（内核事实 + 宿主证据 / 血缘 / 委派）、证据扫描抛错按未知处理、超上限 + 空闲淘汰顺序且保护项留下、不超上限 / 不空闲不动、单条 dismiss 抛错不拦其余 + disposed 不放、定时巡检（假定时器）且 dispose 自停                                                                                                                                                    |
+
+**验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run` + `npm run lint`（0 error）。

@@ -199,6 +199,7 @@ export class CoreEngine implements EngineService {
 			if (sendShared) this.sharedViewers.rebindSender(clientId, sendShared, this.runtimes);
 			this.notifyExternalRunning(clientId);
 			sendGlobalInteractionsTo(this.globalInteractionsDeps(), clientId);
+			existing.startResidentSweep();
 			return existing.handlers();
 		}
 		const orphan = isOrphanAdoptionExcludedClientId(clientId)
@@ -230,6 +231,7 @@ export class CoreEngine implements EngineService {
 			}
 			this.notifyExternalRunning();
 			sendGlobalInteractionsTo(this.globalInteractionsDeps(), clientId);
+			orphan.runtime.startResidentSweep();
 			return orphan.runtime.handlers();
 		}
 		// 排空期只拒**新建**（老实现同一处：`agent-service-daemon.ts` 的 `if (this.quiesced) throw`）；
@@ -315,6 +317,8 @@ export class CoreEngine implements EngineService {
 		sendGlobalInteractionsTo(this.globalInteractionsDeps(), clientId);
 		this.onClientCwdChanged?.(runtime.cwd, [...runtime.roots]);
 		this.onConversationChanged?.();
+		// 驻留自动淘汰（§2.8）：连接建好后才起巡检（首条空白对话已经落座）；`dispose` 时自动停。
+		runtime.startResidentSweep();
 		return runtime.handlers();
 	}
 
