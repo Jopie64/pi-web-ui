@@ -505,6 +505,9 @@ export class UniversalSession implements DispatchSession {
 			get questionCreatedAt() {
 				return session.questionCreatedAt;
 			},
+			isTurnActive: (convId) =>
+				session.activeTurns.has(convId) || session.conversations.get(convId)?.subagentStreaming === true,
+			releaseUiBridge: (convId) => session.uiBridge.release(convId),
 			get markerOrigins() {
 				return session.markerOrigins;
 			},

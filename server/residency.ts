@@ -22,6 +22,40 @@ export interface ResidencyOptions {
 	now?: () => number;
 }
 
+/** 驻留自动淘汰的默认策略（`evictIdle` 的调用参数）：超上限且空闲够久才放掉（不删盘）。 */
+export const RESIDENT_MAX = 12;
+export const RESIDENT_IDLE_MS = 15 * 60 * 1000;
+export const RESIDENT_SWEEP_MS = 60 * 1000;
+
+export interface ResidentSnapshot {
+	key: SessionKey;
+	/** 最近活动时刻（缺省 0）。 */
+	lastActiveAt: number;
+	/** 不可淘汰（当前激活 / 在跑 / 置顶 / 有待回答提问 / 常驻执行对话 …）。 */
+	protected: boolean;
+}
+
+/**
+ * 从当前驻留快照里挑出该淘汰的：把可淘汰的按最近活动灌进 `ResidencyRegistry`，
+ * 上限按「全部驻留（含受保护的）」算，再交给 `evictIdle` 裁——淘汰策略只有 `evictIdle` 一处。
+ */
+export function pickIdleEvictions(
+	residents: readonly ResidentSnapshot[],
+	maxResident = RESIDENT_MAX,
+	idleMs = RESIDENT_IDLE_MS,
+	now = Date.now(),
+): SessionKey[] {
+	const protectedCount = residents.reduce((n, r) => n + (r.protected ? 1 : 0), 0);
+	const cap = Math.max(0, maxResident - protectedCount);
+	const registry = new ResidencyRegistry({ now: () => now });
+	for (const resident of residents) {
+		if (resident.protected) continue;
+		const entry = registry.open(resident.key);
+		entry.lastActiveAt = resident.lastActiveAt;
+	}
+	return registry.evictIdle(cap, idleMs);
+}
+
 export class ResidencyRegistry {
 	private readonly entries = new Map<string, ResidencyEntry>();
 	private readonly now: () => number;

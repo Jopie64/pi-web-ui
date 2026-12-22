@@ -37,6 +37,7 @@ import { ApprovalQueue } from "./approval-queue.js";
 import type { AgentTurnMeta, BaseAgentDriver } from "./driver-base.js";
 
 import { subagentSpawnSpecOf, type UniversalSubagentSpawnSpec } from "./subagent-spawn-plan.js";
+import { startUniversalResidentSweep } from "./resident-eviction.js";
 import { createSubagentRuntime, type SubagentRuntime } from "./subagent-runtime.js";
 import { probeClaudeCode } from "./drivers/claude-catalog.js";
 import { hasClaudeAcpAdapter } from "./drivers/claude-acp-driver.js";
@@ -144,6 +145,10 @@ export interface UniversalSessionCompositionHost {
 	readonly conversations: Map<string, UniversalConversation>;
 	readonly conversationDrivers: Map<string, BaseAgentDriver>;
 	readonly questionCreatedAt: Map<string, number>;
+	/** 这条对话此刻有在跑的轮（生成 / 子代理流式）；驻留自动淘汰拿它当不可淘汰判据。 */
+	isTurnActive(convId: string): boolean;
+	/** 这条对话从本席位消失时放掉它名下的 UI 桥条目（与 dismiss 同一口径）。 */
+	releaseUiBridge(convId: string): void;
 	readonly markerOrigins: Map<string, { conv: UniversalConversation; cwd: string }>;
 	readonly sinks: Set<(msg: ServerMessage) => void>;
 	readonly switchingProject: boolean;
@@ -644,6 +649,9 @@ export function bootstrapUniversalSession(opts: UniversalSessionOptions, host: U
 	if (typeof host.stateStore?.remember === "function" && host.cwd) {
 		host.stateStore.remember(host.clientId, host.cwd, { promote: false, clearTombstone: false });
 	}
+
+	// 驻留自动淘汰（设计稿 §2.8）：超上限且空闲够久的对话从内存放掉（不删盘）。
+	startUniversalResidentSweep(host);
 
 	// 判据是引擎身份，不是类：codex 引擎跑 ACP 驱动，`instanceof` 那套已随传输删除。
 	if (host.engine === "codex") {
