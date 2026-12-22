@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ServerMessage } from "../../shared/protocol.js";
-import { emitUniversalShadowSessionRows } from "./session-rows-shadow.js";
+import { emitUniversalShadowSessionRows } from "./session-rows.js";
 import type { SessionListHost } from "./session-list.js";
 import type { UniversalConversation } from "./universal-types.js";
 
@@ -25,8 +25,9 @@ interface HostOptions {
 	questions?: Array<{ conversationId: string; id: string; questions: Array<{ question?: string }> }>;
 }
 
-function hostOf(options: HostOptions): { host: SessionListHost; sent: ServerMessage[] } {
+function hostOf(options: HostOptions): { host: SessionListHost; sent: ServerMessage[]; limits: Map<string, number> } {
 	const sent: ServerMessage[] = [];
+	const limits = new Map<string, number>();
 	const memory = new Map((options.memory ?? []).map((c) => [c.id, c]));
 	const host = {
 		cwd: () => PROJECT,
@@ -35,12 +36,13 @@ function hostOf(options: HostOptions): { host: SessionListHost; sent: ServerMess
 		questions: () => options.questions ?? [],
 		isStreaming: (c: UniversalConversation) => (options.streaming ?? []).includes(c.id),
 		lang: () => "zh",
+		sessionListLimits: () => limits,
 		listSubagentConversationsAcrossProjects: () => options.crossProject ?? [],
 		send: (m: ServerMessage) => {
 			sent.push(m);
 		},
 	} as unknown as SessionListHost;
-	return { host, sent };
+	return { host, sent, limits };
 }
 
 function rowsOf(sent: ServerMessage[]) {
@@ -122,6 +124,15 @@ describe("通用引擎影子会话行（P1b-1 常发）", () => {
 		});
 		emitUniversalShadowSessionRows(host, "codex");
 		expect(rowsOf(sent).rows[0].badges).toEqual({ agentPreset: "reviewer", error: "boom", readOnly: true });
+	});
+
+	it("一帧的行数按会话列表条数截断（与旧 sessions 帧同一分页口径）", () => {
+		const { host, sent, limits } = hostOf({
+			disk: [conv("a", { updatedAt: 300 }), conv("b", { updatedAt: 200 }), conv("c", { updatedAt: 100 })],
+		});
+		limits.set(PROJECT.toLowerCase(), 2);
+		emitUniversalShadowSessionRows(host, "codex");
+		expect(rowsOf(sent).rows.map((r) => r.key.id)).toEqual(["a", "b"]);
 	});
 
 	it("activity：streaming 与提问", () => {

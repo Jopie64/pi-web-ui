@@ -20,6 +20,8 @@ export interface SessionFrameInput {
 	activity?: (key: SessionKey) => SessionActivity | undefined;
 	/** 显示名解析（与既有 `resolveUniversalSessionDisplayName` 同口径）；缺省回落 `title`。 */
 	displayName?: (record: SessionRecord) => string | undefined;
+	/** 一帧最多带多少行（与旧 `sessions` 帧的分页口径一致）；缺省 = 不截断。 */
+	limit?: number;
 }
 
 const DEFAULT_DISPLAY_NAME = "新对话";
@@ -38,7 +40,9 @@ function lineageOf(input: SessionFrameInput, key: SessionKey): SessionLineage | 
 }
 
 export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
-	return input.index.list(input.project).map((record) => {
+	const records = input.index.list(input.project);
+	const limited = input.limit !== undefined && input.limit >= 0 ? records.slice(0, input.limit) : records;
+	return limited.map((record) => {
 		const activity = input.activity?.(record.key) ?? {};
 		const lineage = lineageOf(input, record.key);
 		const badges = record.badges;

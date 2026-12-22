@@ -1,9 +1,9 @@
 /**
- * 通用引擎的**影子会话行**（P0）：用新的 `SessionIndex` / `ResidencyRegistry` / `LineageIndex` /
+ * 通用引擎的**会话行**（P0）：用新的 `SessionIndex` / `ResidencyRegistry` / `LineageIndex` /
  * `SessionFrame` 把同一批会话投影成 `SessionRow[]`，作为 `session_rows`（`shadow: true`）并行发出。
  *
  * 设计稿 §5 P0：只加不改 —— 前端不消费这一帧，它的用途是新旧投影比对（`server/session-frame-shadow.test.ts`）
- * 与灰度观测。**P1b-1 起常发**（与旧双帧并行，`shadow: true` = 前端暂不渲染）。
+ * 与灰度观测。与旧双帧并行发出。
  *
  * 已知取舍（P0）：
  * - 这个源没有目录指纹（每次重扫盘）；P3 把 mtime 缓存收到 `UniversalSessionStore` 单入口后再补；
@@ -16,7 +16,7 @@ import { LineageIndex } from "../lineage.js";
 import { ResidencyRegistry } from "../residency.js";
 import { emitSessionFrame } from "../session-frame.js";
 import { SessionIndex, type SessionRecord, type SessionSource } from "../session-index.js";
-import type { SessionListHost } from "./session-list.js";
+import { setUniversalSessionListLimit, type SessionListHost } from "./session-list.js";
 import type { UniversalConversation } from "./universal-types.js";
 
 function firstUserText(conv: UniversalConversation): string {
@@ -113,6 +113,8 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 		index,
 		residency,
 		lineage,
+		// 与旧 `sessions` 帧同一分页口径：一帧最多带列表条数（默认 200），别把上千行全推给客户端。
+		limit: setUniversalSessionListLimit(host, project),
 		activity: (key) => {
 			const conv = host.conversations().get(key.id);
 			const question = questionByConversation.get(key.id);

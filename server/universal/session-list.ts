@@ -15,7 +15,7 @@ import type {
 import { normalizePathKey } from "../client-state.js";
 import { lastUserMessageAt } from "../core/runtime/domains/history/edited-at.js";
 import { historyRowsPage, type HistoryRowSource, type HistoryRowsPage } from "./history-rows.js";
-import { emitUniversalShadowSessionRows } from "./session-rows-shadow.js";
+import { emitUniversalShadowSessionRows } from "./session-rows.js";
 import type { UniversalConversation } from "./universal-types.js";
 
 export interface SessionListHost {

@@ -3,7 +3,7 @@ import type { ServerMessage } from "../../../../shared/protocol.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { ConversationFrameFact } from "../domains/history/frame.js";
 import type { HistoryEntry } from "../domains/history/list.js";
-import { emitPiShadowSessionRows, piSessionIdFromFile, piSessionIdOfFact } from "./session-rows-shadow.js";
+import { emitPiShadowSessionRows, piSessionIdFromFile, piSessionIdOfFact } from "./session-rows.js";
 
 const PROJECT = "/proj/alpha";
 const UUID_A = "aaaaaaaa-1111-4111-8111-111111111111";

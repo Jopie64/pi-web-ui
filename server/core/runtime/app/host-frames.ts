@@ -11,7 +11,7 @@ import type { NativeCliPort } from "../contracts/native-cli.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import type { TerminalHost } from "../domains/terminals/index.js";
 import type { ClientFrames, ClientRuntime } from "./client-runtime.js";
-import { emitPiShadowSessionRows } from "./session-rows-shadow.js";
+import { emitPiShadowSessionRows } from "./session-rows.js";
 
 /** Build the `ClientFrames` push surface for a connected `ClientRuntime`. */
 export function buildClientFrames(opts: {

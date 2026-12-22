@@ -682,3 +682,11 @@ Row 组件 (props: SessionRow)
 **净效果**：`session_rows` 成为侧栏**唯一**行数据源；`conversations` / `sessions` 帧退化为「内容 + 运行态」与分页列表；flag 与影子比对消失（没有第二条路径可回滚，回滚只能 revert 提交）。
 
 **验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（99 文件 / 472 用例）+ `npm run lint`（0 error）+ `npm run check:protocol` 通过。
+
+### 5.16 P2-a 收尾（已完成 · 分页对齐 + 适配器改名）
+
+- **分页口径对齐**：`session_rows` 现在按会话列表条数截断（`SessionFrameInput.limit`；通用引擎传 `setUniversalSessionListLimit(host, project)`，默认 200）—— 与旧 `sessions` 帧同一口径，不会把上千行全推给客户端。pi 侧本来就用 `refreshSessions` 的 limit 扫。
+- **改名去「影子」**：`server/universal/session-rows-shadow.ts` → `session-rows.ts`、`server/core/runtime/app/session-rows-shadow.ts` → `session-rows.ts`（+ 测试同名）；文件头注释里的「影子」说法一并去掉。
+- 测试：`limit` 截断 2 例（`session-frame-rows.test.ts` + `universal/session-rows.test.ts`）。
+
+**验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（99 文件 / 474 用例）+ `npm run lint`（0 error）+ `npm run check:protocol` 通过。

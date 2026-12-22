@@ -1,9 +1,9 @@
 /**
- * pi 引擎的**影子会话行**（P0/P1a）：用新的 `SessionIndex` / `ResidencyRegistry` / `LineageIndex` /
+ * pi 引擎的**会话行**（P0/P1a）：用新的 `SessionIndex` / `ResidencyRegistry` / `LineageIndex` /
  * `SessionFrame` 把同一批会话投影成 `SessionRow[]`，作为 `session_rows`（`shadow: true`）并行发出。
  *
  * 设计稿 `design/2026-12-22-session-row-unification.md` §5：只加不改 —— 前端暂不渲染这一帧
- * （P1a 只把它存进 `sessionRows`）。**P1b-1 起常发**（与旧双帧并行，`shadow: true` = 前端暂不渲染）。
+ * （P1a 只把它存进 `sessionRows`）。与旧双帧并行发出。
  *
  * pi 的身份：**会话 uuid**（`HistoryEntry.id` = 转录文件名里的 uuid）；内存对话没有转录时退回对话 id
  * （`c-N`）。父子边来自转录里的 `keel/subagent-link`（`subagentParentSessionId` / 文件名推导）。

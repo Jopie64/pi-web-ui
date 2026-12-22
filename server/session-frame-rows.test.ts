@@ -64,6 +64,17 @@ describe("会话行投影（一条会话一行）", () => {
 		expect(rows.find((r) => r.key.id === "a")!.lineage).toEqual({ depth: 0, childCount: 1 });
 	});
 
+	it("limit：一帧最多带 N 行（与旧 sessions 帧的分页口径一致）", () => {
+		const index = indexOf([rec("a", { editedAt: 300 }), rec("b", { editedAt: 200 }), rec("c", { editedAt: 100 })]);
+		const rows = buildSessionRows({
+			project: PROJECT,
+			index,
+			residency: new ResidencyRegistry(),
+			limit: 2,
+		});
+		expect(rows.map((r) => r.key.id)).toEqual(["a", "b"]);
+	});
+
 	it("同一会话在盘上与草稿里都出现时仍只出一行（草稿覆盖）", () => {
 		const index = indexOf([rec("a", { title: "盘上" })]);
 		index.upsertDraft(rec("a", { title: "内存里" }));
