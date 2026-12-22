@@ -1,0 +1,500 @@
+# 会话行模型统一（一条会话 = 一行 = 一个 Session）
+
+> 状态：设计稿（未实施）。触发：PR #1226（子代理栈收尾）与 #1227（通用引擎会话懒加载）在 6 个文件重叠、3 个真冲突。
+> 读完 §0 就能知道「要做出什么东西」；§2 是给实现者看的细节。
+
+## 零、一分钟看懂
+
+### 0.1 要做什么（一句话）
+
+> **侧栏要画的每一行，由服务端算好一个数组（身份 + 元数据 + 驻留 + 血缘 + 运行态）；前端只管分组、排序、画。**
+
+现在不是这样。现在是：
+
+```
+                      ┌─ conversations 帧（内存里的对话：id / title / isStreaming / rowKind …）
+服务端 ── 各自推导 ──┤
+                      └─ sessions 帧     （盘上的会话：path / displayName / subagentChildCount …）
+                              ↓
+                前端：把两条帧按"身份"配对（session-identity）
+                      → 判断哪条该画成"打开行"、哪条画成"历史行"（ownsOpenRow）
+                      → 去重（claimed）
+                      → 数子代理（attachHistorySubagentCounts：三处来源求并集）
+                      → 分族排序（buildProjectBlocks）
+                      → 画
+```
+
+之后是这样：
+
+```
+服务端：SessionIndex（盘 + 内存 → 一份行目录）
+        ResidencyRegistry（谁在内存里）
+        LineageIndex（父子边）
+          ↓ 合成
+        SessionRow[]  ── sessions 帧（一条会话 = 一个对象）──▶  前端：按 key 存起来 → 分组 → 排序 → 画
+          ↑
+        另有一帧只描述"当前打开那条的正文"（消息、模型、提问…），与"行"无关
+```
+
+**要删掉的就是上面那 5 个前端步骤 + 服务端对应的 3 套记账。**
+
+### 0.2 同一行数据：现在 vs 之后
+
+现在（同一条会话在两条帧里是两种形状，靠 `session-identity.ts` 认出来是同一条）：
+
+```jsonc
+// conversations 帧（内存侧）
+{ "id": "conv-abc", "title": "修登录", "cwd": "/proj", "isStreaming": false, "isSubagent": false,
+  "sessionFile": "/Users/u/.keel/keel-sessions/2026-12-20_8f3a....jsonl",
+  "rowKind": "history", "pinned": false, "messageCount": 42 }
+
+// sessions 帧（磁盘侧）
+{ "path": "/Users/u/.keel/keel-sessions/2026-12-20_8f3a....jsonl", "displayName": "修登录",
+  "firstMessage": "帮我看下登录", "messageCount": 42, "modified": 1766380000000,
+  "subagentChildCount": 2, "pinned": false }
+```
+
+之后（一条会话一个对象，不再需要配对）：
+
+```jsonc
+// sessions 帧（唯一一帧）
+{
+	"key": { "engine": "pi", "id": "8f3a....-uuid" },
+	"project": "/proj",
+	"title": "修登录",
+	"displayName": "修登录",
+	"firstMessage": "帮我看下登录",
+	"messageCount": 42,
+	"modified": 1766380000000,
+	"editedAt": 1766380000000,
+	"pinned": false,
+	"persisted": true,
+	"resident": true,
+	"activity": { "unread": true },
+	"lineage": { "parent": null, "depth": 0, "childCount": 2 },
+	"badges": { "nativeCli": false },
+}
+```
+
+### 0.3 你会看到的界面变化
+
+| 变化                                                   | 说明                                                                                       |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| **没有「打开行 / 历史行」两种行**                      | 一条会话一行；「打开 / 历史」拆回三个属性（`persisted` / `resident` / `running`），见 §1.5 |
+| **没有「打开 / 历史」徽标**                            | 一行就是一行（#1227 的 `loaded` 徽标不做，理由见 §2.8）                                    |
+| **删除按钮恒在，不与「关闭」切换**                     | 关闭（释放内存）留在右键菜单；资源回收由服务端自动淘汰（§2.8）                             |
+| **点一条旧会话，它不会跳到列表顶部，也不会多出一行**   | 它就是同一行，只是变成当前激活（`resident` 变了）                                          |
+| **子代理数字一定准**                                   | 服务端按父子边算一次；客户端不再做三源并集                                                 |
+| 其余视觉行为（排序、置顶、折叠、未读、别处运行、徽标） | **不变**——`conversation-order.ts` 仍是排序单源                                             |
+
+---
+
+## 一、背景与问题
+
+### 1.1 侧栏要满足的需求
+
+| #   | 需求                                                | 现状实现                                                                      |
+| --- | --------------------------------------------------- | ----------------------------------------------------------------------------- |
+| R1  | 每个项目一列会话（打开过的 + 盘上的）               | **两条帧** `conversations` + `sessions`，服务端记账，客户端再合               |
+| R2  | 标出「打开 / 历史」，能关闭（放内存）或删除         | `rowKind`；#1227 又加 `loaded`（评估见 §1.4）                                 |
+| R3  | 子代理挂在父行下、缩进、折叠、计数徽标              | 三份血缘记录 + 三份身份归一化 + 客户端并集计数                                |
+| R4  | 运行态叠加（streaming / 排队 / 提问 / 未读 / 别处） | 叠在 `ConversationSummary` 上                                                 |
+| R5  | 排序（用户编辑时间、置顶、稳定 key）                | [`conversation-order.ts`](../web/src/conversation-order.ts)（唯一干净的单源） |
+| R6  | 徽标（引擎、渠道、native CLI、fork / handoff）      | `SessionSummary` 与 `ConversationSummary` 各一半                              |
+| R7  | 搜索、分页、项目分组、活动计数                      | 分页在 `historyRowsPage`，分组计数在 `project-tree.ts`                        |
+
+### 1.2 现状：同一事实被推导多次
+
+- **两条帧**：`conversations`（[`history/frame.ts#L272`](../server/core/runtime/domains/history/frame.ts#L272)、[`session-list.ts#L141`](../server/universal/session-list.ts#L141)）+ `sessions`（[`frame.ts#L95`](../server/core/runtime/domains/history/frame.ts#L95)、[`session-list.ts#L183`](../server/universal/session-list.ts#L183)）。两个引擎各发两条。
+- **传输态记账**：[`SentHistoryRows`](../server/universal/history-rows.ts#L53)（universal）与 [`HistoryRoots`](../server/core/runtime/app/history-roots.ts#L9)（pi）各记一份「这一页真发过哪些 id」，再把 `hasHistoryRow: host.sentHistory().sentFor(cwd).has(c.id)` 喂回 [`conversationRowKind`](../shared/conversation-rows.ts#L47)（[`session-list.ts#L130`](../server/universal/session-list.ts#L130)）。
+- **客户端再判一次**：[`ownsOpenRow`](../web/src/features/sidebar/project-tree.ts#L265)（`rowKind` → `hasDiskRow` 两条路）+ `claimed` 索引再防一次重复。
+- **行归属被推导 3 次**：规则在 [`shared/conversation-rows.ts`](../shared/conversation-rows.ts)，pi 侧在 [`history/rows.ts`](../server/core/runtime/domains/history/rows.ts)（已有一套 `ConversationRow` + `openIds` 模型），universal 侧在 [`session-list.ts`](../server/universal/session-list.ts) + [`history-rows.ts`](../server/universal/history-rows.ts)，客户端 [`project-tree.ts`](../web/src/features/sidebar/project-tree.ts) 再合一次。
+- **身份归一化单源被绕过三次**：[`session-identity.ts`](../web/src/session-identity.ts#L41) 明确写着「认身份只允许走这里」，但 [`project-tree.ts#L285`](../web/src/features/sidebar/project-tree.ts#L285) 另写了 `subagentKeyPath` + `sessionLinkKeysOf`（`f:` / `id:` 前缀），#1226 又加 `identityOfSubagentChild`（`u:` / `i:` 前缀）。
+- **血缘三份记录 + 三个计数字段**：转录 `keel/subagent-child` 登记、会话文件 `parentId`、运行行 `parentId`；对外 `subagentChildCount` / `subagentChildIds` / `subagentTotalCount`。
+- **universal 的 `conversations` Map 一物四职**：租约 / 驱动绑定 / 运行态 / 侧栏投影。所以「懒加载」一碰它，就要在 [`composition.ts`](../server/universal/composition.ts) 与 [`subagent-runtime.ts`](../server/universal/subagent-runtime.ts) 打 10+ 处 `?? lookupConversation(id)`。
+
+引用规模（`grep` 实测，`server/ shared/ web/`）：
+
+| 符号                  | 文件数 | 引用数 |
+| --------------------- | -----: | -----: |
+| `forceOpen`           |     12 |     34 |
+| `conversationRowKind` |      7 |     35 |
+| `hasHistoryRow`       |      7 |     26 |
+| `rowKind`             |      8 |     19 |
+| `sentHistory`         |      3 |     13 |
+
+### 1.3 根因三条
+
+1. **身份两套**：`Conversation`（内存，`id`）vs `Session`（盘上，`path`）。pi 确实是两个实体（[`history/open.ts`](../server/core/runtime/domains/history/open.ts) 得 `registry.bySessionFile()` 去对）；universal 是「一个 JSON = 一条会话，id 即地址」，本是一个实体。硬套双实体 → 必须有 `rowKind` 裁定谁来画行、必须有 `sentHistory` 防重复、必须有跨命名空间身份归一化。
+2. **驻留与投影混在一起**：`conversations` Map 同时是「谁在内存里」和「侧栏画哪行」。于是懒加载只能在 Map 上打补丁。
+3. **血缘不是一等公民**：三份记录 → 三个计数字段 → 客户端并集。
+
+### 1.4 R2（「打开 / 历史」+ 关闭按钮）的评估：一半噪音，一半放错位置
+
+- **徽标（`loaded`）**：表达的是「这条会话此刻驻留在内存里」——实现细节。用户真正需要知道的事已有各自通道（在跑 = streaming 点、别处打开 = 「另一处」行、未读 / 出错 = 徽标）。且同一概念在 CSS 里被写两次（`[data-row-kind="conversation"]::before` 与 #1227 新增的 `[data-row-kind="history"][data-loaded="true"]::before`），判定字段两个（`rowKind` / `loaded`）。**删掉无功能损失**。
+- **关闭（放驻留）**：需求是真的，但价值来自两处，且都不需要「行内一个按钮」：
+  - 租约释放：[`workspace-ops.ts#L221`](../server/universal/workspace-ops.ts#L221) 在别处持有时拒绝切换；手动入口已在右键 [`use-session-menu.tsx#L220`](../web/src/features/sidebar/hooks/use-session-menu.tsx#L220)（`host:conv-force-dismiss`）。
+  - 资源释放：[`dismissConversation`](../server/core/runtime/domains/sessions/admin.ts#L130) → `retireConversation` + `registry.remove` + `closeSession`。**服务端目前没有任何自动淘汰**（`evict` / `idleEvict` / `maxResident` 全库无命中）——这才是真正的缺口，该由服务端做，不该让用户管内存。
+  - 与删除同坐标切换（#1227 的 `d3e3ec6` + `71b353a`）是**危险设计**：同一位置、同一手势，一个可逆一个不可逆删盘。
+
+### 1.5 「打开 vs 历史」这个二分是哪来的（该不该存在）
+
+**考古**：
+
+- pi SDK 自己是两层名词：`SessionManager`（磁盘上的 `.jsonl` 转录）+ `AgentSession`（内存里活着的一次会话）。本项目把内存侧叫 **Conversation**（自己的壳：`id` / `title` / `kind` / `parentId` / `isEphemeral` / `isSubagent`…），磁盘侧沿用 SDK 的 **Session**。
+- 两套名词直接变成两条帧：`conversations`（内存侧）+ `sessions`（磁盘侧）。同一批会话两边都出现 → 需要裁定「谁来画这一行」→ 2026-11-08 `035eb89ee`（`feat(session): 会话行归属与身份收口到单源`，提交说明只有一句「避免同一对话重复成两行」）引入 `rowKind: open | history`。
+- **界面上根本没有两个分区**：[`buildProjectBlocks`](../web/src/features/sidebar/project-tree.ts#L575) 把两类块混在一个列表里排，[`ProjectsSection.tsx#L924`](../web/src/features/sidebar/components/ProjectsSection.tsx#L924) 只用 `block.kind` 选组件。所以「打开行 / 历史行」纯粹是内部「这行由哪条帧画、用哪个组件画」的记账，不是产品概念。
+
+**用户语义里也没有这个二分**：「打开」= 我正在看 / 在跑的那条；「历史」= 盘上存着的。这其实是**三个独立事实**，被压成了一个二值：
+
+| 真实事实    | 含义                                                                          |
+| ----------- | ----------------------------------------------------------------------------- |
+| `persisted` | 盘上有转录（≠ 空白草稿 / 一次性子代理）                                       |
+| `resident`  | 内存里装着（有驱动、有租约）                                                  |
+| `running`   | 正在生成 / 排队 / 提问（帧里 `activity`；而「当前在看哪条」是客户端本地状态） |
+
+压成一维 `rowKind` 之后，每个新需求都只能往里加特例——这就是补丁链条的来源：
+
+| 需求                           | 加进 `conversationRowKind` 的输入 | 后果                                    |
+| ------------------------------ | --------------------------------- | --------------------------------------- |
+| 一次性子代理不落盘、要自占一行 | `isSubagent`                      | 后来不得不改窄成「只指一次性」（#1226） |
+| 落盘的持久子会话要挂在父行下   | `subagentChild`                   | 否则父子边丢                            |
+| 父行要留着                     | `forceOpen`                       | 派生自 `sentIds`（传输态）              |
+| 这一帧发没发历史行             | `hasHistoryRow`                   | 来自 `SentHistoryRows` 记账（传输态）   |
+| 空白草稿 / 原生 CLI            | `isEphemeral` / `nativeCli`       | —                                       |
+| 懒加载后「在内存里」也要看得见 | `loaded`（#1227）                 | 第三个状态                              |
+
+**结论**：二分不该存在。一条会话一行；「打开 / 历史」拆回三个属性（`persisted` / `resident` / `running`），`rowKind` 与它的全部输入（`hasHistoryRow` / `forceOpen` / `isSubagent` / `subagentChild` / `isEphemeral` / `nativeCli`）随 `shared/conversation-rows.ts` 一起删除。
+
+### 1.6 同族的其他临时概念（一次清掉）
+
+同一个病根（「两条帧描述同一批会话」+「每引擎推自己整份帧」+「同一事实存两处」）还造了一批同类概念，都该跟着删：
+
+| 临时概念                                                                                                                                                                                            | 它替哪个重复擦屁股                              | 新设计下的归宿                 |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------ |
+| `hasHistoryRow` / `hasDiskRow`（[`session-list.ts#L130`](../server/universal/session-list.ts#L130) / [`project-tree.ts#L265`](../web/src/features/sidebar/project-tree.ts#L265)）                   | 两条帧描述同一批会话（客户端重算一遍）          | 删（一行 = 一个 Session）      |
+| `forceOpen`（[`conversation-rows.ts#L47`](../shared/conversation-rows.ts#L47)）                                                                                                                     | 行归属吃传输态（`sentIds`）                     | 删                             |
+| `SentHistoryRows` / `HistoryRoots.sentHistoryFiles`（[`history-rows.ts#L53`](../server/universal/history-rows.ts#L53) / [`history-roots.ts#L11`](../server/core/runtime/app/history-roots.ts#L11)） | 两条帧谁发过哪一行                              | 删                             |
+| **`session_patched` 帧**（[`protocol-server-messages.ts#L304`](../shared/protocol-server-messages.ts#L304)、[`host-frames.ts#L86`](../server/core/runtime/app/host-frames.ts#L86)）                 | 两帧之间行会闪没（#1126）——**第 3 条行帧**      | 删（一行原地更新）             |
+| `refreshUniversalSessions` 的「顺序不能反」（[`session-list.ts#L153`](../server/universal/session-list.ts#L153)）                                                                                   | 同上（先记账再出帧的时序约束）                  | 删                             |
+| `claimed` 跨项目去重账（[`project-tree.ts#L247`](../web/src/features/sidebar/project-tree.ts#L247)）                                                                                                | 同一份转录可能被放进两个项目                    | 删（按 `SessionKey` 唯一）     |
+| `sessionCwdById` 旁表（[`session-list.ts#L188`](../server/universal/session-list.ts#L188)）                                                                                                         | 行不带 cwd，靠旁表反查项目                      | 删（行自带 `project`）         |
+| `session-identity.ts` 的 `conv:` / `sid:` / `file:` / `fn:` 字符串键（[`session-identity.ts#L41`](../web/src/session-identity.ts#L41)）                                                             | 两套 id 空间                                    | 删（结构化 `SessionKey`）      |
+| `subagentKeyPath` / `sessionLinkKeysOf` / `collectDescendants`（[`project-tree.ts#L285`](../web/src/features/sidebar/project-tree.ts#L285)）                                                        | 血缘三份记录                                    | 删（`LineageIndex`）           |
+| `subagentChildCount` / `subagentChildIds` / `subagentTotalCount`                                                                                                                                    | 同上                                            | 收成 `lineage.childCount`      |
+| `hasHistoryRow` 的怪条件 `(!c.isSubagent \|\| !c.isEphemeral)`（[`session-list.ts#L43`](../server/universal/session-list.ts#L43)）                                                                  | 持久子代理也要进历史行                          | 删（由 `persisted` 决定）      |
+| `ownsOpenRow` 的旧服务端兼容分支（[`project-tree.ts#L265`](../web/src/features/sidebar/project-tree.ts#L265)）                                                                                      | 服务端还没发 `rowKind`                          | 删（最低客户端版本达成后）     |
+| `UnifiedSessionIndex`（[`unified-sessions.ts#L37`](../server/unified-sessions.ts#L37)，第二份真相）                                                                                                 | 每引擎各自推帧、冷启动没有统一目录              | 由 `SessionIndex` 取代（P3）   |
+| `mergeConversationsList` / `mergeSessionsList` / `mergeSearchResults` / `mergeProjectsList` + 每引擎帧缓存（[`multi-engine-merge.ts`](../server/multi-engine-merge.ts)）                            | 每个引擎推自己整份帧，必须缓存 + 合并           | 合并归 `SessionIndex`（P3）    |
+| `sessionTitles` / `pinnedSessions` 双写（[`client-state.ts#L1426`](../server/client-state.ts#L1426) / [`#L1246`](../server/client-state.ts#L1246)）                                                 | 会话 JSON 与 `client-state.json` 两处存同一事实 | 单一写入（会话存储）（P3）     |
+| `sessionConversations` 的 disk + memory 按 id 合并（[`session-list.ts#L49`](../server/universal/session-list.ts#L49)）                                                                              | 同一对话既是内存对象又是磁盘文件                | 合并只在 `SessionIndex` 做一次 |
+
+**不是包袱（真需求，保留）**：`elsewhere`（另一处在跑）、`activity`（streaming / 排队 / 提问 / 未读）、`handoffFrom` / `forkFrom`、`nativeCli`、`sandbox` / `worktree`、`editedAt` 排序、`MessageAnchor` 搜索锚点。这些删了会丢功能。
+
+### 1.7 别处的同类病灶（本次不做，另开 issue）
+
+按同一判据扫了全库，侧栏/会话之外还有这些同型概念：
+
+| #   | 病灶                                                                                                                                                                   | 它替哪个重复擦屁股                                                | 根治方向                                                                                        | 本次                |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------- |
+| 1   | 客户端乐观队列对账：`claimedServerExtras` / `claimedUserMessages` + 15s / 3s / 10min 三种 TTL（[`optimistic-queue.ts#L532`](../web/src/optimistic-queue.ts#L532)）     | 客户端「已发出」影子与服务端队列是两份状态，靠计数比对 + TTL 兜底 | 服务端回执带客户端生成的幂等键（`PendingQueueAdd.clientId` 已有）→ 按 id 精确兑现，删计数与 TTL | 不做                |
+| 2   | 跨端去重 `buildRunningAll`：三套身份兜底（identity 键 → cwd+title → row key）（[`project-tree.ts#L102`](../web/src/features/sidebar/project-tree.ts#L102)）            | 本地 `conversations` 与 `elsewhere` 两来源描述同一批会话          | `elsewhere` 行也带 `SessionKey`（本次协议已加）→ 一个键                                         | 随 P2 收            |
+| 3   | `client-state.json` 一物多职（项目记忆 / 标题 / 置顶 / 排序账本 / 设置 / 模型偏好 / 工作区根）                                                                         | 会话存储不存 UI 偏好，偏好另开一份                                | 按域拆分（已在 `design/2026-12-21-session-management-and-decoupling.md` §2.2 立项）             | 只去掉标题/置顶双写 |
+| 4   | 引擎侧正文与本地 `messages` 两份（`driverSessionId` + `pendingContextRebuild`）（[`universal-types.ts#L29`](../server/universal/universal-types.ts#L29)）              | —                                                                 | **有意为之**：本地是真相、引擎会话可弃。只需守卫「引擎正文不得被当真相读回」                    | 不动                |
+| 5   | `ui-bridge/pending-calls.ts` 页面 / 手机两套挂起表（[`pending-calls.ts#L31`](../server/core/runtime/domains/ui-bridge/pending-calls.ts#L31)）                          | 两个传输通道                                                      | 合理，保留                                                                                      | 不动                |
+| 6   | 已修先例（说明这套止法有效）：快照出帧闸 #965「一个 sink 只收它还不持有的内容」（[`snapshots/channel.ts#L2`](../server/core/runtime/domains/snapshots/channel.ts#L2)） | 出帧重复                                                          | 收成单源闸门                                                                                    | 已修                |
+
+判据仍是那一句：**它是不是在描述「同一件事的第二份记录」或「两帧之间的对账」**。是 → 记进这张表；不是（真需求）→ 保留。
+
+---
+
+## 二、方案
+
+### 2.1 三个正交概念
+
+```
+Session（会话）     一条会话 = 稳定身份 + 元数据 + 正文地址。没有「打开 / 历史」之分。
+Residency（驻留）   谁现在把它装在内存里（驱动 / 租约 / writer）。独立一层，不属于会话。
+Lineage（血缘）     child → parent 的一张边表。单一写入点。
+```
+
+侧栏 = 三者纯投影：**一行 = 一个 Session**，驻留是行上的一个布尔值，不是两种行、两条帧。
+
+### 2.2 懒加载的正确切分
+
+> 不是「内存表装不装」，而是「**目录条目（廉价元数据）常驻 / 会话详情（正文 + 运行态细节）按需**」。
+
+侧栏只需要目录条目；正文只有「打开的那一条」需要。于是：
+
+```
+sessions 帧      → SessionRow[]（身份 + 元数据 + resident + activity + lineage + badges）
+conversation 帧  → 只剩「当前打开会话的正文与细节」（消息、model / preset / error / questionId…）
+```
+
+`conversations` 帧不再描述「行」，只描述「内容」。R1 的重复行问题**结构上不存在**，`sentHistory` / `hasHistoryRow` / `forceOpen` / `rowKind` / `ownsOpenRow` 全部失去存在理由。
+
+### 2.3 协议（新增 `shared/session.ts`）
+
+```ts
+export interface SessionKey {
+	engine: EngineId;
+	id: string; // 稳定：pi = 转录 uuid；universal = 对话 id
+}
+
+export interface SessionRow {
+	key: SessionKey;
+	project: string; // cwd，归属项目
+	title: string;
+	displayName: string;
+	firstMessage: string;
+	messageCount: number;
+	modified: number; // 最近活动（展示「多久没动静」）
+	editedAt?: number; // 用户创作时间：排序唯一键（R5）
+	pinned: boolean;
+	persisted: boolean; // 盘上有转录；false = 纯内存草稿 / 一次性子代理
+	resident: boolean; // 在内存里（服务端淘汰 / 租约用；不下发成「打开」徽标，见 §2.8）
+	activity: {
+		streaming?: boolean;
+		pending?: boolean;
+		question?: string;
+		unread?: boolean;
+		elsewhere?: string;
+	};
+	lineage?: { parent: SessionKey; depth: number; childCount: number };
+	badges?: {
+		channel?: string;
+		nativeCli?: boolean;
+		readOnly?: boolean;
+		forkFrom?: SessionKey;
+		handoffFrom?: SessionKey;
+	};
+}
+```
+
+一行一个对象：**没有 `rowKind`、没有 `hasHistoryRow`、没有 `forceOpen`、没有 `loaded`**（`resident` 是服务端字段，不是行归属裁定）。
+
+命令面收敛为一条：
+
+```ts
+{
+	type: "session_command";
+	key: SessionKey;
+	op: "open" | "close" | "delete" | "rename" | "pin" | "unpin";
+}
+```
+
+替代现在 6 个形状各异的命令（`switch_session(path)` / `switch_conversation(id)` / `delete_session(path)` / `dismiss_conversation(id)` / rename / pin）——顺带干掉 #1227 在 [`HistoryRows.tsx`](../web/src/features/sidebar/components/HistoryRows.tsx) 里用正则从 `path` 抠 uuid 的那个 hack。
+
+### 2.4 服务端四层（每层一个职责，单源）
+
+```
+EngineSessionAdapter（pi / codex / dsh / claude…）  只回答：盘上有哪些会话、元数据、正文、删 / 改名
+        ↓
+SessionIndex        合并 盘 + 内存草稿；算 editedAt / pinned / lineage / childCount；排序与分页；mtime 缓存
+        ↓
+ResidencyRegistry   驻留、租约、owner、driver 绑定；open / close 只改这里
+        ↓
+SessionFrame        把 (index 行 × residency × activity) 合成 SessionRow[]，一帧发出
+```
+
+实现者要写的接口（一句话职责 + 签名，写在各自新文件里）：
+
+```ts
+// server/session-index.ts —— 会话目录的唯一来源（读盘 + 合并内存草稿 + 排序分页）
+export interface SessionIndex {
+	list(project: string): SessionRow[]; // 唯一读入口；内部 mtime 缓存
+	one(key: SessionKey): SessionRow | undefined; // 单条（含未落盘的草稿）
+	upsertDraft(row: SessionRow): void; // 空白草稿 / 一次性子代理（persisted=false）
+	rename(key: SessionKey, name: string): Promise<void>;
+	setPinned(key: SessionKey, pinned: boolean): Promise<void>;
+	remove(key: SessionKey): Promise<void>; // 删盘 + 摘目录
+}
+
+// server/residency.ts —— 谁在内存里（租约 / driver / owner）
+export interface ResidencyRegistry {
+	open(key: SessionKey): Promise<void>; // 读盘 + 建驱动；幂等
+	close(key: SessionKey): Promise<void>; // 退役 + 释放资源（不删盘）
+	heldBy(key: SessionKey): string | undefined; // owner 席位（原 isHeldElsewhere）
+	has(key: SessionKey): boolean; // = SessionRow.resident
+	list(): SessionKey[];
+	evictIdle(max: number): Promise<void>; // 自动淘汰（§2.8）
+}
+
+// server/session-frame.ts —— 唯一出帧点
+export function buildSessionRows(project: string): SessionRow[];
+export function emitSessionFrame(host: FrameHost, project: string): void;
+```
+
+- **引擎适配器不再推导行归属** → 整份删除 [`shared/conversation-rows.ts`](../shared/conversation-rows.ts)（含 `#1135` 的 deprecated 字段）。
+- **读盘收成一个入口**：[`session-store.ts#L43`](../server/universal/session-store.ts#L43) `listConversations` 内部按 mtime 缓存解析结果；删掉 #1227 的 `findLatestConversation` 旁路（同一能力两个入口）。
+- **`persisted: false` 的行**来自 residency，是「不在盘上」的唯一合法情形；行列表 = `index ∪ residency` 按 key 合并。替掉现在的 `forceOpen` / `isEphemeral` / `isSubagent` 三个特例开关。
+- **驻留回到单源**：`ResidencyRegistry.open/close/heldBy`。[`isHeldElsewhere`](../server/universal/workspace-ops.ts#L221) 这条不变量原样保留，是**唯一不能丢的**语义。
+
+### 2.5 血缘收成一张边表
+
+```
+LineageIndex: Map<SessionKey, { parent: SessionKey; depth: number }>
+childCount 由 index 反查一次算好，随 SessionRow 下发
+```
+
+- **会话文件的 `parentId` 为单源**；转录里的 `keel/subagent-child` 降级为「兼容旧数据的导入源」；运行行的 `parentId` 只是内存镜像。
+- 三个计数字段收成 `lineage.childCount` 一个；客户端并集（`attachHistorySubagentCounts`）、`identityOfSubagentChild`、`sessionLinkKeysOf`、`subagentKeyPath` 全部删除。
+
+### 2.6 客户端
+
+```
+session-store (Map<SessionKey, SessionRow>)
+   ↓ 纯函数
+sidebar model   项目分组 / 血缘嵌套 / 折叠 / 排序（conversation-order 仍是排序单源，族 rank 进它）
+   ↓
+Row 组件 (props: SessionRow)
+```
+
+- 删掉 `ownsOpenRow`、`claimed`、`attachHistorySubagentCounts`、`buildProjectBlocks` 分族拼接、`sessionLinkKeysOf` / `subagentKeyPath`、`identityOfSubagentChild`。
+- 身份用结构化 `SessionKey`；字符串前缀命名空间（`conv:` / `sid:` / `file:` / `f:` / `id:` / `u:` / `i:`）全部消失；[`session-identity.ts`](../web/src/session-identity.ts) 退化为 adapter 内部「从文件名取 uuid」的一行解析。
+- **排序**：族优先级（`resident` 优先）作为最高 rank 进 [`conversation-order.ts`](../web/src/conversation-order.ts)，`buildProjectBlocks` 只构块不做分族拼接——#1226 与 #1227 在这一函数上的冲突自然消失。
+
+### 2.7 三个场景走查（现在 → 之后）
+
+**A. 点开一条历史会话**
+
+|        | 现在                                                                                                                                                                     | 之后                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| 客户端 | `switch_session(path)`                                                                                                                                                   | `session_command { key, op: "open" }`                                                    |
+| 服务端 | `openHistoryConversation` 读盘 → 新建 `Conversation` 挂 registry → 重扫历史 → 出 `sessions` + `conversations` 两条帧 → `SentHistoryRows` 记账 → `rowKind` 判为 `history` | `ResidencyRegistry.open(key)`（读盘 + 建驱动）→ 出一帧 `sessions`，该行 `resident: true` |
+| 前端   | `resolveProjectRows` → `ownsOpenRow` → `claimed` 去重 → 排序 → 渲染（要保证不出现两行）                                                                                  | 更新 store 里那一行 → 排序 → 渲染（只有一行）                                            |
+
+**B. 子代理挂到父行下**
+
+|        | 现在                                                                                                               | 之后                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| 服务端 | 读转录 `keel/subagent-child` → 下发 `subagentChildCount`；同时历史行带 `subagentParentSessionId` / `subagentDepth` | `LineageIndex` 一条边 → `SessionIndex` 反查 `childCount` → 帧里 `lineage` |
+| 前端   | `attachHistorySubagentCounts`：三种身份键归一化 + `collectDescendants` + 登记表 + 运行行 **三源并集**              | 按 `lineage.parent` 分组渲染；折叠是纯 UI 状态                            |
+
+**C. 关掉一条会话（释放驻留）**
+
+|        | 现在                                                                                                              | 之后                                                                |
+| ------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| 客户端 | 右键「强制关闭」（两步确认）                                                                                      | 同位置，`session_command { key, op: "close" }`                      |
+| 服务端 | `dismissConversation` → 退役 + 摘 registry + `closeSession` → 单条 `patchSession` 帧 + 重扫（#1126 防止行被抹掉） | `ResidencyRegistry.close(key)` → 帧里该行 `resident: false`；行仍在 |
+| 前端   | 等两帧对齐                                                                                                        | 一行原地更新                                                        |
+
+### 2.8 R2 的处置
+
+| 项                                 | 处置                                                        |
+| ---------------------------------- | ----------------------------------------------------------- |
+| 「打开 / 历史」徽标（`loaded`）    | **删**：内部状态不下发成 UI 语义                            |
+| 行内「关闭」按钮（与删除同槽切换） | **删**：删除按钮恒在，位置稳定                              |
+| 手动关闭                           | 留在右键菜单（现有 `host:conv-force-dismiss` 正名）         |
+| 自动释放资源                       | **新增**：`ResidencyRegistry.evictIdle(max)` 定时跑（§2.8） |
+| `resident` 字段                    | **保留**（服务端淘汰与租约要用），与 UI 表现解耦            |
+
+### 2.9 每个临时概念的替代路径（§1.6 逐条对应）
+
+| 临时概念                                                       | 替代路径（怎么删 / 怎么替）                                                                                                                      |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `rowKind`                                                      | 行由 `SessionRow` 表达；「打开 / 历史」= `persisted` / `resident` / `running` 三个属性                                                           |
+| `hasHistoryRow` / `hasDiskRow`                                 | 删；行列表 = `SessionIndex.list()`（盘 ∪ 内存草稿，按 key 唯一）                                                                                 |
+| `forceOpen`                                                    | 删；父子关系走 `lineage.parent`，父行不需要「为了挂孩子」被强行留成打开行                                                                        |
+| `SentHistoryRows` / `sentHistoryFiles`                         | 删；一帧就是当前页全量，没有「谁发过」的概念                                                                                                     |
+| `session_patched` 帧                                           | 删；改名 / 置顶 / 关闭都是改一行 → **重发当前页**（客户端按 key upsert，幂等），少一条帧就少一次对账                                             |
+| `refreshUniversalSessions` 的顺序约束                          | 删；单帧无先后                                                                                                                                   |
+| `claimed`                                                      | 删；`SessionKey` 唯一，`SessionIndex.list()` 输出天然去重；项目归属由行的 `project` 决定                                                         |
+| `sessionCwdById`                                               | 删；行自带 `project`                                                                                                                             |
+| `session-identity` 字符串键                                    | 删；结构化 `SessionKey`；文件名 → uuid 的解析退回 adapter 内部一行                                                                               |
+| `subagentKeyPath` / `sessionLinkKeysOf` / `collectDescendants` | 删；`LineageIndex` 一张边表                                                                                                                      |
+| 三个计数字段                                                   | 收成 `lineage.childCount`（服务端反查一次）                                                                                                      |
+| `(!c.isSubagent \|\| !c.isEphemeral)`                          | 删；`persisted` 决定行是否存在                                                                                                                   |
+| `ownsOpenRow` 兼容分支                                         | 过渡期保留 fail-open；最低客户端版本达成后删（删除条件已在注释里）                                                                               |
+| `UnifiedSessionIndex`（`index.json`）                          | 由 `SessionIndex` 取代：`SessionKey` 自带 engine，天然跨引擎；冷启动从各引擎 store 列一次（mtime 缓存）；删 / 改名 / 置顶只写会话存储 + 失效缓存 |
+| `mergeConversationsList` 等四个 merge + 每引擎帧缓存           | 合并归 `SessionIndex`；`MultiEngineBroker` 只做路由与生命周期，不再缓存整份帧                                                                    |
+| `sessionTitles` / `pinnedSessions` 双写                        | 每个事实一个写入点：universal 写会话 JSON；pi 写转录的 `keel` 自定义条目（已有机制）。读一律经 `SessionIndex`                                    |
+| `sessionConversations` 的 disk + memory 合并                   | 合并只在 `SessionIndex` 做一次                                                                                                                   |
+
+---
+
+## 三、成本与取舍
+
+### 3.1 为什么不选其他方案
+
+- **只定向收敛（收单源 + 排序 rank + 读盘单入口）**：能解两个 PR 的冲突，但双帧 + 行归属裁定仍在，下一个会话状态（pin 上浮、未读排序）还会再撞 `conversationRowKind` 与 `buildProjectBlocks`。这条路上已有 `#958` / `#1112` / `#1135` / `#1138` 的补丁痕迹。
+- **连存储 / 引擎层一起推倒**：不必要。磁盘格式（pi `<ts>_<uuid>.jsonl`、universal `<engine>/<projHash>/<id>.json`、`~/.keel/unified-sessions/index.json`）是外部契约；引擎适配层（`CoreEngine` / `EngineSeatService` / drivers）已经分层干净。**真正背锅的是投影层**，所以重构边界就画在投影层。
+
+### 3.2 规模
+
+约 40 个文件、2 个引擎实现（[`CoreEngine`](../server/core/runtime/app/core-engine.ts#L108) / [`EngineSeatService`](../server/universal/engine-seat-service.ts#L65)）、3 个客户端入口（web / mobile / desktop）。P0–P3 约 3–4 周，其中 P2 需要服务端 + 客户端双版本共存一个发布周期。
+
+### 3.3 净减
+
+| 删除                                                                                                                                              | 量级                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| [`shared/conversation-rows.ts`](../shared/conversation-rows.ts)                                                                                   | 67 行，35 处 / 7 文件 |
+| [`SentHistoryRows`](../server/universal/history-rows.ts#L53) + [`HistoryRoots`](../server/core/runtime/app/history-roots.ts#L9)                   | 93 行 + 13 处引用     |
+| `project-tree.ts` 的 `ownsOpenRow` / `sessionLinkKeysOf` / `subagentKeyPath` / `attachHistorySubagentCounts`                                      | ~200 行               |
+| [`server/universal/session-list.ts`](../server/universal/session-list.ts) + [`history-rows.ts`](../server/universal/history-rows.ts) 的自推行归属 | ~120 行               |
+| [`server/core/runtime/domains/history/rows.ts`](../server/core/runtime/domains/history/rows.ts)（与 index 重复）                                  | 125 行，合并          |
+| 三个计数字段                                                                                                                                      | 收成 1 个             |
+| 散点懒加载补丁（`?? lookupConversation`）                                                                                                         | 收敛到 registry 一处  |
+
+净减约 600–800 行；更重要的是**需要记住的不变量从 ~12 条降到 3 条**。
+
+### 3.4 兼容与风险
+
+- 移动端 / 桌面端最低版本：`ownsOpenRow` 已有 fail-open 兼容分支与删除条件（见该函数注释），新帧过渡期沿用同一策略。
+- 影子模式期间服务端同时发新旧两套帧，带宽翻倍（只在过渡期）。
+- 磁盘格式一律不改。
+
+---
+
+## 四、不变量与守卫
+
+| 不变量                                                                              | 守卫测试                                                                                                                              |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 一行 = 一个 Session（行列表按 `SessionKey` 唯一，`index ∪ residency` 合并后不重复） | `server/session-index.test.ts`（新）：同一会话在盘 + 内存各一份 → 只出一行                                                            |
+| 驻留单 owner（租约）：别处持有的会话不能被本席位直接切换                            | 沿用 `server/universal/session-management.test.ts` 的 `pickInitialUniversalConversation` 用例 + 新增「held 时切换被拒」               |
+| 排序单源：族 rank（`resident` 优先）只由 `conversation-order.ts` 决定               | `web/src/conversation-order.test.ts`：resident 恒在非 resident 之上，且 pin / 排序设置仍生效                                          |
+| 身份归一化只有一个入口（不得在组件里新造前缀键）                                    | 扩展 `dependency-boundaries.test.ts`（仓库根）：`web/src/features/sidebar/**` 不得出现 `f:` / `id:` / `u:` / `i:` 身份键拼接          |
+| 依赖方向单向（shared ← server ← web）                                               | 既有 `dependency-boundaries.test.ts`                                                                                                  |
+| 过渡期新旧帧一致性（影子断言，仅 dev）                                              | `server/session-frame-shadow.test.ts`：同一次状态变更下，新 `SessionRow[]` 投影出的行集合与旧 `conversations + sessions` 合并结果相等 |
+
+---
+
+## 五、实施步骤
+
+每步可独立合入、独立验证（`npm run typecheck` + 相关 `npx vitest run`）。
+
+| 阶段   | 内容                                                                                                                                                                                                                                                                            | 删掉什么                                                                                                  | 验收                                                                                    |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **P0** | 引入 `SessionKey` / `SessionRow`（`shared/session.ts`）；服务端 `SessionIndex` + `ResidencyRegistry` + `SessionFrame`；**影子出帧**（新帧与旧帧并行发，前端不接）                                                                                                               | 无（只加）                                                                                                | 影子一致性测试通过；`refreshSessions` 解析文件数在 mtime 未变时为 0                     |
+| **P1** | 前端侧栏切新帧（feature flag 可回滚）；排序族 rank 进 `conversation-order.ts`                                                                                                                                                                                                   | `buildProjectBlocks` 分族、`ownsOpenRow`、`claimed`、三条身份归一化、并集计数                             | 侧栏回归单测 + 手工验收（R1–R7）                                                        |
+| **P2** | 删旧帧与旧字段；`session_command` 统一；删 `shared/conversation-rows.ts`、`SentHistoryRows`、`history/rows.ts`                                                                                                                                                                  | 见 §3.3 全部                                                                                              | 全量单测；`ownsOpenRow` 兼容分支删除条件达成                                            |
+| **P3** | 存储层收敛（`listConversations` 单入口 + mtime 缓存）；血缘二选一（`parentId` 为单源，登记表降级为导入源）；服务端 idle LRU / 驻留上限；**第二份真相清理**：`UnifiedSessionIndex` → `SessionIndex`、删四个 `merge*` + 每引擎帧缓存、`sessionTitles` / `pinnedSessions` 双写收单 | `findLatestConversation` 旁路、三份血缘中的两份、`unified-sessions.ts`、`multi-engine-merge.ts`、双写路径 | `session-store.test.ts`；idle 淘汰用例；跨引擎冷启动列目录用例（不再依赖 `index.json`） |
+
+### 5.1 文件清单（P0 + P1）
+
+| 动作     | 文件                                          | 一句话职责                                                                  |
+| -------- | --------------------------------------------- | --------------------------------------------------------------------------- |
+| **新增** | `shared/session.ts`                           | `SessionKey` / `SessionRow` / `session_command` 协议（跨端唯一形状）        |
+| **新增** | `server/session-index.ts`                     | 会话目录唯一来源：读盘 + 合并草稿 + 排序分页 + mtime 缓存                   |
+| **新增** | `server/residency.ts`                         | 驻留 / 租约 / driver 绑定；`open` / `close` / `evictIdle`                   |
+| **新增** | `server/session-frame.ts`                     | 唯一出帧点：`SessionRow[]`（替代两条帧的行部分）                            |
+| **新增** | `server/lineage.ts`                           | `child → parent` 边表；`childCount` 反查                                    |
+| **新增** | `web/src/session-store.ts`                    | 客户端按 `SessionKey` 存行（替代 `projectSessions` + `conversations` 两份） |
+| **改写** | `web/src/features/sidebar/project-tree.ts`    | 只做分组 / 嵌套 / 折叠（806 行 → 约 400 行）                                |
+| **改写** | `server/universal/session-list.ts`            | 只保留「读盘 → 交给 `SessionIndex`」                                        |
+| **删除** | `shared/conversation-rows.ts`                 | 行归属规则不再需要                                                          |
+| **删除** | `server/core/runtime/domains/history/rows.ts` | 与 `session-index.ts` 重复                                                  |
+| **删除** | `SentHistoryRows` / `HistoryRoots` 的记账部分 | 两条帧合并后不需要记账                                                      |
+| **删除** | `web/src/session-identity.ts`                 | 结构化 `SessionKey` 不需要字符串键归一化（adapter 内部取 uuid 一行）        |
+
+### 5.2 与在途 PR 的处置
+
+- **#1227（8 个 commit）**：只保留 `1353394`（按需读盘）与 `620489e`（彻底懒启动，但改为「只读最近一条落座」，见 §2.4）；其余 6 个（`7f62b12` 徽标、`a4a8d9c` 上浮、`905dc9d` / `eab0036` 行内关闭、`d3e3ec6` 按钮切换、`71b353a` 按钮位置）随 §2.8 删除。
+- **#1226**：并集计数（真 bug 修复）与父子边透传由 P0 的 `LineageIndex` 统一承担；`identityOfSubagentChild` 随 §2.6 删除；`buildProjectBlocks` 分族随排序单源删除。
+- 两条 PR 都先回复结论，**不在其 diff 上继续叠加**。
+
+### 5.3 需要同步的活文档（实施时）
+
+- `docs/project-outline.md`：新增 `shared/session.ts`、`server/session-index.ts`、`server/residency.ts`、`server/session-frame.ts`、`server/lineage.ts`
+- `AGENTS.md` 路由表：单源一行改为「会话行 / 驻留 / 血缘 → `server/session-index.ts`★」
+- `docs/design-philosophy.md` §3 单源表：补「会话目录条目 / 驻留 / 血缘」
