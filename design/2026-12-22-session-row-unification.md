@@ -525,3 +525,24 @@ Row 组件 (props: SessionRow)
 - 通用引擎影子源**没有目录指纹**（每次重扫盘）→ P3 把 mtime 缓存收到 `UniversalSessionStore` 单入口后再补。
 - 影子帧的 `activity` 只带 `streaming` / `question`；`unread` / `elsewhere` 要跨端数据，P1 接。
 - `universal-session.ts` 有行数棘轮（基线 2709，只降不升）→ 没给 `SessionListHost` 加 `engine()`，改由 `refreshUniversalSessions(host, engine)` 传参（行数不变）。
+
+### 5.5 P1a 落地记录（已完成 · 前端地基，UI 未切）
+
+| 文件                                                          | 内容                                                                                                                                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `web/src/conversation-order.ts`                               | `ConversationOrderTarget.family?: number`（**族优先级最高**，缺省 0）：`sort()` 先比族再比 pinned → editedAt → promoted → key。族优先级只在这里裁（§2.6）                                                          |
+| `web/src/features/sidebar/session-rows-model.ts`              | `buildSessionRowItems(rows, orderScope, { collapsed, familyOf })`：`SessionRow[]` → 按 `row.lineage.parent` 嵌套、按排序单源排序、折叠；同 key 只留一行；父不在集合里当根行。`sessionRowFamily`：驻留中 0 / 其余 1 |
+| `web/src/state/chat/{types,reducer/sessions,frames/lists}.ts` | `session_rows` 帧 → `ChatState.sessionRows[projectKey]`（整片替换，按项目隔离）                                                                                                                                    |
+
+**验收（已跑）**
+
+- `web/src/conversation-order.test.ts`：族优先于时间；族内仍按 pinned → editedAt → promoted → key；缺省 family=0 老行为不变。
+- `web/src/features/sidebar/session-rows-model.test.ts`：族排序、血缘嵌套（子行紧跟父行、depth 递增、childCount 取 `lineage.childCount`）、折叠、孤儿父行、同 key 去重。
+- `web/src/state/chat/reducer/sessions.test.ts`：按项目归一化键存、跨项目不互相覆盖、同项目新帧整片替换。
+- `npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（96 文件 / 448 用例）+ `npm run lint`（0 error）通过。
+
+**仍未做（P1b）**
+
+- 侧栏渲染切到 `sessionRows`（feature flag 可回滚），随后删 `ownsOpenRow` / `claimed` / `sessionLinkKeysOf` / `subagentKeyPath` / `attachHistorySubagentCounts` / `buildProjectBlocks` 分族；
+- 服务端 `session_rows` 对两个引擎**无条件**发（现在仍只在 `KEEL_SESSION_ROWS_SHADOW=1` 且仅通用引擎时发），并补 pi 的 `SessionSource`；
+- `PROTOCOL_VERSION` 升版（前端真消费时）。

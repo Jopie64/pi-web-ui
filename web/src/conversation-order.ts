@@ -14,6 +14,12 @@ export interface ConversationOrderTarget {
 	modified?: number;
 	/** 用户创作时间（最后一条用户消息 / 带时间的改名）：排序只看它，缺省回落 `modified`。 */
 	editedAt?: number;
+	/**
+	 * 排序族：**最高优先级**（越小越靠上，缺省 0）。
+	 * 0 = 打开行（当前对话 / 驻留中的会话），1 = 历史行 —— 族内仍按 pinned → editedAt → promoted → key 排。
+	 * 族优先级只在这里裁（设计稿 `design/2026-12-22-session-row-unification.md` §2.6），调用方不再自己拼分族数组。
+	 */
+	family?: number;
 }
 
 interface Position {
@@ -204,11 +210,13 @@ export class ConversationOrder {
 		);
 		const ranked = entries.map(({ item, target }) => ({
 			item,
+			family: target.family ?? 0,
 			pinned: Boolean(target.pinned),
 			position: this.remember(scope, target),
 		}));
 		ranked.sort(
 			(a, b) =>
+				a.family - b.family ||
 				(a.pinned === b.pinned ? 0 : a.pinned ? -1 : 1) ||
 				b.position.orderedAt - a.position.orderedAt ||
 				b.position.promoted - a.position.promoted ||

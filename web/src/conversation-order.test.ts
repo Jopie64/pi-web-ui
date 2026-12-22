@@ -45,3 +45,41 @@ describe("ConversationOrder pinned & sorting", () => {
 		expect(sortedAfterPrompt.map((item) => item.path)).toEqual(["/sessions/s1.jsonl", "/sessions/s2.jsonl"]);
 	});
 });
+
+describe("ConversationOrder family rank（族优先级：打开行恒在历史行之上）", () => {
+	it("族优先于时间：历史行编辑时间再新也排在打开行之后", () => {
+		const order = new ConversationOrder();
+		const scope = conversationOrderScope("all", "/repo/family");
+		const items = [
+			{ id: "history-new", editedAt: 9000, family: 1 },
+			{ id: "open-old", editedAt: 1000, family: 0 },
+		];
+		const sorted = order.sort(scope, items, (item) => item);
+		expect(sorted.map((item) => item.id)).toEqual(["open-old", "history-new"]);
+	});
+
+	it("族内仍按 pinned → editedAt → promoted → key 排", () => {
+		const order = new ConversationOrder();
+		const scope = conversationOrderScope("all", "/repo/family-2");
+		const items = [
+			{ id: "h1", editedAt: 500, family: 1, pinned: false },
+			{ id: "h2", editedAt: 900, family: 1, pinned: false },
+			{ id: "h3", editedAt: 100, family: 1, pinned: true },
+			{ id: "o1", editedAt: 200, family: 0, pinned: false },
+			{ id: "o2", editedAt: 300, family: 0, pinned: false },
+		];
+		const sorted = order.sort(scope, items, (item) => item);
+		expect(sorted.map((item) => item.id)).toEqual(["o2", "o1", "h3", "h2", "h1"]);
+	});
+
+	it("缺省 family = 0（老调用点行为不变）", () => {
+		const order = new ConversationOrder();
+		const scope = conversationOrderScope("all", "/repo/family-3");
+		const items = [
+			{ id: "a", editedAt: 1000 },
+			{ id: "b", editedAt: 2000 },
+		];
+		const sorted = order.sort(scope, items, (item) => item);
+		expect(sorted.map((item) => item.id)).toEqual(["b", "a"]);
+	});
+});

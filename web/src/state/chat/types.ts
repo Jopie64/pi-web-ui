@@ -29,6 +29,7 @@ import type {
 	SchedulerTaskView,
 	ServerMessage,
 	SessionSearchResult,
+	SessionRow,
 	SessionSummary,
 	SlashCommandInfo,
 	TerminalInfo,
@@ -185,6 +186,8 @@ export interface ChatState {
 	managed?: boolean;
 	tabs?: string[];
 	sessions: SessionSummary[];
+	/** 会话行（`session_rows` 帧，按项目归一化键存）：一条会话一行（P1a 落地，UI 切换见设计稿 §5 P1b）。 */
+	sessionRows?: Record<string, SessionRow[]>;
 	conversations: ConversationSummary[];
 	elsewhere: ElsewhereRunning[];
 	activeConversationId: string;
@@ -441,6 +444,7 @@ export type Action =
 	| { type: "engines_status"; engines: EngineStatus[] }
 	| { type: "sessions"; sessions: SessionSummary[]; cwd?: string; hasMore?: boolean; partial?: boolean }
 	| { type: "session_patched"; cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }
+	| { type: "session_rows"; project: string; rows: SessionRow[] }
 	| {
 			type: "conversations";
 			conversations: ConversationSummary[];

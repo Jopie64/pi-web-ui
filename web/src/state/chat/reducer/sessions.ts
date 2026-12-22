@@ -11,6 +11,11 @@ import type { Action, ChatState } from "../types";
 
 export function reduceSessions(state: ChatState, action: Action): ChatState | undefined {
 	switch (action.type) {
+		// 会话行（一条会话一行）：按项目归一化键存，UI 切换（P1b）时直接吃这一份。
+		case "session_rows": {
+			const projectKey = normalizeSessionPathKey(action.project) || action.project;
+			return { ...state, sessionRows: { ...state.sessionRows, [projectKey]: action.rows } };
+		}
 		case "sync_cached_sessions":
 			return { ...state, sessions: action.sessions };
 		case "optimistic_delete_session": {
