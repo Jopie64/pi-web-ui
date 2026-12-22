@@ -49,7 +49,7 @@ export interface FrameContext {
 	/** 握手延迟（`ready` 记录的那一次）；没握手时为 `null`。 */
 	handshakeLatencyMs: () => number | null;
 	/**
-	 * 「已经同步给 React 的活动对话 id」：连接期闭包状态——`ready` 重置、`snapshot` / `conversations` 写入。
+	 * 「已经同步给 React 的活动对话 id」：连接期闭包状态——`ready` 重置、`snapshot` / `session_rows` 写入。
 	 * 读的时候走 `currentActiveId()`：它会顺带把 React 侧的变化对齐过来。
 	 */
 	syncActiveId: () => string | undefined;

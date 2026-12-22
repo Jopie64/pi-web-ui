@@ -8,7 +8,7 @@ import {
 	SessionFrameView,
 	type HistoryRootResolver,
 } from "./session-directory.js";
-import type { ConversationSummary, ProjectSummary, SessionRow, SessionSearchResult } from "../shared/protocol.js";
+import type { ProjectSummary, SessionRow, SessionSearchResult } from "../shared/protocol.js";
 import { UniversalSessionStore } from "./universal/session-store.js";
 import type { UniversalConversation } from "./universal/universal-types.js";
 
@@ -157,23 +157,6 @@ describe("SessionDirectory（跨引擎冷启动目录，无落盘 index.json）"
 		expect(await directory.knownEnginesForProject("/repo/none")).toEqual([]);
 	});
 
-	it("运行态只放内存：大小写不敏感地按 id / sessionId 找到正在跑的对话", () => {
-		const { directory } = setup();
-		directory.noteConversations("claude", [
-			{
-				id: "UConv-XYZ",
-				title: "Test",
-				cwd: "/repo/app",
-				messageCount: 1,
-				isStreaming: true,
-				isSubagent: false,
-				sessionId: "UConv-XYZ",
-			},
-		]);
-		expect(directory.findRunningConversation("uconv-xyz", "claude")?.conv.id).toBe("UConv-XYZ");
-		expect(directory.findRunningConversation("uconv-xyz", "codex")).toBeUndefined();
-	});
-
 	it("noteSessionRows：会话行也能被 findRunningConversation 命中（转录地址 / 行 id / handleId）", () => {
 		const { directory } = setup();
 		directory.noteSessionRows("pi", [
@@ -199,52 +182,10 @@ describe("SessionDirectory（跨引擎冷启动目录，无落盘 index.json）"
 		expect(directory.findRunningConversation("sess-uuid", "pi")?.conv.title).toBe("历史行");
 		expect(directory.findRunningConversation("c-7", "pi")?.conv.id).toBe("c-7");
 		expect(directory.findRunningConversation("sess-uuid", "claude")).toBeUndefined();
-		// 旧 conversations 帧照样记账，且不覆盖行账（幂等）
-		directory.noteConversations("pi", [
-			{
-				id: "c-1",
-				title: "运行对话",
-				cwd: "/repo/app",
-				messageCount: 1,
-				isStreaming: false,
-				isSubagent: false,
-			},
-		]);
-		expect(directory.findRunningConversation("c-1", "pi")?.conv.title).toBe("运行对话");
-		expect(directory.findRunningConversation("sess-uuid", "pi")?.conv.title).toBe("历史行");
 	});
 });
 
 describe("SessionFrameView（会话帧聚合：原 merge* + broker 帧缓存）", () => {
-	const convo = (id: string, over: Partial<ConversationSummary> = {}): ConversationSummary => ({
-		id,
-		title: id,
-		cwd: "/repo/app",
-		messageCount: 1,
-		isStreaming: false,
-		isSubagent: false,
-		...over,
-	});
-
-	it("conversations：跨引擎合并 + 置顶优先 + elsewhere 汇总 + activeId 跟随当前引擎", () => {
-		const view = new SessionFrameView(["pi", "claude"]);
-		view.recordConversations("pi", {
-			conversations: [convo("a", { modified: 3_000 }), convo("b", { modified: 100, pinned: true })],
-			activeId: "a",
-			elsewhere: [{ id: "x", engine: "pi", cwd: "/repo/app", owner: "other" } as never],
-		});
-		view.recordConversations("claude", {
-			conversations: [convo("c", { modified: 2_000, engine: "claude" })],
-			activeId: "c",
-		});
-		const plain = view.mergedConversations({ activeEngine: "claude", cliOverlay: false });
-		expect(plain.conversations.map((c) => c.id)).toEqual(["b", "a", "c"]);
-		expect(plain.elsewhere).toHaveLength(1);
-		expect(plain.activeId).toBe("c");
-		const overlay = view.mergedConversations({ activeEngine: "claude", cliOverlay: true });
-		expect(overlay.activeId).toBe("a");
-	});
-
 	it("projects：同路径合并且取最近 lastUsed 与已有名称/沙盒；rename / remove 同步各引擎", () => {
 		const view = new SessionFrameView(["pi", "claude"]);
 		const p = (path: string, over: Partial<ProjectSummary> = {}): ProjectSummary => ({
@@ -328,6 +269,13 @@ describe("SessionFrameView · 会话行（session_rows 跨引擎聚合）", () =
 		expect(view.mergedSessionRows("/repo/app")?.hasMore).toBe(true);
 		view.recordSessionRows("codex", "/repo/app", [row("codex", "c1")], undefined);
 		expect(view.mergedSessionRows("/repo/app")?.hasMore).toBeUndefined();
+	});
+
+	it("projectKeys：按归一化项目键返回已知项目（引擎切换 / CLI overlay 切换重发行帧用）", () => {
+		const view = new SessionFrameView(["pi", "claude"]);
+		view.recordSessionRows("pi", "/repo/app", [row("pi", "p1")]);
+		view.recordSessionRows("codex", "/repo/other", [row("codex", "c1")]);
+		expect(view.projectKeys().sort()).toEqual(["/repo/app", "/repo/other"]);
 	});
 
 	it("pruneSessionRows 按转录地址 / 会话 id 摘行并返回受影响项目；clearProjectSessionRows 清空", () => {

@@ -1,13 +1,7 @@
 import type { SessionListScanState } from "../../session-list-scan.js";
-import type {
-	ConversationSummary,
-	ElsewhereRunning,
-	ServerMessage,
-	SessionSummary,
-} from "../../../../../shared/protocol.js";
+import type { SessionSummary } from "../../../../../shared/protocol.js";
 import type { ConversationKind } from "../../kernel/conversation/index.js";
 import type { NativeCliConversation } from "../../../../../shared/protocol.js";
-import { DEFAULT_CONV_TITLE } from "../../agent-formatters.js";
 import type { TransportPort } from "../../contracts/ports.js";
 import { scanHistory, type HistoryEntry } from "./list.js";
 
@@ -129,111 +123,4 @@ export interface ConversationFrameFact {
 	channel?: string;
 	botId?: string;
 	botName?: string;
-}
-
-/** 运行列表的内存态（老树 `conv.pinned`）：由 `domains/sessions/pins` 合流后交进来。 */
-export interface ConversationFrameState {
-	pinned: boolean;
-}
-
-export interface ConversationsFrameInput {
-	/** 本进程的对话（注册表序，帧里按这个顺序出）。 */
-	conversations: readonly ConversationFrameFact[];
-	/** 当前活动对话（老树 `activeId`，无活动对话时是空串）。 */
-	activeId: string;
-	/** 运行列表内存态：缺省 = 未钉住、未列入。 */
-	stateOf?(conversationId: string): ConversationFrameState | undefined;
-	/** 其它设备 / 客户端上正在跑的对话（宿主知道）：不给就不出这个键。 */
-	elsewhere?: readonly ElsewhereRunning[];
-}
-
-/**
- * 运行列表的入选判定：仅保留需要向客户端传递实时状态或尚未落盘的对话，
- * 不再维护「打开列表（listed）」语义。
- */
-function inRunningList(fact: ConversationFrameFact, _state: ConversationFrameState, activeId: string): boolean {
-	// 临时对话是用户显式开的「草稿对话」：切走之后也继续占一行，直到转正（有转录）或被关掉。
-	if (fact.isEphemeral) return true;
-	if (fact.isStreaming || fact.completionPending || fact.hasQuestion) return true;
-	if (fact.nativeCli) return true;
-	// 一次性子代理固定占一行（它不会有历史行）；`parentId` 是树边，不靠它出行。
-	if (fact.kind === "subagent") return true;
-	// 带家谱的持久子会话（`child` + `parentId`）也固定占一行：落盘了但仍挂在父对话下面，
-	// 若让它走历史行，父子关系在左栏就丢了（行归属见 `session_rows` 的 `lineage`）。
-	if (fact.subagentChild === true) return true;
-	// 挂着跨引擎子代理的父对话：也固定占一行（子行在别的引擎的会话表里，父行不能被历史行顶掉）。
-	if (fact.externalSubagentParent === true) return true;
-	if (fact.id !== activeId) return false;
-	// 新开的空白对话（尚未落盘）在当前激活时暂占一行
-	if (!fact.sessionFile) return true;
-	if (fact.botId) return true;
-	if (fact.title !== DEFAULT_CONV_TITLE) return true;
-	return fact.messageCount > 0;
-}
-
-/** 一条对话 → `ConversationSummary`：控件字段缺了就不写（协议里都是可选的），不编造。 */
-function summaryOfConversation(fact: ConversationFrameFact, state: ConversationFrameState): ConversationSummary {
-	const isSubagent = fact.kind === "subagent";
-	return {
-		id: fact.id,
-		title: fact.title,
-		cwd: fact.cwd,
-		messageCount: fact.messageCount,
-		isStreaming: fact.isStreaming,
-		isSubagent,
-		independent: true,
-		...(fact.nativeCli ? { nativeCli: fact.nativeCli } : {}),
-		...(fact.channel ? { channel: fact.channel } : {}),
-		...(fact.isEphemeral ? { isEphemeral: true as const } : {}),
-		...(fact.parentId ? { parentId: fact.parentId } : {}),
-		// 持久子会话标记（客户端拿它把子会话的 × 换成「删除会话」）。
-		...(fact.subagentChild === true ? { subagentChild: true as const } : {}),
-		...(fact.completionPending ? { completionPending: true as const } : {}),
-		...(fact.hasQuestion ? { hasQuestion: true as const } : {}),
-		...(fact.sessionId ? { sessionId: fact.sessionId } : {}),
-		...(fact.sessionFile ? { sessionFile: fact.sessionFile } : {}),
-		...(fact.botId ? { botId: fact.botId } : {}),
-		...(fact.botName ? { botName: fact.botName } : {}),
-		...(fact.thinkingLevel ? { thinkingLevel: fact.thinkingLevel } : {}),
-		// 先出现的位置是「用户创作时间」：两个行族（运行行 / 历史行）排序只看它，见 `conversation-order.ts`。
-		...(fact.updatedAt ? { modified: fact.updatedAt, editedAt: fact.updatedAt } : {}),
-		...(state.pinned ? { pinned: true as const } : {}),
-	};
-}
-
-/**
- * `conversations` 帧（左侧「运行的对话」）：只描述**内容与运行态**（行由 `session_rows` 出），
- * `pinned` 来自运行列表内存态。
- *
- * 入选集合 = 老 `shownInRunningList` ∪「已入选对话的父行」（子代理要挂到父行下面）。
- */
-export function buildConversationsFrame(input: ConversationsFrameInput): ServerMessage {
-	const stateOf = (id: string): ConversationFrameState => input.stateOf?.(id) ?? { pinned: false };
-	const visible = new Set<string>();
-	const parents = new Set<string>();
-	for (const fact of input.conversations) {
-		if (!inRunningList(fact, stateOf(fact.id), input.activeId)) continue;
-		visible.add(fact.id);
-		if (fact.parentId) parents.add(fact.parentId);
-	}
-	const conversations: ConversationSummary[] = [];
-	for (const fact of input.conversations) {
-		const forced = parents.has(fact.id) || fact.externalSubagentParent === true;
-		if (!forced && !visible.has(fact.id)) continue;
-		conversations.push(summaryOfConversation(fact, stateOf(fact.id)));
-	}
-	const elsewhere = input.elsewhere ?? [];
-	return {
-		type: "conversations",
-		conversations,
-		activeId: input.activeId,
-		...(elsewhere.length > 0 ? { elsewhere: [...elsewhere] } : {}),
-	};
-}
-
-/** 推一帧 `conversations`：通道已关时只算不发送（状态照样返回给调用方）。 */
-export function pushConversations(input: ConversationsFrameInput & { transport: TransportPort }): ServerMessage {
-	const frame = buildConversationsFrame(input);
-	if (!input.transport.isClosed()) input.transport.send(frame);
-	return frame;
 }

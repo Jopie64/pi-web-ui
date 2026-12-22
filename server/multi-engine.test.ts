@@ -122,23 +122,38 @@ describe("MultiEngineBroker · session_rows 推导引擎归属路由", () => {
 		expect(hasLegacySessionsFrame(sent)).toBe(false);
 	});
 
-	it("session_patched 仍转发给客户端（不碰已删的旧 sessions 缓存）", async () => {
+	it("引擎切换 / CLI overlay 切换重发 session_rows，activeId 跟随活动引擎与 CLI 覆盖", async () => {
 		const { broker, sent, sinks } = setup();
 		await broker.ensureAttached("pi");
+		await broker.ensureAttached("claude");
 		sinks.get("pi")!({
-			type: "session_patched",
-			cwd: "/repo/app",
-			path: "/agent/sessions/a.jsonl",
-			name: "新名称",
-			pinned: true,
+			type: "session_rows",
+			project: "/repo/app",
+			rows: [row("pi", "p1")],
+			activeId: "c-pi",
 		});
-		expect(sent).toContainEqual(
-			expect.objectContaining({
-				type: "session_patched",
-				path: "/agent/sessions/a.jsonl",
-				name: "新名称",
-				pinned: true,
-			}),
-		);
+		sinks.get("claude")!({
+			type: "session_rows",
+			project: "/repo/app",
+			rows: [row("claude", "uconv-1")],
+			activeId: "uconv-1",
+		});
+		sent.length = 0;
+
+		await broker.switchActiveEngine("claude", { skipSnapshot: true });
+		const switched = sent.filter((m) => m.type === "session_rows").at(-1);
+		expect(switched && switched.type === "session_rows" ? switched.project : undefined).toBe("/repo/app");
+		expect(switched && switched.type === "session_rows" ? switched.activeId : undefined).toBe("uconv-1");
+		expect(switched && switched.type === "session_rows" ? switched.rows.map((r) => r.key.id).sort() : []).toEqual([
+			"p1",
+			"uconv-1",
+		]);
+		expect((sent as { type: string }[]).some((m) => m.type === "conversations")).toBe(false);
+
+		// CLI 覆盖期 activeId 归 pi
+		sent.length = 0;
+		await broker.routeMessage({ type: "new_cli_chat", config: { preset: "claude" } as never });
+		const overlay = sent.filter((m) => m.type === "session_rows").at(-1);
+		expect(overlay && overlay.type === "session_rows" ? overlay.activeId : undefined).toBe("c-pi");
 	});
 });

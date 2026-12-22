@@ -3,14 +3,7 @@ import { buildEngineHandoffPrompt, extractHandoffSource } from "./engine-handoff
 import type { DispatchSession, EngineService } from "./engine-service.js";
 import { deleteSessionWithLifecycle } from "./session-lifecycle.js";
 import { SessionFrameView, type SessionDirectory, mergeSessionSearchResults } from "./session-directory.js";
-import type {
-	ClientMessage,
-	ConversationSummary,
-	EngineId,
-	ServerMessage,
-	SessionRow,
-	SessionSearchResult,
-} from "../shared/protocol.js";
+import type { ClientMessage, EngineId, ServerMessage, SessionRow, SessionSearchResult } from "../shared/protocol.js";
 
 const CLI_OVERLAY_FRAME_TYPES = new Set<ServerMessage["type"]>([
 	"snapshot",
@@ -81,8 +74,6 @@ export class MultiEngineBroker {
 	private readonly frames: SessionFrameView;
 	private readonly convEngineMap = new Map<string, EngineId>();
 	private readonly sessionEngineMap = new Map<string, EngineId>();
-	/** 由 `session_rows` 写进 `convEngineMap` 的 id：`conversations` 帧刷新时不跟着被清掉。 */
-	private readonly sessionRowConvIds = new Set<string>();
 	private readonly needsFullSnapshot = new Set<EngineId>();
 	private readonly nativeCliConvIds = new Set<string>();
 	private readonly nativeCliSessionKeys = new Set<string>();
@@ -195,50 +186,6 @@ export class MultiEngineBroker {
 
 	private handleEngineFrame(engine: EngineId, msg: ServerMessage): void {
 		if (this.disposed) return;
-		if (msg.type === "conversations") {
-			if (
-				engine !== this.activeEngine &&
-				msg.conversations.length === 0 &&
-				!(msg.elsewhere && msg.elsewhere.length > 0) &&
-				!this.frames.hasConversations(engine)
-			) {
-				return;
-			}
-			const tagged: ConversationSummary[] = msg.conversations.map((c) => ({ ...c, engine }));
-			const taggedElsewhere = (msg.elsewhere ?? []).map((w) => ({ ...w, engine }));
-			this.frames.recordConversations(engine, {
-				conversations: tagged,
-				activeId: msg.activeId,
-				...(taggedElsewhere.length > 0 ? { elsewhere: taggedElsewhere } : {}),
-			});
-			this.options.sessionDirectory?.noteConversations(engine, tagged);
-			for (const [id, owner] of this.convEngineMap.entries()) {
-				if (owner === engine && !this.sessionRowConvIds.has(id)) this.convEngineMap.delete(id);
-			}
-			// `conversations` 帧仍保留既有行为（暂不退场）；行归属由 `session_rows` 主导。
-			for (const c of tagged) {
-				this.convEngineMap.set(c.id, engine);
-			}
-			if (engine === "pi") {
-				const convScope = "conversations:pi";
-				const liveIds = new Set<string>();
-				for (const c of tagged) {
-					if (c.nativeCli) liveIds.add(c.id);
-				}
-				for (const [id, owner] of this.nativeCliConvOwners) {
-					if (owner === convScope && !liveIds.has(id)) {
-						this.nativeCliConvIds.delete(id);
-						this.nativeCliConvOwners.delete(id);
-					}
-				}
-				for (const id of liveIds) {
-					this.nativeCliConvIds.add(id);
-					if (!this.nativeCliConvOwners.has(id)) this.nativeCliConvOwners.set(id, convScope);
-				}
-			}
-			this.emitMergedConversations();
-			return;
-		}
 		if (msg.type === "projects") {
 			const fg = this.foregroundEngine();
 			if (engine !== fg && msg.projects.length === 0 && !this.frames.hasProjects(engine)) {
@@ -259,14 +206,6 @@ export class MultiEngineBroker {
 			this.recordSessionRowsRouting(engine, msg.project, msg.rows);
 			this.options.sessionDirectory?.noteSessionRows(engine, msg.rows);
 			this.emitMergedSessionRows(msg.project);
-			return;
-		}
-		if (msg.type === "session_patched") {
-			// 旧 `sessions` 缓存已删：只保留向客户端的事件转发（客户端已按无操作处理）。
-			this.options.send({
-				...msg,
-				...(msg.session ? { session: { ...msg.session, engine } } : {}),
-			});
 			return;
 		}
 		if (msg.type === "session_search_results") {
@@ -328,21 +267,9 @@ export class MultiEngineBroker {
 		this.options.send(msg);
 	}
 
-	private emitMergedConversations(): void {
-		const {
-			conversations: merged,
-			elsewhere,
-			activeId,
-		} = this.frames.mergedConversations({
-			activeEngine: this.activeEngine,
-			cliOverlay: this.cliOverlayActive,
-		});
-		this.options.send({
-			type: "conversations",
-			conversations: merged,
-			activeId,
-			...(elsewhere.length > 0 ? { elsewhere } : {}),
-		});
+	/** 引擎切换 / CLI overlay 切换：按已知项目重发会话行帧（`activeId` 由 `mergedSessionRows` 的 overlay 算）。 */
+	private emitAllMergedSessionRows(): void {
+		for (const project of this.frames.projectKeys()) this.emitMergedSessionRows(project);
 	}
 
 	/**
@@ -362,8 +289,6 @@ export class MultiEngineBroker {
 			const convId = row.handleId ?? rowId;
 			this.convEngineMap.set(rowId, owner);
 			this.convEngineMap.set(convId, owner);
-			this.sessionRowConvIds.add(rowId);
-			this.sessionRowConvIds.add(convId);
 			const addressKey = normalizePathKey(row.address);
 			if (addressKey) this.sessionEngineMap.set(addressKey, owner);
 			this.sessionEngineMap.set(rowId, owner);
@@ -443,7 +368,7 @@ export class MultiEngineBroker {
 				if (!opts?.skipSnapshot) {
 					this.options.onAfterActiveAttach?.(targetEngine, cs);
 				}
-				this.emitMergedConversations();
+				this.emitAllMergedSessionRows();
 			}
 			return cs;
 		}
@@ -497,7 +422,7 @@ export class MultiEngineBroker {
 			void cs.listModels?.();
 			void cs.pushSlashCommands?.();
 		}
-		this.emitMergedConversations();
+		this.emitAllMergedSessionRows();
 		return cs;
 	}
 
@@ -609,14 +534,14 @@ export class MultiEngineBroker {
 		if (msg.type === "new_cli_chat") {
 			this.cliOverlayActive = true;
 			const cs = await this.ensureAttached("pi");
-			this.emitMergedConversations();
+			this.emitAllMergedSessionRows();
 			return withService("pi", cs);
 		}
 		if (msg.type === "switch_conversation") {
 			if (this.nativeCliConvIds.has(msg.id)) {
 				this.cliOverlayActive = true;
 				const cs = await this.ensureAttached("pi");
-				this.emitMergedConversations();
+				this.emitAllMergedSessionRows();
 				return withService("pi", cs);
 			}
 			const targetEngine = this.resolveConversationEngine(msg.id, msg.engine);
@@ -627,7 +552,7 @@ export class MultiEngineBroker {
 			const wasCliOverlay = this.cliOverlayActive;
 			this.cliOverlayActive = false;
 			const cs = await this.ensureAttached(this.activeEngine);
-			if (wasCliOverlay) this.emitMergedConversations();
+			if (wasCliOverlay) this.emitAllMergedSessionRows();
 			return withService(this.activeEngine, cs);
 		}
 		if (msg.type === "switch_session") {
@@ -638,7 +563,7 @@ export class MultiEngineBroker {
 			if (isCliSession) {
 				this.cliOverlayActive = true;
 				const cs = await this.ensureAttached("pi");
-				this.emitMergedConversations();
+				this.emitAllMergedSessionRows();
 				return withService("pi", cs);
 			}
 			const targetEngine = this.resolveSessionEngine(msg.path, msg.sessionId, msg.engine);
@@ -649,7 +574,7 @@ export class MultiEngineBroker {
 			const wasCliOverlay = this.cliOverlayActive;
 			this.cliOverlayActive = false;
 			const cs = await this.ensureAttached(this.activeEngine);
-			if (wasCliOverlay) this.emitMergedConversations();
+			if (wasCliOverlay) this.emitAllMergedSessionRows();
 			return withService(this.activeEngine, cs);
 		}
 		if (
@@ -843,7 +768,6 @@ export class MultiEngineBroker {
 		this.frames.clear();
 		this.convEngineMap.clear();
 		this.sessionEngineMap.clear();
-		this.sessionRowConvIds.clear();
 		this.nativeCliConvIds.clear();
 		this.nativeCliSessionKeys.clear();
 		this.nativeCliConvOwners.clear();

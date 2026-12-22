@@ -78,7 +78,8 @@ export class ClientRuntime {
 	 * 保留判据（`domains/sessions/retain.ts`）与腾位时的 info notice 都读它。
 	 */
 	private readonly turnInFlight = new Set<string>();
-	/** `conversations` 帧出口。 */ readonly pushConversations = () => {
+	/** 运行列表/运行态变化出口：重发 `session_rows` 帧 + 宿主侧通知（`onConversationChanged` / `uiBridge.refresh`）。 */
+	readonly pushConversations = () => {
 		this.surface().conversations().push();
 		this.options.onConversationChanged?.();
 		this.options.uiBridge?.()?.refresh?.();
@@ -139,7 +140,7 @@ export class ClientRuntime {
 	get roots(): readonly string[] {
 		return this.workspaceRoots;
 	}
-	/** 内核这份 CLI 账：CLI 域与 `conversations` 帧读同一份（组合根建、连接期传进来）。 */
+	/** 内核这份 CLI 账：CLI 域与 `session_rows` 帧读同一份（组合根建、连接期传进来）。 */
 	get nativeCliState(): NativeCliConversations | undefined {
 		return this.options.nativeCliState;
 	}
@@ -188,7 +189,6 @@ export class ClientRuntime {
 			registry: this.registry,
 			...(this.options.sessions ? { sessions: this.options.sessions } : {}),
 			store: () => this.options.stateStore?.(),
-			transport: () => this.options.transport, // 运行列表帧（`conversations`）的出口：没有它只能算内存态、不出帧。
 			workspaceHost: () => this.options.workspaceHost?.(),
 			sandbox: () => this.options.sandbox?.(),
 			cwd: () => this.workspaceCwd,
@@ -230,7 +230,6 @@ export class ClientRuntime {
 			...(this.options.isAllowedPath ? { isAllowedPath: this.options.isAllowedPath } : {}),
 			...(this.options.hasQuestionOf ? { hasQuestionOf: this.options.hasQuestionOf } : {}),
 			hasExternalSubagentChild: this.options.hasExternalSubagentChild,
-			...(this.options.elsewhere ? { elsewhere: this.options.elsewhere } : {}),
 			...(this.options.findSessionOwner ? { findSessionOwner: this.options.findSessionOwner } : {}),
 			...(this.options.attachSharedConversation
 				? { attachSharedConversation: this.options.attachSharedConversation }
@@ -254,6 +253,7 @@ export class ClientRuntime {
 		pushSessions(): void;
 		pushProjects(): void;
 		pushConversations(): void;
+		resendSessionRows(): void;
 		refreshSessionsFor(cwd: string): Promise<void>;
 	} {
 		return {
@@ -268,6 +268,9 @@ export class ClientRuntime {
 			},
 			pushConversations: () => {
 				if (!this.disposed) this.pushConversations();
+			},
+			resendSessionRows: () => {
+				if (!this.disposed) this.optionalFrames()?.resendSessionRows?.();
 			},
 			refreshSessionsFor: (cwd: string) => this.frames?.refreshSessionsFor?.(cwd) ?? Promise.resolve(),
 		};

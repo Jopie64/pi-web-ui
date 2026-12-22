@@ -1,7 +1,6 @@
 import type { ClientId, ConversationId, SessionFile } from "../contracts/ids.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
 import type { ForkEvidencePort } from "../contracts/fork.js";
-import type { TransportPort } from "../contracts/ports.js";
 import type { MessageEditSession } from "../contracts/turns.js";
 import type { WorkspacePort } from "../contracts/files.js";
 import type { SandboxPort } from "../contracts/sandbox.js";
@@ -12,11 +11,7 @@ import { isDraftEphemeral } from "../kernel/conversation/index.js";
 import { createSessionEditor, type EditSessionHost } from "../adapters/sdk/session-edits.js";
 import { isUnattendedClientId } from "../client-id-utils.js";
 import { createBranchFile } from "../adapters/sdk/session-opener.js";
-import {
-	pushConversations as pushConversationsFrame,
-	type ConversationFrameFact,
-	type ConversationsFrameInput,
-} from "../domains/history/frame.js";
+import type { ConversationFrameFact } from "../domains/history/frame.js";
 import {
 	ConversationPinIndex,
 	createSessionEntityHandlers,
@@ -58,8 +53,7 @@ export interface SessionSurfaceOptions {
 	workspaceHost?: () => WorkspaceHostPort | undefined;
 	/** 沙盒面；缺省 = 该能力未接。 */
 	sandbox?: () => SandboxPort | undefined;
-	/** 出帧通道（`conversations` 帧要真发出去）；缺省 = 只算内存态、不出帧。 */
-	transport?: () => TransportPort | undefined;
+
 	/** 外置证据搬运（宿主 `context-evidence`）；缺省 = 派生时只搬转录本体。 */
 	evidence?: () => ForkEvidencePort | undefined;
 	/** 当前工作区与额外根（换工作区会就地改它们）。 */
@@ -75,13 +69,13 @@ export interface SessionSurfaceOptions {
 			title: string;
 		}>,
 	): Conversation;
-	/** 全量刷一帧 + 会话/项目帧。 */
+	/** 全量刷一帧 + 会话/项目帧；`pushConversations` 通过 `resendSessionRows` 重发会话行帧。 */
 	frames: RebindFrames & { refreshSessionsFor?(cwd: string): Promise<void> };
 	/** 活动对话换了：出帧基线与增量缓存要跟着换。 */
 	onActivated(conversationId: ConversationId): void;
 	/** 打开转录后把「历史根」告给帧层。 */
 	noteSessionFile?(file: string | undefined, cwd?: string): void;
-	/** CLI 对话的实时投影（配置 / 终端 id / 状态）：`conversations` 帧用它把运行中的 CLI 行画对。 */
+	/** CLI 对话的实时投影（配置 / 终端 id / 状态）：`session_rows` 帧用它把运行中的 CLI 行画对。 */
 	nativeCliOf?(
 		conversationId: ConversationId,
 	): import("../../../../shared/protocol.js").NativeCliConversation | undefined;
@@ -107,8 +101,6 @@ export interface SessionSurfaceOptions {
 	refreshFiles?(): void | Promise<void>;
 	/** 某对话当前是否有问卷在等待。 */
 	hasQuestionOf?(conversationId: ConversationId): boolean;
-	/** 外部运行中行（跨客户端 / 离线行）。 */
-	elsewhere?(): readonly import("../../../../shared/protocol.js").ElsewhereRunning[];
 	/** 客户端通道是否已关（关了就只算账不出帧）。 */
 	isClosed(): boolean;
 	/**
@@ -135,7 +127,7 @@ export interface SessionSurface {
 	forks(): SessionForkHandlers;
 	/** `rollbackSession`：叶指针改到某条条目 + 重载（不换会话）。 */
 	rollbacks(): SessionRollbackHandlers;
-	/** `conversations` 帧（钉住 / listed 的内存态就在这里出）。 */
+	/** 运行态事实与推帧出口（钉住 / listed 的内存态就在这里出）。 */
 	conversations(): SessionConversations;
 	/** 沙盒 7 个。 */
 	sandbox(): SandboxHandlers;
@@ -147,13 +139,13 @@ export interface SessionSurface {
 }
 
 export interface SessionConversations {
-	/** 推一帧 `conversations`：钉住变了、激活变了、轮次结算了都要推。 */
+	/** 运行列表/运行态变了：剪内存态并重发 `session_rows` 帧。 */
 	push(): void;
 	/** 标记「用户真的用过它」（历史打开 / 喂过轮）：保留判据用。 */
 	markPrompted(id: string): void;
-	/** 本进程的对话事实（与 `conversations` 帧同一份）：影子会话行（`session_rows`）读它。 */
+	/** 本进程的对话事实（`session_rows` 帧读它）。 */
 	facts(): ConversationFrameFact[];
-	/** 合流后的钉子判定（内存态 + 磁盘钉子，与 `conversations` 帧同一口径）：驻留淘汰保护置顶对话用。 */
+	/** 合流后的钉子判定（内存态 + 磁盘钉子，与行帧同一口径）：驻留淘汰保护置顶对话用。 */
 	isPinned(id: ConversationId): boolean;
 }
 
@@ -166,7 +158,7 @@ export interface SessionConversations {
  */
 export function createSessionSurface(options: SessionSurfaceOptions): SessionSurface {
 	const registry = options.registry;
-	/** 运行列表内存态：钉住面与 `conversations` 帧共用同一份（不能两处各记一套）。 */
+	/** 运行列表内存态：钉住面与行帧共用同一份（不能两处各记一套）。 */
 	const pinIndex = new ConversationPinIndex();
 	/**
 	 * 换活动对话时的保留判定（老 `displaceActive` → `isRetainedOnDisplace`）：判据单源在
@@ -266,24 +258,14 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		return mergePinState(pinIndex.stateOf(conversationId), stored);
 	};
 
-	const conversationFrame = (): ConversationsFrameInput => {
+	/** 运行列表变化：剪内存态 + 重发会话行帧（行帧是左栏运行态的唯一出口）。 */
+	const pushConversations = (): void => {
 		const list = registry.list();
 		// 退役 / 被换掉的对话不再占内存态（只保留磁盘钉子，重开时自动恢复）。
 		pinIndex.retain(new Set(list.map((conv) => conv.id)));
-		const elsewhere = options.elsewhere?.() ?? [];
-		return {
-			conversations: facts(list),
-			activeId: registry.activeId(),
-			stateOf,
-			...(elsewhere.length > 0 ? { elsewhere } : {}),
-		};
-	};
-
-	const pushConversations = (): void => {
-		const transport = options.transport?.();
-		// 通道没接 = 只算内存态（钉住仍然成立），不把「没有出口」当成已经发出去了。
-		if (!transport || options.isClosed()) return;
-		pushConversationsFrame({ ...conversationFrame(), transport });
+		// 通道没接 / 已关时由帧出口自己吞掉；这里只负责把「状态变了」转成行帧重发。
+		if (options.isClosed()) return;
+		options.frames.resendSessionRows?.();
 	};
 	const sessionsOf = (): SessionSurfaceSessions => {
 		const sessions = options.sessions;

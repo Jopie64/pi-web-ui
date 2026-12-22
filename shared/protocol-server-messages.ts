@@ -12,7 +12,6 @@ import type {
 	CanvasNodeLogEntry,
 	CanvasTriggerView,
 	CommandDef,
-	ConversationSummary,
 	DshPermissionOption,
 	ElsewhereRunning,
 	EngineStatus,
@@ -43,7 +42,6 @@ import type {
 	ScmFileEntry,
 	SessionRow,
 	SessionSearchResult,
-	SessionSummary,
 	SlashCommandInfo,
 	TerminalInfo,
 	UiAgentPreset,
@@ -219,13 +217,6 @@ export type ServerMessage =
 			state: Omit<UiState, "messages" | "rev"> & { rev: number };
 	  }
 	| {
-			// Global running-conversation list (see ConversationSummary): all
-			type: "conversations";
-			conversations: ConversationSummary[];
-			activeId: string;
-			elsewhere?: ElsewhereRunning[];
-	  }
-	| {
 			type: "tool_delta";
 			conversationId: string;
 			seq: number;
@@ -299,7 +290,6 @@ export type ServerMessage =
 	| { type: "scm_changed" }
 	| { type: "extension_inventory_changed" }
 	| { type: "heartbeat"; hostMetrics?: UiHostMetrics; latencyMs?: number }
-	| { type: "session_patched"; cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }
 	/** 会话行（一条会话 = 一行 = 一个 `SessionRow`，设计稿 `design/2026-12-22-session-row-unification.md`）。
 	 *  历史列表 / 活动对话 id / 跨端 `elsewhere` 的唯一行帧；旧 `sessions` 帧已删除。 */
 	| {

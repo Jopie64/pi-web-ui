@@ -2,16 +2,17 @@ import type { TransportPort } from "../contracts/ports.js";
 import type { SettingsStorePort } from "../contracts/settings-store.js";
 import type { ProjectSource } from "../adapters/state/index.js";
 import { pushProjects } from "../domains/projects/index.js";
-import { refreshSessions, sessionListLimitOf } from "../domains/history/index.js";
+import { refreshSessions, sessionListLimitOf, type HistoryEntry } from "../domains/history/index.js";
 import type { ModelPusher } from "../domains/models/index.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import { DEFAULT_CONV_TITLE } from "../agent-formatters.js";
-import type { ServerMessage, SessionSummary } from "../../../../shared/protocol.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
 import type { NativeCliPort } from "../contracts/native-cli.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import type { TerminalHost } from "../domains/terminals/index.js";
 import type { ClientFrames, ClientRuntime } from "./client-runtime.js";
 import { emitPiShadowSessionRows } from "./session-rows.js";
+import { normalizePathKey } from "../projects-schema.js";
 
 /** Build the `ClientFrames` push surface for a connected `ClientRuntime`. */
 export function buildClientFrames(opts: {
@@ -24,6 +25,24 @@ export function buildClientFrames(opts: {
 }): ClientFrames {
 	const { transport, stateStore, clientId, runtime, projectSource, modelPusher } = opts;
 	let settingsFramePush: (() => void) | undefined;
+	/**
+	 * 最近一次成功扫盘的条目（按项目归一化键缓存）：`pushConversations()` 触发的运行态刷新
+	 * （在跑 / 排队 / 待答提问 / elsewhere / activeId / 新对话草稿）只重发 `session_rows`，不重扫磁盘。
+	 */
+	const cachedScans = new Map<string, { cwd: string; entries: HistoryEntry[]; hasMore: boolean }>();
+	const isPinned = (owner: string, file: string) => stateStore.isSessionPinned(owner, file);
+	const emitSessionRows = (scan: { cwd: string; entries: readonly HistoryEntry[]; hasMore: boolean }): void => {
+		emitPiShadowSessionRows({
+			transport,
+			cwd: scan.cwd,
+			entries: scan.entries,
+			facts: runtime.surface().conversations().facts(),
+			isPinned,
+			...(scan.hasMore ? { hasMore: true } : {}),
+			elsewhere: runtime.options.elsewhere?.() ?? [],
+			activeId: runtime.activeConversationId() ?? "",
+		});
+	};
 	const pushSessionsFor = async (targetCwd: string): Promise<void> => {
 		// 客户端请求过这个项目后，回合收尾才知道该自动补推哪一份历史列表。
 		runtime.noteSessionsRequested(targetCwd);
@@ -32,7 +51,6 @@ export function buildClientFrames(opts: {
 		// `scanHistory` 的空目录分支（`entries: []`），两种语义不能共用一条出口。
 		const { root, matchCwd } = runtime.historyScanFor(targetCwd);
 		if (!root) return;
-		const pinned = { isPinned: (owner: string, file: string) => stateStore.isSessionPinned(owner, file) };
 		// 条数是前端 `list_sessions.limit` 按项目设的（`setSessionListLimit`）：帧出口只按它截断，`hasMore` 跟着算。
 		const limit = sessionListLimitOf(runtime.sessionLimits, targetCwd);
 		// 同一项目可能同时有两轮扫盘（回合收尾的补推 + 用户展开触发的 list_sessions）：
@@ -54,17 +72,10 @@ export function buildClientFrames(opts: {
 		// `skipped` = 读不到目录；`!sent` = 通道关了 / 被更新的扫描顶掉。两种都没帧。
 		if (!result.sent) return;
 		runtime.noteSessionFrameDelivered(targetCwd, generation);
-		// 会话行（设计稿 §5）：停发旧 `sessions` 帧后，这是历史列表的唯一帧。
-		emitPiShadowSessionRows({
-			transport,
-			cwd: targetCwd,
-			entries: result.entries,
-			facts: runtime.surface().conversations().facts(),
-			isPinned: pinned.isPinned,
-			...(result.hasMore ? { hasMore: true } : {}),
-			elsewhere: runtime.options.elsewhere?.() ?? [],
-			activeId: runtime.activeConversationId() ?? "",
-		});
+		// 会话行（设计稿 §5）：停发旧 `sessions` 帧后，这是历史列表与运行列表的唯一帧。
+		const scan = { cwd: targetCwd, entries: result.entries, hasMore: result.hasMore };
+		cachedScans.set(normalizePathKey(targetCwd), scan);
+		emitSessionRows(scan);
 	};
 	const frames: ClientFrames = {
 		pushSettings: () => settingsFramePush?.(),
@@ -85,8 +96,16 @@ export function buildClientFrames(opts: {
 			// 其他项目走 historyRootFor」（两份解析就有两套口径）。
 			await pushSessionsFor(targetCwd);
 		},
-		patchSession: (patch: { cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }) => {
-			if (!transport.isClosed()) transport.send({ type: "session_patched", ...patch });
+		// 运行态 / 激活对话 / elsewhere 变化：用缓存条目 + 当前事实重发 `session_rows`（不重扫磁盘）。
+		resendSessionRows: () => {
+			if (transport.isClosed()) return;
+			const currentCwd = runtime.cwd;
+			const currentKey = normalizePathKey(currentCwd);
+			if (currentCwd && currentKey && !cachedScans.has(currentKey)) {
+				// 还没扫过盘：发一帧只含内存事实（草稿 / 运行态）的当前项目行帧，历史行等首次扫描补上。
+				cachedScans.set(currentKey, { cwd: currentCwd, entries: [], hasMore: false });
+			}
+			for (const scan of cachedScans.values()) emitSessionRows(scan);
 		},
 		listModels: () => {
 			void modelPusher.push();
@@ -139,7 +158,7 @@ export interface CoreNativeCliSinks {
 	terminalOf(conversationId: string, cwd?: string): unknown;
 	/** 出帧（宿主事件驱动的帧：`native_cli_event` / `native_cli_prompt_submitted`）。 */
 	emit(msg: ServerMessage): void;
-	/** 状态/归属变了：刷快照 + 推 `conversations` 帧。 */
+	/** 状态/归属变了：刷快照 + 推 `session_rows` 帧。 */
 	publish(): void;
 	/** 历史列表重扫（标题写回 / 新转录落盘之后）。 */
 	refreshSessions(): void;

@@ -7,7 +7,6 @@ import type {
 	BgServer,
 	CommandDef,
 	ConnStatus,
-	ConversationSummary,
 	DshPermissionOption,
 	ElsewhereRunning,
 	EngineStatus,
@@ -444,12 +443,6 @@ export type Action =
 			hasMore?: boolean;
 			elsewhere?: ElsewhereRunning[];
 			activeId?: string;
-	  }
-	| {
-			type: "conversations";
-			conversations: ConversationSummary[];
-			activeId: string;
-			elsewhere?: ElsewhereRunning[];
 	  }
 	| { type: "projects"; projects: ProjectSummary[] }
 	| { type: "files"; files: FileListing }

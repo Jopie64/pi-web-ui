@@ -13,8 +13,10 @@ export interface RebindFrames {
 	flush(forceFull?: boolean): void;
 	pushSessions?(): void | Promise<void>;
 	pushProjects?(): void | Promise<void>;
-	/** 活动对话换了：`conversations` 帧（运行列表 / 当前对话）必须同步刷，别让客户端等下一条命令。 */
+	/** 活动对话换了：会话行帧（运行列表 / 当前对话 / elsewhere）必须同步刷，别让客户端等下一条命令。 */
 	pushConversations?(): void;
+	/** 轻量重发最近一轮 `session_rows`（用缓存 entries + 当前运行态，不重扫磁盘）。 */
+	resendSessionRows?(): void;
 }
 
 export type RebindNotice = (level: "info" | "warning" | "error", text: string, textEn: string) => void;

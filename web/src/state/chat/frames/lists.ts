@@ -10,10 +10,10 @@ import type { ServerMessage } from "../../../types";
 import { CANVAS_LIST_EVENT } from "../../../canvas-mentions";
 import { reconcileRemovedProjects } from ".././project-removal";
 export const listsFrames: FrameHandlerMap = {
-	// 服务端仍会转发 `session_patched`（改名/钉住回执）；侧栏行由 `session_rows` 整帧刷新，这里明示忽略。
-	session_patched: () => {},
 	// 会话行帧：一条会话 = 一行 = 一个 `SessionRow`（按项目存，带分页下界 `hasMore`）。
+	// 活动对话 id 与跨端运行列表（`elsewhere`）也随行帧来，是导航落地的唯一身份帧。
 	session_rows: (ctx, msg) => {
+		if (msg.activeId) ctx.setSyncActiveId(msg.activeId);
 		ctx.dispatch({
 			type: "session_rows",
 			project: msg.project,
@@ -21,16 +21,6 @@ export const listsFrames: FrameHandlerMap = {
 			...(msg.hasMore ? { hasMore: true } : {}),
 			...(msg.elsewhere !== undefined ? { elsewhere: msg.elsewhere } : {}),
 			...(msg.activeId !== undefined ? { activeId: msg.activeId } : {}),
-		});
-	},
-	conversations: (ctx, msg) => {
-		const { dispatch } = ctx;
-		if (msg.activeId) ctx.setSyncActiveId(msg.activeId);
-		dispatch({
-			type: "conversations",
-			conversations: msg.conversations,
-			activeId: msg.activeId,
-			elsewhere: msg.elsewhere,
 		});
 	},
 	projects: (ctx, msg) => {

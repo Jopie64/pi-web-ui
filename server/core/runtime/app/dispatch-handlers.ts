@@ -186,7 +186,6 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		transport: runtime.options.transport,
 		persistSessionTitle: runtime.options.persistSessionTitle,
 		refreshSessionsFor: (cwd) => runtime.optionalFrames()?.refreshSessionsFor?.(cwd),
-		patchSession: (patch) => runtime.optionalFrames()?.patchSession?.(patch),
 		cwd: () => runtime.cwd,
 		...(runtime.options.viewOf ? { viewOf: runtime.options.viewOf } : {}),
 		onActivated: (id) => runtime.publisher.switchConversation(id),

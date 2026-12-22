@@ -2,7 +2,6 @@ import { resolve } from "node:path";
 import type { ConversationId } from "../contracts/ids.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { SnapshotConversationView } from "../contracts/snapshot-view.js";
-import type { SessionSummary } from "../../../../shared/protocol.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import { dismissConversation, renameConversation, renameSession } from "../domains/sessions/index.js";
 import { buildProjectScriptsFrame } from "../project-scripts.js";
@@ -23,11 +22,9 @@ export interface ConversationDispatchOptions {
 	): Promise<{ title: string } | void> | { title: string } | void;
 	/** 标题落盘后重扫所属项目的历史列表。 */
 	refreshSessionsFor?(cwd: string): Promise<void> | void;
-	/** 单条历史会话增量补丁（先于重扫立即更新客户端，不等磁盘全目录扫描）。 */
-	patchSession?(patch: { cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }): void;
 	/** 出快照（切对话 / 计数变化后）。 */
 	requestSnapshot(): void;
-	/** `conversations` 帧（老 `emitConversations`）：换活动对话、移出一行之后要推。 */
+	/** 会话行帧重发（老 `emitConversations`）：换活动对话、运行态变化、移出一行之后要推。 */
 	pushConversations?(): void;
 	/**
 	 * 移出当前对话前先腾位（老 `vacateActive`）：返回活动指针是否已经离开 `id`。
@@ -228,7 +225,6 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 				}
 			}
 			const targetCwd = await resolveSessionCwd(path, holder);
-			options.patchSession?.({ cwd: targetCwd, path, name: title });
 			await refreshCwdSessions(targetCwd, true);
 		},
 
@@ -280,7 +276,6 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 			}
 			const targetCwd = conversation.meta.cwd;
 			const sessionFile = conversation.meta.sessionFile;
-			const messageCount = sessionFile ? (options.viewOf?.(conversation)?.messages.length ?? 0) : 0;
 			const res = await dismissConversation({
 				registry: options.registry,
 				conversationId: id as ConversationId,
@@ -289,29 +284,12 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 				...(options.isAllowedPath ? { isAllowedPath: options.isAllowedPath } : {}),
 				closeSession: (convId) => options.closeSession?.(convId),
 			});
-			// 被移出的转录还在盘上：先立即下发单条补丁帧并重扫历史列表，再推 conversations，
-			// 客户端既无需等全目录重扫，也不会在两帧之间把这一行抹掉（#1126）。
+			// 被移出的转录还在盘上：重扫所属项目的历史列表（发出新的 `session_rows` 行帧），
+			// 客户端拿到权威行集合后这一行自然从运行态落回历史行（#1126）。
 			if (res.dismissed && sessionFile && targetCwd) {
-				// 补丁帧代表的是「历史行」：时间是**用户创作时间**，不是物化/打开时刻，也不能拿 `createdAt`
-				// （那就是「关掉一条刚打开的会话 = 刚编辑过 = 顶到最上面」）。
-				const editedAt = conversation.meta.lastEditedAt;
-				options.patchSession?.({
-					cwd: targetCwd,
-					path: sessionFile,
-					session: {
-						path: sessionFile,
-						name: conversation.meta.title,
-						displayName: conversation.meta.title,
-						firstMessage: conversation.meta.title,
-						messageCount,
-						modified: editedAt ?? 0,
-						...(editedAt ? { editedAt } : {}),
-						cwd: targetCwd,
-					},
-				});
 				await refreshCwdSessions(targetCwd, false);
 			}
-			// 老 `emitConversations()` + `flushSnapshot()`：不移出帧，左栏还顶着已关掉的那一行。
+			// 运行列表/当前对话变了：重发会话行帧 + 出快照，左栏不会顶着已关掉的那一行。
 			options.pushConversations?.();
 			options.requestSnapshot();
 		},

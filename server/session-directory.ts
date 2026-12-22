@@ -6,7 +6,7 @@
  * - **不维护第二份持久索引**：冷启动直接从各引擎存储列目录（通用引擎 `UniversalSessionStore`
  *   的 mtime 缓存 + pi 转录扫描）；删 / 改名 / 置顶只写会话存储，下一次读自然看到新事实；
  * - **合并归 `SessionIndex`**：`SessionKey` 自带 engine，按 key 唯一、按用户创作时间排序；
- * - **运行态只放内存**：按引擎记最近一帧 `conversations`（正在跑的对话），供「强制删除先中止」
+ * - **运行态只放内存**：按引擎记最近一帧 `session_rows`（正在跑的对话），供「强制删除先中止」
  *   等判定，不再落盘；
  * - **跨引擎路由**：一个路径 / 会话 id 属于哪个引擎，也从这里回答。
  *
@@ -173,8 +173,6 @@ export class SessionDirectory {
 	private readonly engines: readonly EngineId[];
 	private readonly historyRoots: HistoryRootResolver;
 	private readonly stores = new Map<string, UniversalSessionStore>();
-	/** 最近一帧 `conversations`（按引擎）：只放内存，供运行态判定（强制删除先中止等）。 */
-	private readonly runningByEngine = new Map<EngineId, Map<string, ConversationSummary>>();
 	/** 最近一帧 `session_rows` 的运行态账（按引擎）：行 id / 地址 ↔ cwd/title/isStreaming，只放内存。 */
 	private readonly runningRowsByEngine = new Map<EngineId, Map<string, ConversationSummary>>();
 
@@ -361,13 +359,8 @@ export class SessionDirectory {
 		return out;
 	}
 
-	/** 记一帧某引擎的 `conversations`（运行态只放内存，不落盘）。 */
-	noteConversations(engine: EngineId, conversations: readonly ConversationSummary[]): void {
-		this.runningByEngine.set(engine, new Map(conversations.map((conv) => [conv.id, conv])));
-	}
-
 	/**
-	 * 记一帧某引擎的 `session_rows`（运行态只放内存，不落盘）：旧 `sessions` 帧退场后，
+	 * 记一帧某引擎的 `session_rows`（运行态只放内存，不落盘）：旧 `sessions` / `conversations` 帧退场后，
 	 * broker 用它喂运行态账；行 id / `handleId` / 转录地址都能被 `findRunningConversation` 命中。
 	 */
 	noteSessionRows(engine: EngineId, rows: readonly SessionRow[]): void {
@@ -401,20 +394,17 @@ export class SessionDirectory {
 	): { engine: EngineId; conv: ConversationSummary } | undefined {
 		const normPath = normalizePathKey(pathOrId);
 		const normId = (pathOrId ?? "").trim().toLowerCase();
-		const lookup = (maps: Map<EngineId, Map<string, ConversationSummary>>) => {
-			for (const [eng, map] of maps) {
-				if (engine && eng !== engine) continue;
-				for (const conv of map.values()) {
-					const matchPath = conv.sessionFile ? normalizePathKey(conv.sessionFile) === normPath : false;
-					const matchId =
-						conv.id.trim().toLowerCase() === normId ||
-						(conv.sessionId ? conv.sessionId.trim().toLowerCase() === normId : false);
-					if (matchPath || matchId) return { engine: eng, conv };
-				}
+		for (const [eng, map] of this.runningRowsByEngine) {
+			if (engine && eng !== engine) continue;
+			for (const conv of map.values()) {
+				const matchPath = conv.sessionFile ? normalizePathKey(conv.sessionFile) === normPath : false;
+				const matchId =
+					conv.id.trim().toLowerCase() === normId ||
+					(conv.sessionId ? conv.sessionId.trim().toLowerCase() === normId : false);
+				if (matchPath || matchId) return { engine: eng, conv };
 			}
-			return undefined;
-		};
-		return lookup(this.runningByEngine) ?? lookup(this.runningRowsByEngine);
+		}
+		return undefined;
 	}
 
 	private async piRecordsForProject(
@@ -479,15 +469,9 @@ export class SessionDirectory {
 
 /**
  * 一个连接的会话帧聚合（原 `multi-engine-merge.ts` 的四个 `merge*` + broker 的帧缓存）：
- * 按引擎记最近一帧 `conversations` / `projects` / `sessions` / `session_rows`，合并投影由这里算好，
+ * 按引擎记最近一帧 `projects` / `session_rows`，合并投影由这里算好，
  * `MultiEngineBroker` 只管路由与生命周期，不再自己持有整份帧。
  */
-interface StoredConversations {
-	conversations: ConversationSummary[];
-	activeId: string;
-	elsewhere?: ElsewhereRunning[];
-}
-
 interface StoredSessionRows {
 	engine: EngineId;
 	project: string;
@@ -497,7 +481,6 @@ interface StoredSessionRows {
 
 export class SessionFrameView {
 	private readonly allEngines: readonly EngineId[];
-	private readonly conversationsByEngine = new Map<EngineId, StoredConversations>();
 	private readonly projectsByEngine = new Map<EngineId, ProjectSummary[]>();
 	/** 会话行（`session_rows`，新行帧）：按项目归一化键 → 每引擎最近一帧，跨引擎合并后再下发。 */
 	private readonly sessionRowsByProject = new Map<string, Map<EngineId, StoredSessionRows>>();
@@ -509,36 +492,9 @@ export class SessionFrameView {
 		this.allEngines = allEngines;
 	}
 
-	hasConversations(engine: EngineId): boolean {
-		return this.conversationsByEngine.has(engine);
-	}
-
-	recordConversations(engine: EngineId, frame: StoredConversations): void {
-		this.conversationsByEngine.set(engine, frame);
-	}
-
-	/** 合并所有引擎的运行中对话（置顶优先，其次最近活动降序）与 `activeId`。 */
-	mergedConversations(overlay: { activeEngine: EngineId; cliOverlay: boolean }): {
-		conversations: ConversationSummary[];
-		elsewhere: ElsewhereRunning[];
-		activeId: string;
-	} {
-		const conversations: ConversationSummary[] = [];
-		const elsewhere: ElsewhereRunning[] = [];
-		for (const engine of this.allEngines) {
-			const stored = this.conversationsByEngine.get(engine);
-			if (!stored) continue;
-			conversations.push(...stored.conversations);
-			if (stored.elsewhere) elsewhere.push(...stored.elsewhere);
-		}
-		conversations.sort((a, b) => {
-			if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-			return (b.modified ?? 0) - (a.modified ?? 0);
-		});
-		const activeId = overlay.cliOverlay
-			? (this.conversationsByEngine.get("pi")?.activeId ?? "")
-			: (this.conversationsByEngine.get(overlay.activeEngine)?.activeId ?? "");
-		return { conversations, elsewhere, activeId };
+	/** 已知项目键（归一化）：引擎切换 / CLI overlay 切换时按这些项目重发会话行帧。 */
+	projectKeys(): string[] {
+		return Array.from(this.sessionRowsByProject.keys());
 	}
 
 	hasProjects(engine: EngineId): boolean {
@@ -685,7 +641,6 @@ export class SessionFrameView {
 	}
 
 	clear(): void {
-		this.conversationsByEngine.clear();
 		this.projectsByEngine.clear();
 		this.sessionRowsByProject.clear();
 		this.sessionElsewhereByEngine.clear();

@@ -1,5 +1,4 @@
 import type { ClientId, ConversationId } from "../contracts/ids.js";
-import type { SessionSummary } from "../../../../shared/protocol.js";
 import type { ModelAdminPort, ModelMemoryPort } from "../contracts/model-admin.js";
 import type { SettingsFramePort } from "../contracts/settings.js";
 import type { SlashCommandsPort } from "../contracts/commands.js";
@@ -42,8 +41,8 @@ export interface ClientFrames {
 	refreshSessions(): Promise<void>;
 	/** 只重扫当前项目；`targetCwd` 不是当前项目时不动（别的项目的会话目录只有宿主认得）。 */
 	refreshSessionsFor?(targetCwd: string): Promise<void>;
-	/** 单条会话增量补丁（改名 / 关闭落回历史行），不等整目录重扫即可立即更新客户端与缓存。 */
-	patchSession?(patch: { cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }): void;
+	/** 用缓存的最近一次扫盘结果 + 当前运行态重发 `session_rows`（不重扫磁盘；运行态/激活/elsewhere 变化走这里）。 */
+	resendSessionRows?(): void;
 	pushProjects(): Promise<void>;
 	listModels(): void;
 	/** 全局默认模型帧（`default_model`）：换默认模型后必须显式推一次。 */
@@ -139,7 +138,7 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	/** 原生 CLI 会话面（PTY / hook / 远程文件归宿主）；缺省 = 未接。 */
 	nativeCli?: () => import("../contracts/native-cli.js").NativeCliPort | undefined;
 	/**
-	 * 内核这份 CLI 账（对话 ↔ 终端归属）；组合根持有它，`conversations` 帧才能按同一份投影状态。
+	 * 内核这份 CLI 账（对话 ↔ 终端归属）；组合根持有它，`session_rows` 帧才能按同一份投影状态。
 	 * 缺省 = 帧里不带 CLI 信息（CLI 行会看起来像普通会话）。
 	 */
 	nativeCliState?: import("../domains/native-cli/index.js").NativeCliConversations;
@@ -230,6 +229,7 @@ export interface DispatchRuntime {
 		pushSessions(): void;
 		pushProjects(): void;
 		refreshSessionsFor(cwd: string): Promise<void>;
+		resendSessionRows?(): void;
 	};
 	/** 工作树全貌（工作树域发布、快照投影读）。 */
 	currentWorktreeInfo(): WorktreeInfo | null;
@@ -243,7 +243,7 @@ export interface DispatchRuntime {
 	parkTurn(conversationId: string, input: string | TurnInput): boolean;
 	/** 把一句系统说明投回指定对话（`abortBash` / 后台任务通知）：带 `structured` 时落一条 custom 消息。 */
 	noteConversation(conversationId: string, text: string, structured?: NoteStructured): Promise<void>;
-	/** 推一帧 `conversations`（固化对话后由新转录重算这一帧）。 */
+	/** 运行列表/运行态变化：重发 `session_rows` 帧（固化对话后由新转录重算这一帧）。 */
 	pushConversations(): void;
 	/** 分发表：私聊入口调用时才取（装配期取会与 `handlers()` 成环）。 */
 	handlers(): DispatchSession;

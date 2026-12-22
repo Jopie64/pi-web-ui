@@ -58,7 +58,6 @@ function frameConversationId(msg: ServerMessage): string | undefined {
 	switch (msg.type) {
 		case "snapshot":
 			return msg.state.conversationId;
-		case "conversations":
 		case "session_rows":
 			return msg.activeId;
 		case "new_chat_result":
@@ -92,11 +91,8 @@ export const NAV_CATALOG: Record<NavKind, NavCatalogEntry> = {
 					sameIdentity(target, normalizeNavTarget(msg.state.conversationId))
 				);
 			}
-			// 已缓存的会话切换走行帧 / `conversations` 帧的活动对话 id（客户端命中缓存时甚至不置过渡态）。
-			return (
-				(msg.type === "conversations" || msg.type === "session_rows") &&
-				sameIdentity(target, normalizeNavTarget(msg.activeId))
-			);
+			// 已缓存的会话切换走行帧的活动对话 id（客户端命中缓存时甚至不置过渡态）。
+			return msg.type === "session_rows" && sameIdentity(target, normalizeNavTarget(msg.activeId));
 		},
 		mine: (spec, msg) =>
 			msg.type === "transition_progress" &&

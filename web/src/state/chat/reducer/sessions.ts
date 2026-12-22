@@ -5,7 +5,7 @@ import type { Action, ChatState } from "../types";
 export function reduceSessions(state: ChatState, action: Action): ChatState | undefined {
 	switch (action.type) {
 		// 会话行（一条会话一行）：按项目归一化键存（行 + 分页下界），侧栏唯一行数据源；
-		// 行帧同时带跨端运行列表（`elsewhere`）与活动对话 id（替代旧 `conversations` 帧的两个字段）。
+		// 行帧同时带跨端运行列表（`elsewhere`）与活动对话 id（旧 `conversations` 帧已退场）。
 		case "session_rows": {
 			const projectKey = normalizeSessionPathKey(action.project) || action.project;
 			return {
@@ -51,13 +51,6 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 				? { ...state, sessionRows: { ...state.sessionRows, [normTarget]: { rows: [] } } }
 				: state;
 		}
-		case "conversations":
-			// 旧帧过渡：只续写活动对话 id / 跨端运行列表（两者已并入 `session_rows` 帧）；对话摘要不再进状态。
-			return {
-				...state,
-				elsewhere: action.elsewhere ?? [],
-				activeConversationId: action.activeId,
-			};
 		case "projects": {
 			writeCachedProjects(action.projects);
 			return { ...state, projects: action.projects };

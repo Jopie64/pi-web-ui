@@ -136,6 +136,7 @@ import {
 	type SessionListHost,
 	setUniversalSessionListLimit,
 } from "./session-list.js";
+import { emitUniversalShadowSessionRows } from "./session-rows.js";
 import {
 	type CompactionOpsHost,
 	finishUniversalCompaction,
@@ -1665,11 +1666,10 @@ export class UniversalSession implements DispatchSession {
 	private sessionConversations(targetCwd: string): UniversalConversation[] {
 		return sessionConversations(this.sessionListHost(), targetCwd);
 	}
-
 	private emitConversations(): UniversalConversation[] {
+		emitUniversalShadowSessionRows(this.sessionListHost(), this.engine);
 		return emitUniversalConversations(this.sessionListHost());
 	}
-
 	async refreshSessions(): Promise<void> {
 		refreshUniversalSessions(this.sessionListHost(), this.engine);
 	}
