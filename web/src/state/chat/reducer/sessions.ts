@@ -11,10 +11,16 @@ import type { Action, ChatState } from "../types";
 
 export function reduceSessions(state: ChatState, action: Action): ChatState | undefined {
 	switch (action.type) {
-		// 会话行（一条会话一行）：按项目归一化键存，UI 切换（P1b）时直接吃这一份。
+		// 会话行（一条会话一行）：按项目归一化键存（行 + 分页下界），侧栏唯一行数据源。
 		case "session_rows": {
 			const projectKey = normalizeSessionPathKey(action.project) || action.project;
-			return { ...state, sessionRows: { ...state.sessionRows, [projectKey]: action.rows } };
+			return {
+				...state,
+				sessionRows: {
+					...state.sessionRows,
+					[projectKey]: { rows: action.rows, ...(action.hasMore ? { hasMore: true } : {}) },
+				},
+			};
 		}
 		case "sync_cached_sessions":
 			return { ...state, sessions: action.sessions };
@@ -37,10 +43,30 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 				}
 				if (changed) nextProjectSessions = updated;
 			}
+			// 行帧同步摘掉这一行（按转录地址或会话 id 命中）：删除后不用等服务器重发整帧。
+			let nextSessionRows = state.sessionRows;
+			if (state.sessionRows) {
+				let changed = false;
+				const updated: NonNullable<ChatState["sessionRows"]> = {};
+				for (const [projKey, frame] of Object.entries(state.sessionRows)) {
+					const rows = frame.rows.filter(
+						(row) =>
+							normalizeSessionPathKey(row.address ?? "") !== target && row.key.id.trim().toLowerCase() !== target,
+					);
+					if (rows.length !== frame.rows.length) {
+						changed = true;
+						updated[projKey] = { ...frame, rows };
+					} else {
+						updated[projKey] = frame;
+					}
+				}
+				if (changed) nextSessionRows = updated;
+			}
 			return {
 				...state,
 				sessions: nextSessions,
 				projectSessions: nextProjectSessions,
+				...(state.sessionRows && nextSessionRows !== state.sessionRows ? { sessionRows: nextSessionRows } : {}),
 			};
 		}
 		case "optimistic_delete_project_sessions": {
@@ -55,6 +81,7 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 					...state.projectSessions,
 					[normTarget]: [],
 				},
+				...(state.sessionRows ? { sessionRows: { ...state.sessionRows, [normTarget]: { rows: [] } } } : {}),
 			};
 		}
 		case "session_patched": {

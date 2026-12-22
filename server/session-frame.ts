@@ -22,6 +22,8 @@ export interface SessionFrameInput {
 	displayName?: (record: SessionRecord) => string | undefined;
 	/** 一帧最多带多少行（与旧 `sessions` 帧的分页口径一致）；缺省 = 不截断。 */
 	limit?: number;
+	/** 还有没发出来的行（被 `limit` 截过）：与旧 `sessions` 帧的 `hasMore` 同一口径。 */
+	hasMore?: boolean;
 }
 
 const DEFAULT_DISPLAY_NAME = "新对话";
@@ -70,6 +72,11 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 /** 出一帧 `session_rows`。 */
 export function emitSessionFrame(host: { send(message: ServerMessage): void }, input: SessionFrameInput): SessionRow[] {
 	const rows = buildSessionRows(input);
-	host.send({ type: "session_rows", project: input.project, rows });
+	host.send({
+		type: "session_rows",
+		project: input.project,
+		rows,
+		...(input.hasMore ? { hasMore: true } : {}),
+	});
 	return rows;
 }

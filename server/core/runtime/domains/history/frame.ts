@@ -54,6 +54,8 @@ export interface RefreshSessionsResult {
 	skipped: boolean;
 	/** 真把帧发出去了（调用方据此决定要不要记账 / 哪些结果还算数）。 */
 	sent: boolean;
+	/** 还有没发出来的行（被 `limit` 截过；`session_rows` 的 `hasMore` 与 `sessions` 帧同源）。 */
+	hasMore: boolean;
 }
 
 /**
@@ -107,9 +109,9 @@ export async function refreshSessions(input: RefreshSessionsInput): Promise<Refr
 	// 读不到 ≠ 没有：`skipped` 轮次不发帧，让客户端按「超时 / 重试」处理（未知状态必须能重来）。
 	// `isCurrent`：并发扫盘的旧帧不能覆盖新帧（缺省总是发）。
 	const sent = !scanned.skipped && !input.transport.isClosed() && (input.isCurrent?.() ?? true);
+	// `hasMore` 只能用「过滤后、截断前」的总数：`states` 也含不属于本项目的条目。
+	const hasMore = scanned.entries.length < scanned.total;
 	if (sent) {
-		// `hasMore` 只能用「过滤后、截断前」的总数：`states` 也含不属于本项目的条目。
-		const hasMore = scanned.entries.length < scanned.total;
 		input.transport.send(
 			buildSessionsFrame({
 				cwd: input.cwd,
@@ -119,7 +121,7 @@ export async function refreshSessions(input: RefreshSessionsInput): Promise<Refr
 			}),
 		);
 	}
-	return { entries: scanned.entries, states: scanned.states, skipped: scanned.skipped, sent };
+	return { entries: scanned.entries, states: scanned.states, skipped: scanned.skipped, sent, hasMore };
 }
 
 /** 本进程一个对话的行事实（`ConversationMeta` + 已开会的会话统计）：帧只读这些，不碰 SDK。 */

@@ -306,7 +306,7 @@ export type ServerMessage =
 	/** 会话行（一条会话 = 一行 = 一个 `SessionRow`，设计稿 `design/2026-12-22-session-row-unification.md`）。
 	 *  与旧的 `conversations` + `sessions` 并行发出；侧栏在 feature flag `keel:session-rows=1` 下消费它，
 	 *  默认仍走旧两帧（P2 删旧路后它成为唯一的行帧）。 */
-	| { type: "session_rows"; project: string; rows: SessionRow[] }
+	| { type: "session_rows"; project: string; rows: SessionRow[]; hasMore?: boolean }
 	/** Filename matches for the global search panel (reqId echo). Always sent
 	 *  in reply to a search_files request — ok:false means the walk failed. */
 	| {

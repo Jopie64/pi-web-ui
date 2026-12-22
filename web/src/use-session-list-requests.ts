@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SessionSummary } from "./types";
+import type { SessionRow, SessionRowsFrame } from "./types";
 import { normalizeSessionPathKey } from "./use-chat";
 
 type Request = { type: "list_sessions"; path?: string; limit?: number };
+/**
+ * 按项目发 `list_sessions` 并等**会话行帧**（`session_rows`）作答：
+ * 回执唯一判据 = `sessionRows[项目]` 换了一份新行列表（同一个项目只按「有新答案」结账，
+ * 与旧 `sessions` 帧同一口径）。预热缓存帧只填空、不算回执，所以这里不认它。
+ */
 export function useSessionListRequests({
 	send,
 	ready,
@@ -11,9 +16,7 @@ export function useSessionListRequests({
 	/** 每次成功握手 +1（重连 / 服务重启）：在飞表要跟着重置，否则旧请求占着位置（#1041）。 */
 	connectionEpoch,
 	cwd,
-	sessions,
-	projectSessions,
-	projectSessionsPartial,
+	sessionRows,
 }: {
 	send: (message: Request) => boolean;
 	ready: boolean;
@@ -21,10 +24,7 @@ export function useSessionListRequests({
 	engine?: string;
 	connectionEpoch?: number;
 	cwd: string;
-	sessions: SessionSummary[];
-	projectSessions?: Record<string, SessionSummary[]>;
-	/** 该项目当前列表来自预热缓存（`sessions.partial`）：不算回执，不能结束等待。 */
-	projectSessionsPartial?: Record<string, boolean>;
+	sessionRows?: Record<string, SessionRowsFrame>;
 }) {
 	/**
 	 * 在飞请求表。**主键是项目**，不是请求：服务端的 `sessions` 帧不带请求号，所以一条响应
@@ -37,14 +37,12 @@ export function useSessionListRequests({
 		new Map<
 			string,
 			{
-				baseline?: SessionSummary[];
+				baseline?: SessionRow[];
 				timer: ReturnType<typeof setTimeout>;
 				deadline: number;
 				/** 在飞请求的条数：「同一个请求」才算重复，翻页（要得更多）必须放行。 */
 				limit?: number;
 				timedOut?: boolean;
-				/** 预热帧已经顺延过一次等待窗口：只顺延一次，否则永远等不到超时。 */
-				partialGraceUsed?: boolean;
 			}
 		>(),
 	);
@@ -52,8 +50,8 @@ export function useSessionListRequests({
 	const previousScope = useRef(scope);
 	const [pending, setPending] = useState<Set<string>>(() => new Set());
 	const [failed, setFailed] = useState<Set<string>>(() => new Set());
-	const current = useRef({ cwd, sessions, projectSessions });
-	current.current = { cwd, sessions, projectSessions };
+	const current = useRef({ cwd, sessionRows });
+	current.current = { cwd, sessionRows };
 	const remove = (values: Set<string>, key: string) => {
 		if (!values.has(key)) return values;
 		const next = new Set(values);
@@ -82,25 +80,14 @@ export function useSessionListRequests({
 	}, [scope, expire]);
 	useEffect(() => {
 		for (const [key, item] of requests.current) {
-			if (projectSessionsPartial?.[key]) {
-				// 预热帧是「正在补」，不是答案（#1132）。但它会把 20 秒窗口耗掉：真正的整份扫描
-				// 在它之后才开始，大项目很容易超过 20 秒 → 白闪一次「加载失败」。允许顺延一次。
-				if (!item.timedOut && !item.partialGraceUsed) {
-					item.partialGraceUsed = true;
-					clearTimeout(item.timer);
-					item.deadline = Date.now() + 20_000;
-					item.timer = setTimeout(() => expire(key), 20_000);
-				}
-				continue;
-			}
-			const response = projectSessions?.[key] ?? (key === normalizeSessionPathKey(cwd) ? sessions : undefined);
+			const response = sessionRows?.[key]?.rows;
 			if (response === undefined || response === item.baseline) continue;
 			clearTimeout(item.timer);
 			requests.current.delete(key);
 			setPending((prev) => remove(prev, key));
 			setFailed((prev) => remove(prev, key));
 		}
-	}, [projectSessions, projectSessionsPartial, sessions, cwd, expire]);
+	}, [sessionRows, expire]);
 	const request = useCallback(
 		(message: Request) => {
 			if (!ready || status !== "open") return false;
@@ -113,8 +100,7 @@ export function useSessionListRequests({
 			// 永久 disabled，直到断线/重连（scope 变化）才恢复。
 			if (!send(message)) return false;
 			if (previous) clearTimeout(previous.timer);
-			const baseline =
-				state.projectSessions?.[key] ?? (key === normalizeSessionPathKey(state.cwd) ? state.sessions : undefined);
+			const baseline = state.sessionRows?.[key]?.rows;
 			const timer = setTimeout(() => expire(key), 20000);
 			requests.current.set(key, { baseline, timer, deadline: Date.now() + 20000, limit: message.limit });
 			setPending((prev) => new Set(prev).add(key));

@@ -31,10 +31,14 @@ export const listsFrames: FrameHandlerMap = {
 			...(msg.session !== undefined ? { session: msg.session } : {}),
 		});
 	},
-	// 会话行帧（P0 影子 / P1a 落状态）：一条会话 = 一行 = 一个 `SessionRow`。
-	// P1a 只把它存进 `sessionRows`（按项目），侧栏渲染仍走旧模型；UI 切换见设计稿 §5 P1b。
+	// 会话行帧：一条会话 = 一行 = 一个 `SessionRow`（按项目存，带分页下界 `hasMore`）。
 	session_rows: (ctx, msg) => {
-		ctx.dispatch({ type: "session_rows", project: msg.project, rows: msg.rows });
+		ctx.dispatch({
+			type: "session_rows",
+			project: msg.project,
+			rows: msg.rows,
+			...(msg.hasMore ? { hasMore: true } : {}),
+		});
 	},
 	conversations: (ctx, msg) => {
 		const { dispatch } = ctx;

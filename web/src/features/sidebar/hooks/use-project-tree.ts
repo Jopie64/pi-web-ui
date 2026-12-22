@@ -7,7 +7,7 @@ import {
 	saveProjectOrderManual,
 	useProjectOrderManual,
 } from "../../../project-order-settings";
-import type { ConversationSummary, ElsewhereRunning, ProjectSummary, SessionSummary } from "../../../types";
+import type { ConversationSummary, ElsewhereRunning, ProjectSummary, SessionRowsFrame } from "../../../types";
 import { isProjectPendingRemoval, normalizeSessionPathKey, readRemovedProjectKeys } from "../../../use-chat";
 import { useSessionListRequests } from "../../../use-session-list-requests";
 import { SESSION_LIST_FIRST_PAGE, SESSION_ROWS_DEFAULT, SESSION_ROWS_STEP } from "../model";
@@ -25,9 +25,7 @@ export function useProjectTree({
 	status,
 	engine,
 	connectionEpoch,
-	sessions,
-	projectSessions,
-	projectSessionsPartial,
+	sessionRows,
 }: {
 	projects: ProjectSummary[];
 	currentCwd: string;
@@ -41,9 +39,8 @@ export function useProjectTree({
 	engine?: string;
 	/** 每次成功握手 +1：变化 = 断线重连过，展开中的项目要重新拉一次历史（#1041）。 */
 	connectionEpoch?: number;
-	sessions: SessionSummary[];
-	projectSessions?: Record<string, SessionSummary[]>;
-	projectSessionsPartial?: Record<string, boolean>;
+	/** 会话行帧（按项目归一化键）：`list_sessions` 的回执判据与分页下界都只认这一份。 */
+	sessionRows?: Record<string, SessionRowsFrame>;
 }) {
 	const deduplicatedProjects = useMemo(() => {
 		const removedKeys = readRemovedProjectKeys();
@@ -198,9 +195,7 @@ export function useProjectTree({
 		engine,
 		connectionEpoch,
 		cwd: currentCwd,
-		sessions,
-		projectSessions,
-		projectSessionsPartial,
+		sessionRows,
 	});
 	const loadingMore = loadingProjects;
 

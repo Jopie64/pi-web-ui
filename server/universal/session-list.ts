@@ -131,8 +131,8 @@ export function refreshUniversalSessions(host: SessionListHost, engine: EngineId
 	const frame = historyRowsFor(host, host.cwd(), sessionConversations(host, host.cwd()));
 	emitUniversalConversations(host);
 	sendSessionList(host, host.cwd(), frame);
-	// 影子会话行（设计稿 §5 P1b-1）：与旧帧并行常发；`shadow: true` = 前端暂不渲染（新旧投影比对走 `session-frame-shadow.test.ts`）。
-	emitUniversalShadowSessionRows(host, engine);
+	// 会话行（一条会话一行）：与旧帧并行常发，分页下界（`hasMore`）与旧 `sessions` 帧同源。
+	emitUniversalShadowSessionRows(host, engine, { hasMore: frame.hasMore });
 }
 
 export function setUniversalSessionListLimit(host: SessionListHost, cwd: string, limit?: number): number {
@@ -142,10 +142,15 @@ export function setUniversalSessionListLimit(host: SessionListHost, cwd: string,
 	return host.sessionListLimits().get(key) ?? 200;
 }
 
-export async function pushUniversalSessionsForCwd(host: SessionListHost, targetCwd: string): Promise<void> {
+export async function pushUniversalSessionsForCwd(
+	host: SessionListHost,
+	targetCwd: string,
+	engine: EngineId,
+): Promise<void> {
 	try {
 		const frame = historyRowsFor(host, targetCwd, sessionConversations(host, targetCwd));
 		sendSessionList(host, targetCwd, frame);
+		emitUniversalShadowSessionRows(host, engine, { project: targetCwd, hasMore: frame.hasMore });
 	} catch {
 		host.notice(
 			"error",

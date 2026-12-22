@@ -28,6 +28,7 @@ import type {
 	SandboxDiffView,
 	SchedulerTaskView,
 	ServerMessage,
+	SessionRowsFrame,
 	SessionSearchResult,
 	SessionRow,
 	SessionSummary,
@@ -186,8 +187,8 @@ export interface ChatState {
 	managed?: boolean;
 	tabs?: string[];
 	sessions: SessionSummary[];
-	/** 会话行（`session_rows` 帧，按项目归一化键存）：一条会话一行（P1a 落地，UI 切换见设计稿 §5 P1b）。 */
-	sessionRows?: Record<string, SessionRow[]>;
+	/** 会话行（`session_rows` 帧，按项目归一化键存）：一条会话一行 + 分页下界。 */
+	sessionRows?: Record<string, SessionRowsFrame>;
 	conversations: ConversationSummary[];
 	elsewhere: ElsewhereRunning[];
 	activeConversationId: string;
@@ -444,7 +445,7 @@ export type Action =
 	| { type: "engines_status"; engines: EngineStatus[] }
 	| { type: "sessions"; sessions: SessionSummary[]; cwd?: string; hasMore?: boolean; partial?: boolean }
 	| { type: "session_patched"; cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }
-	| { type: "session_rows"; project: string; rows: SessionRow[] }
+	| { type: "session_rows"; project: string; rows: SessionRow[]; hasMore?: boolean }
 	| {
 			type: "conversations";
 			conversations: ConversationSummary[];

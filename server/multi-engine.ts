@@ -260,6 +260,11 @@ export class MultiEngineBroker {
 			this.emitMergedSessions(cwdKey, rawCwd);
 			return;
 		}
+		if (msg.type === "session_rows") {
+			this.frames.recordSessionRows(engine, msg.project, msg.rows, msg.hasMore);
+			this.emitMergedSessionRows(msg.project);
+			return;
+		}
 		if (msg.type === "session_patched") {
 			const cwdKey = normalizePathKey(msg.cwd);
 			this.frames.patchSession(engine, cwdKey, {
@@ -307,6 +312,13 @@ export class MultiEngineBroker {
 		} else if (msg.type === "notice" && msg.level === "error") {
 			this.options.send(msg);
 		}
+	}
+
+	/** 把某项目的跨引擎会话行合并后发给客户端（`session_rows` 唯一出口；旧 `sessions` 合并走 `emitMergedSessions`）。 */
+	private emitMergedSessionRows(project: string): void {
+		const merged = this.frames.mergedSessionRows(project);
+		if (!merged) return;
+		this.options.send({ type: "session_rows", ...merged });
 	}
 
 	private sendForegroundFrame(engine: EngineId, msg: ServerMessage): void {
@@ -629,7 +641,12 @@ export class MultiEngineBroker {
 			const explicitEngine = msg.type === "delete_session" ? msg.engine : undefined;
 			const owner = this.resolveSessionEngine(msg.path, undefined, explicitEngine);
 			if (msg.type === "delete_session") {
-				const pruneSessionsCache = () => this.frames.pruneSessionPath(msg.path, owner);
+				const pruneSessionsCache = () => {
+					this.frames.pruneSessionPath(msg.path, owner);
+					for (const projectKey of this.frames.pruneSessionRows(msg.path, owner)) {
+						this.emitMergedSessionRows(projectKey);
+					}
+				};
 				if (msg.force) {
 					const targetEngine = owner ?? this.activeEngine;
 					const cs = await this.ensureAttached(targetEngine);
@@ -762,6 +779,8 @@ export class MultiEngineBroker {
 			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
 			const knownEngines = (await this.options.sessionDirectory?.knownEnginesForProject(msg.path)) ?? [];
 			this.frames.clearProjectSessions(normalizePathKey(msg.path));
+			this.frames.clearProjectSessionRows(msg.path);
+			this.options.send({ type: "session_rows", project: msg.path, rows: [] });
 			for (const eng of knownEngines) {
 				if (!this.attached.has(eng) && eng !== this.activeEngine) {
 					try {

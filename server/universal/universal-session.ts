@@ -1679,7 +1679,7 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	async pushSessionsForCwd(targetCwd: string): Promise<void> {
-		await pushUniversalSessionsForCwd(this.sessionListHost(), targetCwd);
+		await pushUniversalSessionsForCwd(this.sessionListHost(), targetCwd, this.engine);
 	}
 
 	resolveSessionDisplayName(conv: UniversalConversation, firstMsg: string): string {

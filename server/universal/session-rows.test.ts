@@ -146,3 +146,19 @@ describe("通用引擎影子会话行（P1b-1 常发）", () => {
 		expect(rowsOf(sent).rows[0].activity).toEqual({ streaming: true, question: "要继续吗？" });
 	});
 });
+
+describe("通用引擎会话行 · 目标项目 / hasMore（旧 sessions 帧退场）", () => {
+	it("按目标项目出帧：只认该项目的内存对话，hasMore 透传", () => {
+		const other = "/proj/beta";
+		const { host, sent } = hostOf({
+			disk: [conv("a", { cwd: other })],
+			memory: [conv("a", { cwd: other }), conv("cur", { cwd: PROJECT })],
+		});
+		emitUniversalShadowSessionRows(host, "codex", { project: other, hasMore: true });
+		const frame = rowsOf(sent);
+		expect(frame.project).toBe(other);
+		expect(frame.hasMore).toBe(true);
+		expect(frame.rows.map((r) => r.key.id)).toEqual(["a"]);
+		expect(frame.rows[0]?.resident).toBe(true);
+	});
+});

@@ -1,4 +1,5 @@
 // 71：协议簇从 server/core/runtime 上收 shared/（模块位置变化，wire 字段未变）。
 // 72：新增 `session_rows` 帧（会话行，一条会话一行；P0 影子 / P1 前端消费）。
 // 73：删 `SessionSummary.subagentChildCount`（血缘计数收成 `SessionRow.lineage.childCount` 一个）。
-export const PROTOCOL_VERSION = 73;
+// 74：`session_rows` 帧带 `hasMore`（分页下界，替代旧 `sessions` 帧的同名字段）。
+export const PROTOCOL_VERSION = 74;

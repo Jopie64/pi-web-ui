@@ -21,10 +21,11 @@ import type {
 	ElsewhereRunning,
 	EngineId,
 	ProjectSummary,
+	SessionRow,
 	SessionSearchResult,
 	SessionSummary,
 } from "../shared/protocol.js";
-import { isDefaultConversationTitle, sessionKeyOf } from "../shared/session.js";
+import { isDefaultConversationTitle, sessionKeyId, sessionKeyOf } from "../shared/session.js";
 import { HistoryRoots } from "./core/runtime/app/history-roots.js";
 import { scanHistory, type HistoryEntry } from "./core/runtime/domains/history/list.js";
 import { SESSION_LIST_DEFAULT } from "./core/runtime/domains/history/limit.js";
@@ -444,8 +445,8 @@ export class SessionDirectory {
 }
 
 /**
- * 一个连接的会话帧聚合（原 `multi-engine-merge.ts` 的四个 `merge*` + broker 的三个帧缓存）：
- * 按引擎记最近一帧 `conversations` / `projects` / `sessions`，合并投影由这里算好，
+ * 一个连接的会话帧聚合（原 `multi-engine-merge.ts` 的四个 `merge*` + broker 的帧缓存）：
+ * 按引擎记最近一帧 `conversations` / `projects` / `sessions` / `session_rows`，合并投影由这里算好，
  * `MultiEngineBroker` 只管路由与生命周期，不再自己持有整份帧。
  */
 interface StoredConversations {
@@ -462,11 +463,20 @@ interface StoredSessions {
 	hasMore?: boolean;
 }
 
+interface StoredSessionRows {
+	engine: EngineId;
+	project: string;
+	rows: SessionRow[];
+	hasMore?: boolean;
+}
+
 export class SessionFrameView {
 	private readonly allEngines: readonly EngineId[];
 	private readonly conversationsByEngine = new Map<EngineId, StoredConversations>();
 	private readonly projectsByEngine = new Map<EngineId, ProjectSummary[]>();
 	private readonly sessionsByKey = new Map<string, StoredSessions>();
+	/** 会话行（`session_rows`，新行帧）：按项目归一化键 → 每引擎最近一帧，跨引擎合并后再下发。 */
+	private readonly sessionRowsByProject = new Map<string, Map<EngineId, StoredSessionRows>>();
 
 	constructor(allEngines: readonly EngineId[]) {
 		this.allEngines = allEngines;
@@ -645,10 +655,72 @@ export class SessionFrameView {
 		return { sessions, hasMore, cwd: resolvedCwd };
 	}
 
+	/** 记某引擎某项目最近一帧 `session_rows`（一条会话一行；key 自带 engine，跨引擎不会撞）。 */
+	recordSessionRows(engine: EngineId, project: string, rows: SessionRow[], hasMore?: boolean): void {
+		const projectKey = normalizePathKey(project);
+		if (!projectKey) return;
+		let byEngine = this.sessionRowsByProject.get(projectKey);
+		if (!byEngine) {
+			byEngine = new Map();
+			this.sessionRowsByProject.set(projectKey, byEngine);
+		}
+		byEngine.set(engine, { engine, project, rows, ...(hasMore ? { hasMore: true } : {}) });
+	}
+
+	/** 合并指定项目下所有引擎的会话行（置顶优先，其次用户创作时间降序；`hasMore` 取或）。 */
+	mergedSessionRows(project: string): { project: string; rows: SessionRow[]; hasMore?: boolean } | undefined {
+		const byEngine = this.sessionRowsByProject.get(normalizePathKey(project));
+		if (!byEngine) return undefined;
+		const byId = new Map<string, SessionRow>();
+		let hasMore = false;
+		let resolvedProject = project;
+		for (const stored of byEngine.values()) {
+			if (stored.hasMore) hasMore = true;
+			if (stored.project) resolvedProject = stored.project;
+			for (const row of stored.rows) byId.set(sessionKeyId(row.key), row);
+		}
+		const rows = Array.from(byId.values()).sort((a, b) => {
+			if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+			const ta = a.editedAt ?? a.modified;
+			const tb = b.editedAt ?? b.modified;
+			if (ta !== tb) return tb - ta;
+			return sessionKeyId(a.key).localeCompare(sessionKeyId(b.key));
+		});
+		return { project: resolvedProject, rows, ...(hasMore ? { hasMore: true } : {}) };
+	}
+
+	/** 删掉一条会话：行帧缓存里同步摘掉（按转录地址或会话 id 命中），返回受影响的项目键。 */
+	pruneSessionRows(path: string, engine?: EngineId): string[] {
+		const pathKey = normalizePathKey(path);
+		const idKey = path.trim().toLowerCase();
+		if (!pathKey && !idKey) return [];
+		const touched: string[] = [];
+		for (const [projectKey, byEngine] of this.sessionRowsByProject) {
+			let changed = false;
+			for (const [eng, stored] of byEngine) {
+				if (engine && eng !== engine) continue;
+				const rows = stored.rows.filter(
+					(row) => normalizePathKey(row.address ?? "") !== pathKey && row.key.id.trim().toLowerCase() !== idKey,
+				);
+				if (rows.length !== stored.rows.length) {
+					byEngine.set(eng, { ...stored, rows });
+					changed = true;
+				}
+			}
+			if (changed) touched.push(projectKey);
+		}
+		return touched;
+	}
+
+	clearProjectSessionRows(project: string): void {
+		this.sessionRowsByProject.delete(normalizePathKey(project));
+	}
+
 	clear(): void {
 		this.conversationsByEngine.clear();
 		this.projectsByEngine.clear();
 		this.sessionsByKey.clear();
+		this.sessionRowsByProject.clear();
 	}
 }
 

@@ -39,6 +39,8 @@ export interface PiShadowSessionRowsInput {
 	/** 本进程的对话事实（内存）。 */
 	facts: readonly ConversationFrameFact[];
 	isPinned?: (cwd: string, sessionFile: string) => boolean;
+	/** 还有没发出来的历史行（被扫描 `limit` 截过；与旧 `sessions` 帧的 `hasMore` 同源）。 */
+	hasMore?: boolean;
 }
 
 function entryParent(entry: HistoryEntry): string | undefined {
@@ -149,6 +151,7 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 			project,
 			index,
 			residency,
+			...(input.hasMore ? { hasMore: true } : {}),
 			activity: (key) => {
 				const fact = factById.get(key.id);
 				if (!fact) return {};

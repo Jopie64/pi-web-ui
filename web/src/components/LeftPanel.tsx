@@ -29,7 +29,7 @@ import { ProjectPicker } from "./ProjectPicker.js";
 import { sessionLookupKeys } from "../session-identity";
 import { rowId, rowProbeOf } from "../features/sidebar/session-row-view";
 import { normalizeSessionPathKey } from "../use-chat";
-import { splitSessionRows } from "../features/sidebar/session-rows-split";
+import { sessionRowsHasMoreByProject, splitSessionRows } from "../features/sidebar/session-rows-split";
 import { isPinnedRowVisible, isRowUnread, rowInlineEntries, type LeftPanelProps } from "../features/sidebar/model";
 import { useCollapsedSubagents } from "../features/sidebar/hooks/use-collapsed-state";
 import { useHandoffMenu } from "../features/sidebar/hooks/use-handoff-menu";
@@ -49,8 +49,6 @@ export const LeftPanel = memo(function LeftPanel({
 	activeBotId,
 	projectSessions,
 	sessionRows,
-	projectSessionsHasMore,
-	projectSessionsPartial,
 	engine,
 	connectionEpoch,
 	panelSend,
@@ -185,9 +183,7 @@ export const LeftPanel = memo(function LeftPanel({
 		status,
 		engine,
 		connectionEpoch,
-		sessions,
-		projectSessions,
-		projectSessionsPartial,
+		sessionRows,
 	});
 
 	// 交接给其它引擎：右键菜单只给锚点，菜单本体与确认都在 hooks/use-handoff-menu 里。
@@ -202,6 +198,10 @@ export const LeftPanel = memo(function LeftPanel({
 	// 侧栏行数据源：`session_rows`（一条会话一行）→ 按驻留分成运行行 / 历史行两族。输出仍是 SessionRow。
 	const splitRows = useMemo(
 		() => (sessionRows ? splitSessionRows(sessionRows, normalizeSessionPathKey) : null),
+		[sessionRows],
+	);
+	const sessionRowsHasMore = useMemo(
+		() => sessionRowsHasMoreByProject(sessionRows, normalizeSessionPathKey),
 		[sessionRows],
 	);
 	const runningRows: SessionRow[] = splitRows?.running ?? [];
@@ -249,7 +249,6 @@ export const LeftPanel = memo(function LeftPanel({
 			collapsedSubagents,
 			checkUnread,
 			projectVisibleCounts,
-			projectSessionsHasMore,
 			ready,
 		};
 		const model = buildProjectTreeModel({
@@ -257,6 +256,7 @@ export const LeftPanel = memo(function LeftPanel({
 			runningAll,
 			projectSessions: idleRowsByProject,
 			sessions: [],
+			projectSessionsHasMore: sessionRowsHasMore,
 		});
 		return model;
 	}, [
@@ -270,7 +270,7 @@ export const LeftPanel = memo(function LeftPanel({
 		collapsedSubagents,
 		checkUnread,
 		projectVisibleCounts,
-		projectSessionsHasMore,
+		sessionRowsHasMore,
 		ready,
 		orderVersion,
 	]);

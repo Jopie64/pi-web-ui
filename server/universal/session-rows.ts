@@ -6,6 +6,7 @@
  * 同时给跨引擎的 `SessionDirectory` 复用：盘上→目录条目只有这一份口径。
  */
 import type { EngineId } from "../../shared/protocol.js";
+import { normalizePathKey } from "../client-state.js";
 import { type SessionKey, sessionKeyOf } from "../../shared/session.js";
 import { lastUserMessageAt } from "../core/runtime/domains/history/edited-at.js";
 import { ResidencyRegistry } from "../residency.js";
@@ -83,9 +84,17 @@ export function crossProjectSubagentConversations(
 	return out;
 }
 
-/** 把通用引擎的一批会话投影成会话行并发出去。 */
-export function emitUniversalShadowSessionRows(host: SessionListHost, engine: EngineId): void {
-	const project = host.cwd();
+/**
+ * 把通用引擎的一批会话投影成会话行并发出去。
+ * `options.project` 缺省 = 当前工作区；侧栏展开别的项目时按目标项目出帧（与旧 `sessions` 帧同一个目标）。
+ */
+export function emitUniversalShadowSessionRows(
+	host: SessionListHost,
+	engine: EngineId,
+	options: { project?: string; hasMore?: boolean } = {},
+): void {
+	const project = options.project ?? host.cwd();
+	const projectKey = normalizePathKey(project);
 	const keyOf = (id: string): SessionKey => sessionKeyOf(engine, id);
 	const toRecord = (conv: UniversalConversation, persisted: boolean, projectOverride?: string): SessionRecord =>
 		universalConversationRecord(engine, project, conv, persisted, projectOverride);
@@ -93,7 +102,9 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 	// 一次扫描，两个用途（目录条目 + 血缘分母）：别为了会话行把项目目录读两遍。
 	let snapshot: UniversalConversation[] | undefined;
 	const load = (targetCwd: string): UniversalConversation[] =>
-		targetCwd === project ? (snapshot ??= host.listConversations(targetCwd)) : host.listConversations(targetCwd);
+		normalizePathKey(targetCwd) === projectKey
+			? (snapshot ??= host.listConversations(targetCwd))
+			: host.listConversations(targetCwd);
 
 	const crossProjectExtras = crossProjectSubagentConversations(
 		project,
@@ -104,7 +115,7 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 	const source: SessionSource = {
 		engine,
 		list: (targetCwd) =>
-			targetCwd === project
+			normalizePathKey(targetCwd) === projectKey
 				? [
 						...load(targetCwd).map((conv) => toRecord(conv, true)),
 						...crossProjectExtras.map((conv) => toRecord(conv, true, project)),
@@ -117,6 +128,8 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 	const disk = load(project);
 	const diskIds = new Set(disk.map((conv) => conv.id));
 	for (const conv of host.conversations().values()) {
+		// 通用引擎一个席位上可以同时开多个项目的会话：只认目标项目的那几条。
+		if (normalizePathKey(conv.cwd ?? host.cwd()) !== projectKey) continue;
 		residency.open(keyOf(conv.id));
 		// 内存里有、盘上没有 → 草稿行（空白对话 / 一次性子代理），`persisted: false`。
 		if (!diskIds.has(conv.id)) index.upsertDraft(toRecord(conv, false));
@@ -131,6 +144,7 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 		residency,
 		// 与旧 `sessions` 帧同一分页口径：一帧最多带列表条数（默认 200），别把上千行全推给客户端。
 		limit: setUniversalSessionListLimit(host, project),
+		...(options.hasMore ? { hasMore: true } : {}),
 		activity: (key) => {
 			const conv = host.conversations().get(key.id);
 			const question = questionByConversation.get(key.id);

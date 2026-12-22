@@ -25,16 +25,18 @@ function row(id: string): SessionRow {
 }
 
 describe("reduceSessions · session_rows（一条会话一行）", () => {
-	it("按项目归一化键存行列表", () => {
+	it("按项目归一化键存行列表 + 分页下界", () => {
 		const next = reduceSessions(stateOf(), {
 			type: "session_rows",
 			project: "/Proj/Alpha/",
 			rows: [row("a"), row("b")],
+			hasMore: true,
 		})!;
 		expect(Object.keys(next.sessionRows ?? {})).toHaveLength(1);
 		const [key] = Object.keys(next.sessionRows ?? {});
 		expect(key.toLowerCase()).toContain("proj/alpha");
-		expect(next.sessionRows![key].map((r) => r.key.id)).toEqual(["a", "b"]);
+		expect(next.sessionRows![key].rows.map((r) => r.key.id)).toEqual(["a", "b"]);
+		expect(next.sessionRows![key].hasMore).toBe(true);
 	});
 
 	it("新项目帧不覆盖别的项目", () => {
@@ -47,6 +49,25 @@ describe("reduceSessions · session_rows（一条会话一行）", () => {
 		const first = reduceSessions(stateOf(), { type: "session_rows", project: "/proj/a", rows: [row("old")] })!;
 		const second = reduceSessions(first, { type: "session_rows", project: "/proj/a", rows: [row("new")] })!;
 		const key = Object.keys(second.sessionRows ?? {})[0];
-		expect(second.sessionRows![key].map((r) => r.key.id)).toEqual(["new"]);
+		expect(second.sessionRows![key].rows.map((r) => r.key.id)).toEqual(["new"]);
+		expect(second.sessionRows![key].hasMore).toBeUndefined();
+	});
+
+	it("乐观删会话 / 删项目同步摘掉行帧里的行，不留幽灵行", () => {
+		const withRows = reduceSessions(stateOf(), {
+			type: "session_rows",
+			project: "/proj/a",
+			rows: [{ ...row("a"), address: "/sessions/a.jsonl" }, row("b")],
+			hasMore: true,
+		})!;
+		const afterDelete = reduceSessions(withRows, { type: "optimistic_delete_session", path: "/Sessions/A.jsonl" })!;
+		const key = Object.keys(afterDelete.sessionRows ?? {})[0];
+		expect(afterDelete.sessionRows![key].rows.map((r) => r.key.id)).toEqual(["b"]);
+		expect(afterDelete.sessionRows![key].hasMore).toBe(true);
+
+		const afterProject = reduceSessions(withRows, { type: "optimistic_delete_project_sessions", cwd: "/proj/a" })!;
+		const projectKey = Object.keys(afterProject.sessionRows ?? {})[0];
+		expect(afterProject.sessionRows![projectKey].rows).toEqual([]);
+		expect(afterProject.sessionRows![projectKey].hasMore).toBeUndefined();
 	});
 });

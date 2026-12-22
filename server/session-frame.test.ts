@@ -100,3 +100,18 @@ describe("SessionFrame（合成 SessionRow）", () => {
 		expect(frame.rows).toHaveLength(1);
 	});
 });
+
+describe("SessionFrame · hasMore", () => {
+	it("emitSessionFrame 把 hasMore 带进 session_rows 帧（缺省不带）", () => {
+		const sent: ServerMessage[] = [];
+		const index = indexOf([rec("conv-a")]);
+		emitSessionFrame(
+			{ send: (m) => sent.push(m) },
+			{ project: PROJECT, index, residency: new ResidencyRegistry(), hasMore: true },
+		);
+		emitSessionFrame({ send: (m) => sent.push(m) }, { project: PROJECT, index, residency: new ResidencyRegistry() });
+		const frames = sent.filter((m) => m.type === "session_rows");
+		expect(frames[0]?.hasMore).toBe(true);
+		expect(frames[1] && "hasMore" in frames[1] ? frames[1].hasMore : undefined).toBeUndefined();
+	});
+});

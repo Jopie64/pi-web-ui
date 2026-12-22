@@ -8,7 +8,13 @@ import {
 	SessionFrameView,
 	type HistoryRootResolver,
 } from "./session-directory.js";
-import type { ConversationSummary, ProjectSummary, SessionSearchResult, SessionSummary } from "../shared/protocol.js";
+import type {
+	ConversationSummary,
+	ProjectSummary,
+	SessionRow,
+	SessionSearchResult,
+	SessionSummary,
+} from "../shared/protocol.js";
 import { UniversalSessionStore } from "./universal/session-store.js";
 import type { UniversalConversation } from "./universal/universal-types.js";
 
@@ -292,5 +298,65 @@ describe("SessionFrameView（会话帧聚合：原 merge* + broker 帧缓存）"
 		);
 		expect(merged.map((x) => x.path)).toEqual(["uconv-2", "/s/a.jsonl", "uconv-1"]);
 		expect(merged.find((x) => x.path === "/s/a.jsonl")?.anchors).toHaveLength(1);
+	});
+});
+
+describe("SessionFrameView · 会话行（session_rows 跨引擎聚合）", () => {
+	const row = (engine: "pi" | "codex", id: string, over: Partial<SessionRow> = {}): SessionRow => ({
+		key: { engine, id },
+		project: "/repo/app",
+		title: id,
+		displayName: id,
+		firstMessage: id,
+		messageCount: 1,
+		modified: 1_000,
+		pinned: false,
+		persisted: true,
+		resident: false,
+		activity: {},
+		...over,
+	});
+
+	it("按项目合并各引擎的行帧：去重、置顶优先、创作时间降序，hasMore 取或", () => {
+		const view = new SessionFrameView(["pi", "codex"]);
+		view.recordSessionRows(
+			"pi",
+			"/repo/app",
+			[row("pi", "p1", { editedAt: 5_000 }), row("pi", "p2", { pinned: true, editedAt: 1 })],
+			false,
+		);
+		view.recordSessionRows("codex", "/repo/app", [row("codex", "c1", { editedAt: 7_000 }), row("codex", "p1")], true);
+		const merged = view.mergedSessionRows("/repo/app/");
+		expect(merged?.rows.map((r) => `${r.key.engine}:${r.key.id}`)).toEqual(["pi:p2", "codex:c1", "pi:p1", "codex:p1"]);
+		expect(merged?.hasMore).toBe(true);
+		// 再发一帧没有 hasMore 的 pi 帧：codex 的 hasMore 仍在
+		view.recordSessionRows("pi", "/repo/app", [row("pi", "p1")], undefined);
+		expect(view.mergedSessionRows("/repo/app")?.hasMore).toBe(true);
+		view.recordSessionRows("codex", "/repo/app", [row("codex", "c1")], undefined);
+		expect(view.mergedSessionRows("/repo/app")?.hasMore).toBeUndefined();
+	});
+
+	it("pruneSessionRows 按转录地址 / 会话 id 摘行并返回受影响项目；clearProjectSessionRows 清空", () => {
+		const view = new SessionFrameView(["pi", "codex"]);
+		view.recordSessionRows("pi", "/p1", [
+			row("pi", "p1", { address: "/s/a.jsonl" }),
+			row("pi", "p2", { address: "/s/b.jsonl" }),
+		]);
+		view.recordSessionRows("codex", "/p2", [row("codex", "conv-9")]);
+
+		expect(view.pruneSessionRows("/s/a.jsonl", "pi")).toEqual(["/p1"]);
+		expect(view.mergedSessionRows("/p1")?.rows.map((r) => r.key.id)).toEqual(["p2"]);
+		expect(view.pruneSessionRows("conv-9", "codex")).toEqual(["/p2"]);
+		expect(view.mergedSessionRows("/p2")?.rows).toEqual([]);
+
+		view.clearProjectSessionRows("/p1");
+		expect(view.mergedSessionRows("/p1")).toBeUndefined();
+	});
+
+	it("clear 清掉行帧缓存", () => {
+		const view = new SessionFrameView(["pi"]);
+		view.recordSessionRows("pi", "/p1", [row("pi", "p1")]);
+		view.clear();
+		expect(view.mergedSessionRows("/p1")).toBeUndefined();
 	});
 });

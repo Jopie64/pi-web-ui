@@ -62,6 +62,7 @@ export function buildClientFrames(opts: {
 			entries: result.entries,
 			facts: runtime.surface().conversations().facts(),
 			isPinned: pinned.isPinned,
+			...(result.hasMore ? { hasMore: true } : {}),
 		});
 	};
 	const frames: ClientFrames = {
