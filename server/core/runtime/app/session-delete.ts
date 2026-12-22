@@ -1,13 +1,5 @@
 import { resolve } from "node:path";
-import { appendFileSync, closeSync, fstatSync, openSync, readSync } from "node:fs";
-import { randomBytes } from "node:crypto";
 import type { ServerMessage } from "../../../../shared/protocol.js";
-import {
-	SUBAGENT_CHILD_CUSTOM_TYPE,
-	createSubagentChildRecord,
-	readSubagentLinkFromFile,
-	sessionIdFromSessionFile,
-} from "../subagent-link.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import { isRunKind } from "../kernel/conversation/index.js";
@@ -64,60 +56,6 @@ async function nextSessionAfterDeleting(deps: DeleteSessionDeps, deleted: string
 	}
 }
 
-/**
- * 删掉的是一份子代理转录：往父会话补一条墓碑登记（`keel/subagent-child` + removed:true），
- * 父会话的子代理计数才会减掉它（append-only，不改旧行）。
- */
-function appendCustomLine(file: string, customType: string, data: unknown): string {
-	// SDK 的条目树要求每条 entry 带 id/parentId（缺了下一次打开会丢 leaf → 显示成「新对话」空白）：
-	// 外部追加必须用一个新的 id 接在文件最后一条的 id 之后，不能只写 type/customType/data。
-	let parentId: string | undefined;
-	try {
-		const fd = openSync(file, "r");
-		const st = fstatSync(fd);
-		const len = Math.min(65536, st.size);
-		const buf = Buffer.alloc(len);
-		readSync(fd, buf, 0, len, st.size - len);
-		closeSync(fd);
-		const lines = buf
-			.toString("utf8")
-			.split("\n")
-			.filter((l) => l.trim());
-		for (let i = lines.length - 1; i >= 0; i--) {
-			try {
-				const o = JSON.parse(lines[i]) as { id?: unknown };
-				if (o && typeof o.id === "string") {
-					parentId = o.id;
-					break;
-				}
-			} catch {}
-		}
-	} catch {}
-	const entry = {
-		type: "custom",
-		customType,
-		data,
-		id: randomBytes(4).toString("hex"),
-		...(parentId ? { parentId } : {}),
-		timestamp: new Date().toISOString(),
-	};
-	appendFileSync(file, `${JSON.stringify(entry)}\n`, "utf8");
-	return entry.id;
-}
-function noteSubagentDeleted(path: string): void {
-	try {
-		const link = readSubagentLinkFromFile(path);
-		const parent = link?.parentSessionFile;
-		if (!parent) return;
-		const rec = createSubagentChildRecord({
-			childSessionFile: path,
-			childSessionId: sessionIdFromSessionFile(path),
-			removed: true,
-			createdAt: Date.now(),
-		});
-		appendCustomLine(parent, SUBAGENT_CHILD_CUSTOM_TYPE, rec);
-	} catch {}
-}
 /**
  * `delete_session` 的完整语义（老 `ClientSession.deleteSession` 前半段 + 落盘删除）。
  *
@@ -217,7 +155,6 @@ export async function deleteSession(deps: DeleteSessionDeps, path: string): Prom
 		const notAllowed = result.reason === "not-allowed";
 		if (!notAllowed) {
 			// 文件已不在磁盘时也清理钉子并刷新列表，避免前端残留幽灵行反复报“已不存在”。
-			noteSubagentDeleted(path);
 			deps.clearPinnedSession?.(path);
 		}
 		await deps.refreshSessions(targetCwd);
@@ -306,7 +243,6 @@ export async function deleteProjectSessions(deps: DeleteProjectSessionsDeps, pro
 					...(deps.isAllowedPath ? { isAllowedPath: deps.isAllowedPath } : {}),
 				});
 				if (result.deleted) {
-					noteSubagentDeleted(entry.sessionFile);
 					deps.clearPinnedSession?.(entry.sessionFile);
 					deletedCount++;
 				}

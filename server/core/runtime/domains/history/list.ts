@@ -25,8 +25,6 @@ export interface HistoryEntry {
 	subagentParentSessionFile?: string;
 	subagentParentSessionId?: string;
 	subagentDepth?: number;
-	/** 父会话自己的子代理登记数（`keel/subagent-child`）：跨会话文件夹的子代理也统计得到。 */
-	subagentChildCount?: number;
 }
 
 export interface ScanHistoryInput {
@@ -80,10 +78,6 @@ function entryOf(info: SessionListInfo): HistoryEntry {
 		...(info.subagentParentSessionFile ? { subagentParentSessionFile: info.subagentParentSessionFile } : {}),
 		...(info.subagentParentSessionId ? { subagentParentSessionId: info.subagentParentSessionId } : {}),
 		...(typeof info.subagentDepth === "number" ? { subagentDepth: info.subagentDepth } : {}),
-		// 父会话自己的子代理登记数（`keel/subagent-child`）：跨会话文件夹的子代理也统计得到。
-		...(typeof info.subagentChildCount === "number" && info.subagentChildCount > 0
-			? { subagentChildCount: info.subagentChildCount }
-			: {}),
 	};
 }
 

@@ -25,8 +25,6 @@ export interface SessionListInfo extends SessionInfo {
 	subagentParentSessionFile?: string;
 	subagentParentSessionId?: string;
 	subagentDepth?: number;
-	/** 父会话自己的子代理登记数（`keel/subagent-child`）：跨会话文件夹的子代理也统计得到。 */
-	subagentChildCount?: number;
 }
 
 const CHUNK_BYTES = 64 * 1024;
@@ -47,7 +45,7 @@ export interface SessionListScanState {
 	channel?: string;
 	/** 子代理家谱（`keel/subagent-link`）；没有时缺省。 */
 	subagentLink?: SubagentLink;
-	/** 父会话的子代理登记（`keel/subagent-child`）：已删（removed）的从表里去掉。 */
+	/** 父会话的子代理登记（`keel/subagent-child`，兼容旧数据的导入源）：已删（removed）的从表里去掉。 */
 	subagentChildren?: SubagentChildRecord[];
 	parentSessionPath?: string;
 	headerTime: number;
@@ -162,7 +160,8 @@ function applyLine(line: Buffer, st: Fields): void {
 		// 脱离父子关系（append-only 墓碑）：最后一次写入者胜——清掉家谱，历史行不再当子代理。
 		delete st.subagentLink;
 	} else if (rec.type === "custom" && rec.customType === SUBAGENT_CHILD_CUSTOM_TYPE) {
-		// 父会话自己的子代理登记表（`keel/subagent-child`）：统计不扫别人的转录，读父转录就够。
+		// 旧数据里的父会话登记表（`keel/subagent-child`）：**只当导入源**（家族补全时把旧子会话捞回来），
+		// 不再写新条目、也不再当子代理计数——父子边只认子会话自己的 `keel/subagent-link`。
 		const child = parseSubagentChildRecord(rec.data);
 		if (child) {
 			const list = Array.isArray(st.subagentChildren) ? st.subagentChildren : (st.subagentChildren = []);
@@ -229,9 +228,6 @@ function toInfo(filePath: string, fileMtime: number, f: Fields): SessionListInfo
 					...(f.subagentLink.parentSessionId ? { subagentParentSessionId: f.subagentLink.parentSessionId } : {}),
 					...(typeof f.subagentLink.depth === "number" ? { subagentDepth: f.subagentLink.depth } : {}),
 				}
-			: {}),
-		...(Array.isArray(f.subagentChildren) && f.subagentChildren.length
-			? { subagentChildCount: f.subagentChildren.length }
 			: {}),
 		parentSessionPath: f.parentSessionPath,
 		created: new Date(f.headerTime || fileMtime),

@@ -10,7 +10,6 @@
  */
 import type { TransportPort } from "../contracts/ports.js";
 import { type SessionKey, sessionKeyOf } from "../../../../shared/session.js";
-import { LineageIndex } from "../../../lineage.js";
 import { ResidencyRegistry } from "../../../residency.js";
 import { emitSessionFrame } from "../../../session-frame.js";
 import { SessionIndex, type SessionRecord, type SessionSource } from "../../../session-index.js";
@@ -59,11 +58,18 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 
 	const factBySessionId = new Map<string, ConversationFrameFact>();
 	for (const fact of input.facts) factBySessionId.set(piSessionIdOfFact(fact), fact);
+	// 对话 id → 会话 id（父对话可能是内存里的 `c-N`，父子边要落在会话 id 上）。
+	const sessionIdByConvId = new Map<string, string>();
+	for (const fact of input.facts) sessionIdByConvId.set(fact.id, piSessionIdOfFact(fact));
+	const factParentOf = (fact: ConversationFrameFact | undefined): SessionKey | undefined =>
+		fact?.parentId ? keyOf(sessionIdByConvId.get(fact.parentId) ?? fact.parentId) : undefined;
 
 	const records: SessionRecord[] = input.entries.map((entry) => {
-		const parent = entryParent(entry);
-		const handleId = handleBySessionId.get(entry.id);
 		const fact = factBySessionId.get(entry.id);
+		// 父指针单一源：子会话转录里的 `keel/subagent-link`；对话事实只做内存镜像。
+		const entryParentId = entryParent(entry);
+		const parent = entryParentId ? keyOf(entryParentId) : factParentOf(fact);
+		const handleId = handleBySessionId.get(entry.id);
 		const factBadges = {
 			...(fact?.botId ? { botId: fact.botId } : {}),
 			...(fact?.botName ? { botName: fact.botName } : {}),
@@ -78,7 +84,7 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 			modified: entry.updatedAt,
 			...(entry.editedAt !== undefined ? { editedAt: entry.editedAt } : {}),
 			...(input.isPinned?.(entry.cwd, entry.sessionFile) ? { pinned: true } : {}),
-			...(parent ? { parent: keyOf(parent), depth: entry.subagentDepth ?? 1 } : {}),
+			...(parent ? { parent, depth: entryParentId ? (entry.subagentDepth ?? 1) : 1 } : {}),
 			...(entry.channel || entry.nativeCli || botBadges
 				? {
 						badges: {
@@ -97,17 +103,8 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 	const source: SessionSource = { engine, list: () => records };
 	const index = new SessionIndex({ sources: [source] });
 	const residency = new ResidencyRegistry();
-	const lineage = new LineageIndex();
 
 	const diskIds = new Set(input.entries.map((entry) => entry.id));
-	for (const entry of input.entries) {
-		const parent = entryParent(entry);
-		if (parent) lineage.setEdge(keyOf(entry.id), keyOf(parent), entry.subagentDepth ?? 1);
-	}
-
-	// 对话 id → 会话 id（父对话可能是内存里的 `c-N`，父子边要落在会话 id 上）。
-	const sessionIdByConvId = new Map<string, string>();
-	for (const fact of input.facts) sessionIdByConvId.set(fact.id, piSessionIdOfFact(fact));
 
 	for (const fact of input.facts) {
 		const id = piSessionIdOfFact(fact);
@@ -115,12 +112,14 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 		residency.open(key);
 		if (!diskIds.has(id)) {
 			// 内存里有、盘上还没有（空白草稿 / 一次性子代理）→ 草稿行，`persisted: false`。
+			const parent = factParentOf(fact);
 			index.upsertDraft({
 				key,
 				project: fact.cwd || project,
 				title: fact.title,
 				messageCount: fact.messageCount,
 				modified: fact.updatedAt ?? 0,
+				...(parent ? { parent, depth: 1 } : {}),
 				...(fact.sessionFile ? { address: fact.sessionFile } : {}),
 				...(fact.botId || fact.botName || fact.nativeCli
 					? {
@@ -134,10 +133,6 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 				handleId: fact.id,
 				persisted: false,
 			});
-		}
-		if (fact.parentId) {
-			const parentSessionId = sessionIdByConvId.get(fact.parentId) ?? fact.parentId;
-			lineage.setEdge(key, keyOf(parentSessionId), 1);
 		}
 	}
 
@@ -154,7 +149,6 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 			project,
 			index,
 			residency,
-			lineage,
 			activity: (key) => {
 				const fact = factById.get(key.id);
 				if (!fact) return {};

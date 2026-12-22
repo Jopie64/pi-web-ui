@@ -82,9 +82,6 @@ export function sessionSummaryOf(
 		...(entry.subagentParentSessionFile ? { subagentParentSessionFile: entry.subagentParentSessionFile } : {}),
 		...(entry.subagentParentSessionId ? { subagentParentSessionId: entry.subagentParentSessionId } : {}),
 		...(typeof entry.subagentDepth === "number" ? { subagentDepth: entry.subagentDepth } : {}),
-		...(typeof entry.subagentChildCount === "number" && entry.subagentChildCount > 0
-			? { subagentChildCount: entry.subagentChildCount }
-			: {}),
 		...(isPinned?.(entry.cwd, entry.sessionFile) ? { pinned: true } : {}),
 	};
 }

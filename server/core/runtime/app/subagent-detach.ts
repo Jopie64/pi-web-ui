@@ -1,24 +1,22 @@
 /**
  * 脱离父子关系：把一条子代理 / 子会话变成普通独立对话。
  *
- * 四件事都要做，缺一件都会「刷新 / 重启后自动挂回去」：
+ * 三件事都要做，缺一件都会「刷新 / 重启后自动挂回去」：
  *   1. 子转录追加 `keel/subagent-unlink`（append-only，扫描器最后一次写入者胜 → 不再是子代理）；
- *   2. 父转录追加一条 `keel/subagent-child` 墓碑（removed:true → 父行的子代理计数减一）；
- *   3. 运行账本清掉父字段（父对话的 list / resume / steer 不再认它）；
- *   4. 内存里的对话摘掉 parentId、kind 从 child 改回 user（帧立刻变成顶层独立会话）。
+ *   2. 运行账本清掉父字段（父对话的 list / resume / steer 不再认它）；
+ *   3. 内存里的对话摘掉 parentId、kind 从 child 改回 user（帧立刻变成顶层独立会话）。
+ *
+ * 父会话侧的 `keel/subagent-child` 墓碑不再写：父子边只认子会话 link，子侧 unlink 已经是完整事实。
  */
 import { existsSync } from "node:fs";
 import type { Conversation } from "../kernel/conversation/index.js";
 import { normalizePathKey } from "../projects-schema.js";
 import { getSubagentLedger } from "../subagent-ledger.js";
 import {
-	SUBAGENT_CHILD_CUSTOM_TYPE,
 	SUBAGENT_UNLINK_CUSTOM_TYPE,
 	appendSubagentCustomEntry,
-	createSubagentChildRecord,
 	createSubagentUnlinkRecord,
 	readSubagentLinkFromFile,
-	sessionIdFromSessionFile,
 } from "../subagent-link.js";
 
 export interface DetachSubagentDeps {
@@ -120,21 +118,6 @@ export async function detachSubagent(
 		);
 		return { ok: false, reason: "running" };
 	}
-	// 父转录路径：优先按家谱记录的路径；缺失时用同会话 UUID 在注册表里找父对话。
-	let parentFile = link.parentSessionFile;
-	if (!parentFile && link.parentSessionId) {
-		try {
-			const parentConv = deps.registry
-				.list()
-				.find(
-					(c) =>
-						c.id === link.parentSessionId ||
-						(typeof c.meta?.sessionFile === "string" &&
-							sessionIdFromSessionFile(c.meta.sessionFile) === link.parentSessionId),
-				);
-			parentFile = parentConv?.meta?.sessionFile;
-		} catch {}
-	}
 	// 运行账本：清掉父字段，父对话的 list / resume / steer 不再认这条子代理。
 	try {
 		const dataDir = deps.dataDir();
@@ -157,29 +140,9 @@ export async function detachSubagent(
 	} catch {
 		// 账本清理失败不阻断主流程：转录里的 unlink 已经是权威事实，重启后账本挂回也会被家谱判空拦住。
 	}
-	// 子转录写 unlink；父转录写 removed 墓碑（父行的子代理计数随之减一）。
+	// 子转录写 unlink：父子边只认子会话 link，这条 append-only 墓碑就是完整的脱离事实。
 	const detachedAt = deps.now();
 	appendEntryToTranscript(deps, file, conv, SUBAGENT_UNLINK_CUSTOM_TYPE, createSubagentUnlinkRecord({ detachedAt }));
-	if (parentFile && existsSync(parentFile)) {
-		try {
-			const parentConv = findConvByFile(deps.registry, parentFile);
-			appendEntryToTranscript(
-				deps,
-				parentFile,
-				parentConv,
-				SUBAGENT_CHILD_CUSTOM_TYPE,
-				createSubagentChildRecord({
-					childSessionFile: file,
-					childSessionId: sessionIdFromSessionFile(file),
-					...(link.runId ? { runId: link.runId } : {}),
-					removed: true,
-					createdAt: detachedAt,
-				}),
-			);
-		} catch {
-			// 父招牌记失败不逆转脱离：子侧 unlink 生效后，重扫也不会再把它归到父下。
-		}
-	}
 	// 内存里的对话对象：摘掉父边、恢复成普通对话。
 	if (conv) {
 		try {

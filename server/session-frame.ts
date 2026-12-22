@@ -14,7 +14,7 @@ export interface SessionFrameInput {
 	project: string;
 	index: SessionIndex;
 	residency: ResidencyRegistry;
-	/** 血缘边表；缺省 = 没有父子关系。 */
+	/** 血缘边表；缺省 = 用 `index.lineage()`（目录条目 `parent` 反查，单一推导点）。 */
 	lineage?: LineageIndex;
 	/** 运行态叠加（引擎提供）；缺省 = 空闲。 */
 	activity?: (key: SessionKey) => SessionActivity | undefined;
@@ -26,15 +26,14 @@ export interface SessionFrameInput {
 
 const DEFAULT_DISPLAY_NAME = "新对话";
 
-function lineageOf(input: SessionFrameInput, key: SessionKey): SessionLineage | undefined {
-	const index = input.lineage;
-	if (!index) return undefined;
-	const parent = index.parentOf(key);
-	const childCount = index.childCount(key);
+function lineageOf(lineage: LineageIndex | undefined, key: SessionKey): SessionLineage | undefined {
+	if (!lineage) return undefined;
+	const parent = lineage.parentOf(key);
+	const childCount = lineage.childCount(key);
 	if (!parent && childCount === 0) return undefined;
 	return {
 		...(parent ? { parent } : {}),
-		depth: index.depthOf(key),
+		depth: lineage.depthOf(key),
 		childCount,
 	};
 }
@@ -42,9 +41,10 @@ function lineageOf(input: SessionFrameInput, key: SessionKey): SessionLineage | 
 export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 	const records = input.index.list(input.project);
 	const limited = input.limit !== undefined && input.limit >= 0 ? records.slice(0, input.limit) : records;
+	const lineageIndex = input.lineage ?? input.index.lineage();
 	return limited.map((record) => {
 		const activity = input.activity?.(record.key) ?? {};
-		const lineage = lineageOf(input, record.key);
+		const lineage = lineageOf(lineageIndex, record.key);
 		const badges = record.badges;
 		return {
 			key: record.key,

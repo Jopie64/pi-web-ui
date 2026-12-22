@@ -12,6 +12,7 @@
 import type { EngineId } from "../shared/protocol.js";
 import { type SessionBadges, type SessionKey, sessionKeyId } from "../shared/session.js";
 import { normalizePathKey } from "./core/runtime/projects-schema.js";
+import { LineageIndex } from "./lineage.js";
 
 /** 一条会话的目录条目（盘上元数据；草稿也用它，`persisted: false`）。 */
 export interface SessionRecord {
@@ -65,6 +66,8 @@ export function compareSessionRecords(a: SessionRecord, b: SessionRecord): numbe
 export class SessionIndex {
 	private readonly sources: readonly SessionSource[];
 	private readonly cache = new Map<string, ProjectCache>();
+	/** 最近一次扫描到的目录条目（指纹缓存不开的源也能记住）：血缘边表从它反查。 */
+	private readonly lastRecords = new Map<string, SessionRecord[]>();
 	private readonly drafts = new Map<string, SessionRecord>();
 
 	constructor(options: SessionIndexOptions) {
@@ -106,6 +109,28 @@ export class SessionIndex {
 		return this.drafts.delete(sessionKeyId(key));
 	}
 
+	/** 当前已知的全部目录条目（最近扫过的项目 + 内存草稿），按 `SessionKey` 去重。 */
+	records(): SessionRecord[] {
+		const byId = new Map<string, SessionRecord>();
+		for (const list of this.lastRecords.values()) {
+			for (const record of list) byId.set(sessionKeyId(record.key), record);
+		}
+		for (const [id, draft] of this.drafts) byId.set(id, draft);
+		return Array.from(byId.values());
+	}
+
+	/**
+	 * 血缘边表：只认目录条目的 `parent`（子会话文件里的父指针）这一个写入源，
+	 * `childCount` / `depth` 由这张表反查算好——适配器不再各自 `setEdge`。
+	 */
+	lineage(): LineageIndex {
+		const index = new LineageIndex();
+		for (const record of this.records()) {
+			if (record.parent) index.setEdge(record.key, record.parent, record.depth ?? 1);
+		}
+		return index;
+	}
+
 	/** 目录变了（写入 / 删除 / 改名后）：下一次 `list` 重新问 source。 */
 	invalidate(project?: string): void {
 		if (project === undefined) {
@@ -119,9 +144,13 @@ export class SessionIndex {
 		const fingerprint = this.fingerprintOf(project);
 		if (fingerprint !== undefined) {
 			const hit = this.cache.get(key);
-			if (hit && hit.fingerprint === fingerprint) return hit.records;
+			if (hit && hit.fingerprint === fingerprint) {
+				this.lastRecords.set(key, hit.records);
+				return hit.records;
+			}
 		}
 		const records = this.scan(project);
+		this.lastRecords.set(key, records);
 		if (fingerprint !== undefined) this.cache.set(key, { fingerprint, records });
 		return records;
 	}

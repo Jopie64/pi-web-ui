@@ -12,7 +12,6 @@
 import type { EngineId } from "../../shared/protocol.js";
 import { type SessionKey, sessionKeyOf } from "../../shared/session.js";
 import { lastUserMessageAt } from "../core/runtime/domains/history/edited-at.js";
-import { LineageIndex } from "../lineage.js";
 import { ResidencyRegistry } from "../residency.js";
 import { emitSessionFrame } from "../session-frame.js";
 import { SessionIndex, type SessionRecord, type SessionSource } from "../session-index.js";
@@ -91,18 +90,13 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 	};
 	const index = new SessionIndex({ sources: [source] });
 	const residency = new ResidencyRegistry();
-	const lineage = new LineageIndex();
 
 	const disk = load(project);
 	const diskIds = new Set(disk.map((conv) => conv.id));
-	for (const conv of disk) {
-		if (conv.subagentParentId) lineage.setEdge(keyOf(conv.id), keyOf(conv.subagentParentId), 1);
-	}
 	for (const conv of host.conversations().values()) {
 		residency.open(keyOf(conv.id));
 		// 内存里有、盘上没有 → 草稿行（空白对话 / 一次性子代理），`persisted: false`。
 		if (!diskIds.has(conv.id)) index.upsertDraft(toRecord(conv, false));
-		if (conv.subagentParentId) lineage.setEdge(keyOf(conv.id), keyOf(conv.subagentParentId), 1);
 	}
 
 	const questionByConversation = new Map(host.questions().map((question) => [question.conversationId, question]));
@@ -112,7 +106,6 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 		project,
 		index,
 		residency,
-		lineage,
 		// 与旧 `sessions` 帧同一分页口径：一帧最多带列表条数（默认 200），别把上千行全推给客户端。
 		limit: setUniversalSessionListLimit(host, project),
 		activity: (key) => {

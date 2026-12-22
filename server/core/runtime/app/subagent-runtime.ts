@@ -27,14 +27,7 @@ import { createSubagentModelChoice } from "./subagent-model-choice.js";
 import { resolveChildSessionDir, writeSpawnLineage } from "../subagent-lineage-write.js";
 import { createManagedSubagentOps } from "./subagent-managed.js";
 import { normalizePathKey } from "../projects-schema.js";
-import {
-	SUBAGENT_CHILD_CUSTOM_TYPE,
-	SUBAGENT_LINK_CUSTOM_TYPE,
-	createSubagentChildRecord,
-	createSubagentLink,
-	readSubagentLinkFromFile,
-	sessionIdFromSessionFile,
-} from "../subagent-link.js";
+import { createSubagentLink, readSubagentLinkFromFile, sessionIdFromSessionFile } from "../subagent-link.js";
 
 import { createExternalSubagentSupport, type ExternalSubagentBridge } from "./subagent-external.js";
 import { createSubagentSnapshots } from "./subagent-snapshots.js";

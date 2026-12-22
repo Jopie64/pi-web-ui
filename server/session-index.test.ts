@@ -123,4 +123,19 @@ describe("SessionIndex（会话目录单源）", () => {
 		expect(index.dropDraft(sessionKeyOf("codex", "d"))).toBe(true);
 		expect(index.list(PROJECT)).toEqual([]);
 	});
+
+	it("lineage()：目录条目的 parent 是血缘唯一写入源，childCount 反查算好", () => {
+		const parentKey = sessionKeyOf("codex", "parent");
+		const childKey = sessionKeyOf("codex", "child");
+		const { source } = countingSource([rec("parent"), rec("child", { parent: parentKey, depth: 1 })]);
+		const index = new SessionIndex({ sources: [source] });
+		index.list(PROJECT);
+		index.upsertDraft(rec("draft-child", { persisted: false, parent: parentKey, depth: 1 }));
+
+		const lineage = index.lineage();
+		expect(lineage.parentOf(childKey)?.id).toBe("parent");
+		expect(lineage.parentOf(parentKey)).toBeUndefined();
+		expect(lineage.childCount(parentKey)).toBe(2);
+		expect(lineage.depthOf(childKey)).toBe(1);
+	});
 });
