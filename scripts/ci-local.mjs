@@ -4,14 +4,17 @@
 // 它解决的是「本地绿、远程红」里唯一能根治的那一类：**本地根本没跑 CI 跑的东西**。
 // 典型漏跑项（都在 CI 必跑、本地文档里却写「交给 CI」）：
 //   format:check / lint / check:protocol / i18n:check / 插件 bundle 重建 diff /
-//   browser extension 打包 / vitest 两池 / UI E2E 分层。
+//   browser extension 打包 / vitest 新套件。
+//
+// 归档套件（tests-archive/ 的 test:integration / test:browser / test:e2e）**不在 CI 里**，
+// 所以这里也不复刻：它们是冻结的旧代码验收，要跑就自己跑对应 npm 脚本。
 //
 // 环境差异（OS、Node 大版本、`npm ci` 依赖树、Linux 大小写敏感）它治不了——
 // 跑完会在结尾明确列出「本次本地门禁覆盖不到的部分」，别把本地绿当成万无一失。
 //
 // 用法：
-//   npm run ci:local                     # = --profile full（复刻 push main 的完整门禁）
-//   npm run ci:local -- --profile pr     # = PR 门禁（smoke 只跑 UI E2E 快检子集）
+//   npm run ci:local                     # = --profile full（默认档）
+//   npm run ci:local -- --profile pr     # PR 档（与 full 同步骤）
 //   npm run ci:local -- --profile static # 只跑静态门禁（pre-push 钩子的默认档）
 //   npm run ci:local -- --list           # 列出步骤与归属档位
 //   npm run ci:local -- --only unit,i18n # 只跑指定步骤
@@ -109,28 +112,7 @@ const STEPS = [
 		timeout: 900,
 		tier: ["pr", "full"],
 	},
-	{ id: "unit", title: "单测（vitest 默认池）", cmd: "npx vitest run", timeout: 3600, tier: ["pr", "full"] },
-	{
-		id: "browser",
-		title: "浏览器组件/沙盒测试（Vitest Browser Mode）",
-		cmd: "npm run test:browser",
-		timeout: 600,
-		tier: ["pr", "full"],
-	},
-	{
-		id: "e2e",
-		title: "Playwright 全栈 E2E（Mock LLM + 真实旅程）",
-		cmd: "npm run test:e2e",
-		timeout: 1800,
-		tier: ["pr", "full"],
-	},
-	{
-		id: "integration",
-		title: "集成测试（真 git / 真子进程 / 真 Hub）",
-		cmd: "npm run test:integration",
-		timeout: 3600,
-		tier: ["pr", "full"],
-	},
+	{ id: "unit", title: "单测（vitest，新测试体系）", cmd: "npx vitest run", timeout: 3600, tier: ["pr", "full"] },
 ];
 
 const PROFILES = new Set(["static", "pr", "full"]);
@@ -143,8 +125,8 @@ function usage(exitCode = 0) {
 
 档位:
   static  格式 + lint + 协议 + 语言包 + 类型（pre-push 钩子默认档，约 1-3 分钟）
-  pr      上面全部 + 构建 + 生成物 diff + 扩展打包 + 单测 + 集成 + UI E2E 快检（≈ PR CI）
-  full    上面全部 + UI E2E 全量（≈ push main CI，默认档）
+  pr      上面全部 + 构建 + 生成物 diff + 扩展打包 + 单测（≈ PR CI）
+  full    同上（push main 与 PR 的 CI 步骤现已一致，默认档）
 
 退出码: 0 全绿 · 1 有步骤失败 · 124 某步骤被硬超时 · 2 用法错误`);
 	process.exit(exitCode);
@@ -305,8 +287,7 @@ async function main() {
 	console.log(`[ci-local] 步骤：${steps.map((s) => s.id).join(" → ")}\n`);
 	printParityWarnings();
 
-	// smoke 步骤按 CI 的口径把插件市场外部源拔掉（CI: KEEL_PLUGIN_CATALOG_URL: ""）。
-	process.env.KEEL_PLUGIN_CATALOG_URL = process.env.KEEL_PLUGIN_CATALOG_URL ?? "";
+	// CI 不再设 KEEL_PLUGIN_CATALOG_URL（那原本是给归档 smoke 用的），本地也不设，保持与 CI 同环境。
 
 	const results = [];
 	for (const [i, step] of steps.entries()) {

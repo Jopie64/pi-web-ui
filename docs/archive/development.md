@@ -147,16 +147,22 @@ Windows 上 `npx` / `npm` / `pnpm` / `yarn` 是 `.cmd` 垫片，直接 `spawn` �
 
 ## CI
 
-GitHub Actions ubuntu-latest（`.github/workflows/ci.yml`，push/PR → main 触发）拆成四个并行 job：
+GitHub Actions ubuntu-latest（`.github/workflows/ci.yml`，push/PR → main 与每日定时触发）只有两个并行 job：
 
-| job           | 内容                                                                                                                            | 说明                                                                                                                  |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `checks`      | `format:check → lint → check:protocol → i18n:check → typecheck → build → 插件 bundle 未漂移 → build:extension → pack:extension` | 全部秒级步骤，合成一个 job 避免反复装依赖                                                                             |
-| `unit`        | `vitest run --shard=i/8`（i=1..8）                                                                                              | 单测 1047 文件 / 12000+ 条，单机要 6.5 分钟，是整个流程的瓶颈，分片后壁钟降到约 1/8；`fail-fast: false`，一片红不连坐 |
-| `integration` | `npm run test:integration`                                                                                                      | 重型池（真 git / 真子进程 / 真 Hub）本来就是串行跑更稳                                                                |
-| `smoke`       | `node tests/e2e-ui/run.mjs`                                                                                                     | UI E2E 旅程；PR 只跑登录 + 设置两条，push main 跑全量（旧套件已移出仓库，见下）                                       |
+| job      | 内容                                                                                                                            | 说明                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| `checks` | `format:check → lint → check:protocol → i18n:check → typecheck → build → 插件 bundle 未漂移 → build:extension → pack:extension` | 全部秒级步骤，合成一个 job 避免反复装依赖                       |
+| `unit`   | `npx vitest run`                                                                                                                | 新测试体系（就近 `<module>.test.ts`，88 文件 / 402 条）；不分片 |
 
-`unit` 与 `integration` 各自跑 `npm run build:server`（`tests/unit/atomic-file-generated.test.ts` 的逐字节比对需要 dist 在场）。`unit` 还要装 mobile 依赖（`npm --prefix mobile ci`）：`mobile-connections` / `mobile-push-controller` / `mobile-app` 三条用例 import `mobile/src/*`，缺 `@capacitor/core`、`@pi-mobile/native-local-engine` 会直接 `Cannot find package`。fork 数不再写死 8：`tests/lib/suite-partition.mjs` 的 `FAST_MAX_WORKERS` 按实际核数收口（`min(8, 核数)`）—— GitHub 的 runner 只有 4 vCPU，8 个 fork 抢 4 个核时并行系数只有 1.66×。片数取 8 而不是 4：每个 job 有 ~50s 固定开销（装依赖 + `build:server`），4 片时单测壁钟 ~110s、固定开销 ~50s；8 片把单测压到 ~55s，再往上只摊薄固定开销。浏览器型用例的预算统一走 `tests/lib/chrome.mjs` 的 `BROWSER_TEST_TIMEOUT_MS`（60s，与 `vitest.config.ts` 的 `testTimeout` 对齐）：4 vCPU runner 上 4 个 fork 同时冷启 Chrome，写死 20s 会假红。
+CI **只跑新测试体系**（`vitest.config.ts` 的 include `**/*.test.ts` + 排除 `tests-archive/`）。旧全量套件已冻结在 `tests-archive/`，不在任何 CI 门禁里：它验的是重构前的模块、对新代码零覆盖，三个归档入口（`test:integration` / `test:browser` / `test:e2e`）曾占掉流水线大半壁钟——原来的 `integration` 与 `smoke` 两个 job 已删（后者还带着一个在归档搬迁后已失效的 PR 快检路径）。要回归老套件就本地手动跑：
+
+```bash
+npm run test:integration   # 归档重型池（真 git / 真子进程 / 真 Hub）
+npm run test:browser       # 归档 Vitest Browser Mode
+npm run test:e2e           # 归档 Playwright E2E（先 npm run build）
+```
+
+`unit` 只装根依赖、不跑 `build:server`：新测试不读仓库 `dist/`（需要 dist 在场的是归档里的 `atomic-file-generated` 逐字节比对），也不 import `mobile/src/*`。套件规模小（本机 5s），分片的固定开销比测试本身还贵，所以不分片。
 
 同一分支的新推送会取消上一轮在跑的检查（`concurrency` + `cancel-in-progress`，只在 PR 上生效），连续 push 时不再排队跑过期提交。
 
@@ -175,7 +181,7 @@ KEEL_E2E_KEEP=1 node tests/e2e-ui/run.mjs 03   # 保留临时目录（失败现�
 
 旧的 `tests/*-test.mjs` + `tests/run-smoke.mjs` 套件**已退役并移出仓库**：与 `tests/e2e-ui` 重叠、靠写死选择器硬探 DOM，且不跟随界面改动。整套（含它们依赖的 `tests/lib/{ensure-build,attach-settle,page-stability}.mjs`、`tests/fixtures/`）已原样搬到仓外 `D:\pi-web-ui-local\tests-legacy\` 留档，仅供手工排障；仓库里只保留 `tests/e2e-ui/`（UI E2E）、`tests/unit/`（vitest）、`tests/fixtures|helpers|lib` 里现役脚本仍在用的部分，外加 `tests/hub-upgrade-release-test.mjs`（Hub 发布包验收，CI 仍在跑）。老文档里出现的 `tests/xxx-test.mjs` 指的都是那份仓外留档。
 
-`tests/e2e-ui` 的跑器**不构建**，只在开跑前检查 `dist/server/index.js` 与 `web/dist/index.html` 是否在场，缺了直接告诉你先跑 `npm run build`（CI 的 smoke job 已有独立 Build 步骤）。vitest 用例侧同样**不要**自己 `execSync("npm run build")`：默认多 worker 并行下，一个用例重写 `dist/` 时另一个正在 `spawn dist/server/index.js`，会出「测试插件没被激活」之类与被测逻辑无关的假红；dist 由 CI 的 `build:server` 步骤（或你手动跑一次）准备。
+`tests/e2e-ui` 的跑器**不构建**，只在开跑前检查 `dist/server/index.js` 与 `web/dist/index.html` 是否在场，缺了直接告诉你先跑 `npm run build`（CI 已不再跑这些归档用例）。vitest 用例侧同样**不要**自己 `execSync("npm run build")`：默认多 worker 并行下，一个用例重写 `dist/` 时另一个正在 `spawn dist/server/index.js`，会出「测试插件没被激活」之类与被测逻辑无关的假红；归档用例的 dist 由你手动跑一次 `npm run build` 准备（新测试不读仓库 dist，CI 的 `unit` job 也不再 build:server）。
 
 ### 进程卫生（残留 server 会跑出假绿/假红）
 
@@ -198,11 +204,13 @@ Windows 用 `taskkill /T` 杀整棵树（没有进程组，`process.kill(-pid)` 
 
 本地绿 ≠ 远程绿，多数时候不是环境玄学，而是**本地根本没跑 CI 跑的东西**（2026-11 的 6 次 main 红里，4 次挂在 `Protocol smoke tests (full)`——它 PR 不跑、本地也不跑，只能在 main 上发现）。`npm run ci:local` 按 `.github/workflows/ci.yml` 的步骤与顺序逐条复刻，每步经 `scripts/safe-exec.mjs`（硬超时 + 杀进程树），日志落 `.safe-exec/`：
 
-| 档位                                  | 覆盖                                                                           | 量级     |
-| ------------------------------------- | ------------------------------------------------------------------------------ | -------- |
-| `--profile static`（pre-push 默认档） | format:check → lint → check:protocol → i18n:check → typecheck（含 mobile）     | 1~3 分钟 |
-| `--profile pr`                        | 静态 + build + 插件 bundle 重建 diff + 扩展打包 + vitest 两池 + smoke `--core` | ≈10 分钟 |
-| `--profile full`（默认档）            | 上面全部 + smoke 全量（push main 才跑的那一步）                                | ≈16 分钟 |
+| 档位                                  | 覆盖                                                                       | 量级     |
+| ------------------------------------- | -------------------------------------------------------------------------- | -------- |
+| `--profile static`（pre-push 默认档） | format:check → lint → check:protocol → i18n:check → typecheck（含 mobile） | 1~3 分钟 |
+| `--profile pr`                        | 静态 + build + 插件 bundle 重建 diff + 扩展打包 + vitest 新套件            | ≈3 分钟  |
+| `--profile full`（默认档）            | 同上（ci.yml 已无 PR/main 差异）                                           | ≈3 分钟  |
+
+归档套件（`tests-archive/`）不在 CI 里，所以 `ci:local` 也不复刻它们——别指望它能提前发现归档回归。
 
 `--only <id>` / `--from <id>` 断点重跑，`--list` 看步骤与 id，`--install` 先 `npm ci`（会重装 node_modules，慢）。
 
@@ -337,7 +345,7 @@ npx vitest run --reporter=json --outputFile=<tmp>/timing.json   # 事后逐用�
 | 重型集成     | `npm run test:integration` | 6 个真 git / 真子进程 / 真 Hub 文件（111 条） | 4 worker · 90s（实测 ≈470s） |
 | 全量         | `npm run test:all`         | 两个都跑                                      | —                            |
 
-`PI_TEST_ALL=1 npx vitest run` 也能一次跑完全部；CI 的 `Unit tests` 与 `Integration tests` 两步分别跑两个池（`tests/unit/test-suite-partition.test.ts` 守卫「两边拼起来必须等于 `tests/unit/**` 全集」，防止某个文件被 exclude 后再也没人跑）。重文件新增时往清单里加一行即可。
+`PI_TEST_ALL=1 npx vitest run` 也能一次跑完全部；这套「两池」说法现在只对 `tests-archive/` 有效（CI 只跑新体系的 `npx vitest run`，归档重型池手动跑 `npm run test:integration`）。重文件新增时往清单里加一行即可。
 
 ### 测试家族速查
 

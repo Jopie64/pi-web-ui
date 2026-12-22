@@ -76,8 +76,8 @@
 
 ## 5. 测试体系（重构期）
 
-- **`tests-archive/`**：旧全量套件（1569 个测试文件、约 4.95 万行）整体归档，**冻结**：默认不跑、不参与 typecheck。显式跑归档时用 `npm run test:browser` / `test:integration` / `test:e2e`（对应配置已指向归档路径）。
+- **`tests-archive/`**：旧全量套件（1569 个测试文件、约 4.95 万行）整体归档，**冻结**：默认不跑、不参与 typecheck、**CI 也不跑**（`.github/workflows/ci.yml` 只剩 `checks` + `unit` 两个 job，`unit` 就是 `npx vitest run` 跑本文件说的新体系）。要回归老套件只能本地手动：`npm run test:browser` / `test:integration` / `test:e2e`（对应配置指向归档路径）。
 - **就近测试**：新测试跟被测模块走，`<module>.test.ts` 放在它旁边（参照 keel 的 `src/modules/chat/approval-policy.test.ts`）——**没有 tests/ 目录**。原则：**写一个新功能，就测这个新功能**；守卫测试只钉不变量，不铺全量快照。
-- 种子：根目录 `dependency-boundaries.test.ts`（依赖方向守卫，Phase 0）、`server/universal/universal-session.test.ts`（行数棘轮：`universal-session.ts` 物理行数只降不升，当前基线 3000；每拆出一块就下调到实测值，禁止上调）。
+- 种子：根目录 `dependency-boundaries.test.ts`（依赖方向守卫，Phase 0）、`ci-workflow.test.ts`（`.github/workflows/*.yml` 守卫：不许再指向归档套件 + 命令里写死的仓库路径必须在场 + `npm run <script>` 必须真存在）、`server/universal/universal-session.test.ts`（行数棘轮：`universal-session.ts` 物理行数只降不升，当前基线 3000；每拆出一块就下调到实测值，禁止上调）。
 - 配置：`vitest.config.ts`（include `**/*.test.ts`，排除 `tests-archive/` 与嵌套 node_modules）· `vitest.setup.ts`（chrome.i18n 假实现）· `scripts/hide-windows.mjs`（Windows 子进程窗口预载）· `tsconfig.tests.json` 覆盖全仓测试，各应用 tsconfig 排除 `*.test.ts`。
 - `npm test` 只跑新套件；`npm run test:all` 才会连归档套件一起跑。

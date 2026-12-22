@@ -71,47 +71,14 @@ jobs:
       - name: Pack browser extension (自校验 zip)
         run: npm run pack:extension
 
-  # 单测分片：1047 个文件 / 12000+ 条，单机跑要 6.5 分钟，是整条流水线的瓶颈。
-  # 8 片各跑一个 4 核 runner：一片只剩 130 来个文件（单测壁钟 ~110s → ~55s）。
-  # 不再往上拆：每个 job 都有 ~50s 固定开销（装依赖 + build:server），再拆只摊薄固定开销，
-  # 壁钟就到 2 分钟附近见底了。`--shard` 由 vitest 按文件哈希切分。
+  # 单测：只跑新测试体系（就近测试 `<module>.test.ts`，`vitest.config.ts` 排除 tests-archive/）。
+  # 旧全量套件已冻结在 tests-archive/，CI 不再跑——它验的是重构前的模块，对新代码零覆盖，
+  # 而三个归档入口（test:integration / test:browser / test:e2e）曾占掉流水线大半壁钟。
+  # 需要回归老套件时本地手动跑（见 docs/project-outline.md §5）。
+  # 不分片：新套件 88 文件 / 402 条，本机 5s，4 核 runner 单 job 足够；分片的固定开销比测试本身还贵。
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      # 一片红不要连坐取消其他片：并行跑完才能一次看全所有失败。
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: |
-            package-lock.json
-            mobile/package-lock.json
-
-      # mobile 依赖也要装：分片后 shard 3 里有 mobile-connections /
-      # mobile-push-controller 两条用例 import mobile/src/*，缺 @capacitor/core、
-      # @pi-mobile/native-local-engine 会直接 "Cannot find package"。
-      - name: Install dependencies
-        run: |
-          npm ci --no-audit --no-fund
-          npm --prefix mobile ci --no-audit --no-fund
-
-      # atomic-file-generated 的逐字节比对需要在场时才有 dist 可比；顺带覆盖其他读 dist 的用例。
-      - name: Build server
-        run: npm run build:server
-
-      - name: Unit tests (shard ${{ matrix.shard }}/8)
-        run: npx vitest run --shard=${{ matrix.shard }}/8
-
-  integration:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -124,47 +91,5 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Build server
-        run: npm run build:server
-
-      - name: Integration tests (真 git / 真子进程 / 真 Hub)
-        run: npm run test:integration
-
-  smoke:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-
-      - name: Build
-        run: npm run build
-
-      - name: Browser Component & Sandbox (Vitest)
-        run: npm run test:browser
-
-      - name: Playwright E2E (core, PR fast gate)
-        if: github.event_name == 'pull_request'
-        run: npx playwright test tests/e2e-pw/auth-and-boot.spec.ts tests/e2e-pw/settings-and-extensions.spec.ts tests/e2e-pw/streaming-chat.spec.ts
-
-      - name: Playwright E2E (full)
-        if: github.event_name != 'pull_request'
-        run: npm run test:e2e
-
-      - name: Upload Playwright report on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: |
-            .scratch/playwright-report/
-            .scratch/test-results/
-          retention-days: 7
+      - name: Unit tests
+        run: npx vitest run
