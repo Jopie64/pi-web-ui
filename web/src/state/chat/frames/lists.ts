@@ -10,27 +10,9 @@ import type { ServerMessage } from "../../../types";
 import { CANVAS_LIST_EVENT } from "../../../canvas-mentions";
 import { reconcileRemovedProjects } from ".././project-removal";
 export const listsFrames: FrameHandlerMap = {
-	sessions: (ctx, msg) => {
-		const { dispatch } = ctx;
-		dispatch({
-			type: "sessions",
-			sessions: msg.sessions,
-			cwd: msg.cwd,
-			hasMore: msg.hasMore,
-			...(msg.partial ? { partial: true } : {}),
-		});
-	},
-	session_patched: (ctx, msg) => {
-		const { dispatch } = ctx;
-		dispatch({
-			type: "session_patched",
-			cwd: msg.cwd,
-			path: msg.path,
-			...(msg.name !== undefined ? { name: msg.name } : {}),
-			...(msg.pinned !== undefined ? { pinned: msg.pinned } : {}),
-			...(msg.session !== undefined ? { session: msg.session } : {}),
-		});
-	},
+	// 旧 `sessions` 帧已退场（服务端稍后停发）：保留空处理器避免 unknown message 噪音，不写任何 state。
+	sessions: () => {},
+	session_patched: () => {},
 	// 会话行帧：一条会话 = 一行 = 一个 `SessionRow`（按项目存，带分页下界 `hasMore`）。
 	session_rows: (ctx, msg) => {
 		ctx.dispatch({

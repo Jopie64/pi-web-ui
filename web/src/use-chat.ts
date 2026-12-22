@@ -25,7 +25,6 @@ export {
 	writeLastCwd,
 } from "./state/chat/client-id";
 export {
-	clearCachedProject,
 	isProjectPendingRemoval,
 	markProjectRemoved,
 	readCachedProjects,
@@ -34,13 +33,4 @@ export {
 	unmarkProjectRemoved,
 	writeCachedProjects,
 } from "./state/chat/project-removal";
-export {
-	clearCachedSession,
-	clearCachedSessionsForProject,
-	isSessionMatchingProject,
-	normalizeSessionPathKey,
-	readCachedSessions,
-	sessionsStorageKey,
-	writeCachedSessions,
-	wsUrl,
-} from "./state/chat/session-cache";
+export { normalizeSessionPathKey, wsUrl } from "./state/chat/session-cache";

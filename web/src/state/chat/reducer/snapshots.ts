@@ -107,10 +107,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 		case "engines_status":
 			return { ...state, engines: action.engines };
 		case "snapshot": {
-			const prevCwd = state.state?.cwd;
 			const prevConvId = state.state?.conversationId;
-			const nextCwd = action.state.cwd;
-			const nextSessions = nextCwd && nextCwd !== prevCwd ? [] : state.sessions;
 			const normPath = (s?: string) => (s ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 			let nextTransition = state.transition;
 			if (nextTransition) {
@@ -164,7 +161,6 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				optimisticQueue: reconciled.tracker,
 				transition: nextTransition,
 				reaskConversationId: nextReaskConversationId(state.reaskConversationId, reconciled.state),
-				sessions: nextSessions,
 				approval: reconciled.state.pendingApproval ?? null,
 				approvals:
 					reconciled.state.pendingApprovals ??

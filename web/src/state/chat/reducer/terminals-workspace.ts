@@ -1,4 +1,3 @@
-import { readCachedSessions } from "../session-cache";
 import type { Action, ChatState, TerminalMeta } from "../types";
 
 export function reduceTerminalsWorkspace(state: ChatState, action: Action): ChatState | undefined {
@@ -117,11 +116,9 @@ export function reduceTerminalsWorkspace(state: ChatState, action: Action): Chat
 		case "terminal_active":
 			return { ...state, terminalActiveId: action.id };
 		case "transition_start": {
-			const cachedTargetSessions = action.kind === "cwd" ? readCachedSessions(action.target, "all") : null;
 			return {
 				...state,
 				reaskConversationId: null,
-				...(cachedTargetSessions && cachedTargetSessions.length > 0 ? { sessions: cachedTargetSessions } : {}),
 				transition: {
 					kind: action.kind,
 					target: action.target,

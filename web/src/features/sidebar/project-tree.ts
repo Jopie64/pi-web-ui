@@ -3,7 +3,7 @@ import { conversationOrder, conversationOrderScope } from "../../conversation-or
 import { nativeCliRowState } from "../../native-cli";
 import { SessionIdentityIndex, sessionIdentityKeys, sessionLookupKeys } from "../../session-identity";
 import type { ElsewhereRunning, ProjectSummary, SessionRow } from "../../types";
-import { isSessionMatchingProject, normalizeSessionPathKey } from "../../use-chat";
+import { normalizeSessionPathKey } from "../../use-chat";
 import { SESSION_ROWS_DEFAULT } from "./model";
 import { rowAddress, rowId, rowIsSubagent, rowParentId, rowProbeOf as rowProbe } from "./session-row-view";
 

@@ -31,7 +31,6 @@ import type {
 	SessionRowsFrame,
 	SessionSearchResult,
 	SessionRow,
-	SessionSummary,
 	SlashCommandInfo,
 	TerminalInfo,
 	ToolStatus,
@@ -186,17 +185,12 @@ export interface ChatState {
 	appVersion?: string;
 	managed?: boolean;
 	tabs?: string[];
-	sessions: SessionSummary[];
 	/** 会话行（`session_rows` 帧，按项目归一化键存）：一条会话一行 + 分页下界。 */
 	sessionRows?: Record<string, SessionRowsFrame>;
 	/** 跨端运行列表（别的客户端 / 离线席位在跑的对话；来源 `session_rows` 帧）。 */
 	elsewhere: ElsewhereRunning[];
 	activeConversationId: string;
 	projects: ProjectSummary[];
-	projectSessions?: Record<string, SessionSummary[]>;
-	projectSessionsHasMore?: Record<string, boolean>;
-	/** 该项目当前列表来自**预热缓存**（`sessions.partial`）：只填空，不算答复，不终止等待与重试。 */
-	projectSessionsPartial?: Record<string, boolean>;
 	files: FileListing | null;
 	fileContent: FileContent | null;
 
@@ -443,8 +437,6 @@ export type Action =
 			engines?: EngineStatus[];
 	  }
 	| { type: "engines_status"; engines: EngineStatus[] }
-	| { type: "sessions"; sessions: SessionSummary[]; cwd?: string; hasMore?: boolean; partial?: boolean }
-	| { type: "session_patched"; cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }
 	| {
 			type: "session_rows";
 			project: string;
@@ -709,7 +701,6 @@ export type Action =
 	| { type: "dsh_presets"; presets: UiAgentPreset[]; defaultPreset: string }
 	| { type: "dsh_permission"; options: DshPermissionOption[]; defaultPreset: string }
 	| { type: "claude_permission"; modes: string[]; current: string }
-	| { type: "sync_cached_sessions"; sessions: SessionSummary[] }
 	| { type: "host_metrics"; metrics?: UiHostMetrics; latencyMs?: number | null }
 	| { type: "sandbox_diff"; diff: SandboxDiffView | null }
 	| { type: "optimistic_queue_add"; text: string; attachments?: PromptAttachment[]; queue?: boolean; clientId?: string }

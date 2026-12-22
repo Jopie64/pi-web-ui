@@ -5,7 +5,7 @@ import { reduceSessions } from "./sessions";
 import type { ChatState } from "../types";
 
 function stateOf(partial: Partial<ChatState> = {}): ChatState {
-	return { sessions: [], conversations: [], ...partial } as unknown as ChatState;
+	return { sessionRows: {}, elsewhere: [], activeConversationId: "", ...partial } as unknown as ChatState;
 }
 
 function row(id: string): SessionRow {
@@ -85,5 +85,14 @@ describe("reduceSessions · session_rows（一条会话一行）", () => {
 		const projectKey = Object.keys(afterProject.sessionRows ?? {})[0];
 		expect(afterProject.sessionRows![projectKey].rows).toEqual([]);
 		expect(afterProject.sessionRows![projectKey].hasMore).toBeUndefined();
+	});
+
+	it("乐观删会话不制造旧 sessions / projectSessions 字段", () => {
+		const afterDelete = reduceSessions(stateOf(), {
+			type: "optimistic_delete_session",
+			path: "/sessions/a.jsonl",
+		})!;
+		expect("sessions" in afterDelete).toBe(false);
+		expect("projectSessions" in afterDelete).toBe(false);
 	});
 });

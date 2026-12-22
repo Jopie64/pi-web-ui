@@ -74,17 +74,3 @@ export function writeCachedProjects(projects: ProjectSummary[]): void {
 		localStorage.setItem(RECENT_PROJECTS_KEY, JSON.stringify(projects.slice(0, 20)));
 	} catch {}
 }
-
-export function clearCachedProject(path: string): void {
-	try {
-		const current = readCachedProjects();
-		const norm = (s: string) =>
-			s
-				.trim()
-				.replace(/[\\/]+$/, "")
-				.toLowerCase();
-		const target = norm(path);
-		const filtered = current.filter((p) => norm(p.path) !== target);
-		writeCachedProjects(filtered);
-	} catch {}
-}

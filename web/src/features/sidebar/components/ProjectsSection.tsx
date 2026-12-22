@@ -46,7 +46,6 @@ import type { EngineId, NativeCliConfig, ProjectSummary, SavedCustomCli, Session
 import type { UiSlotEntry } from "../../../ui-slots";
 import { useUiEntryMenu } from "../../../ui-entry-menu";
 import {
-	clearCachedProject,
 	clearLastCwdIfMatches,
 	markProjectRemoved,
 	normalizeSessionPathKey,
@@ -888,7 +887,6 @@ export function ProjectsSection({
 														if (confirmDel === `proj:${p.path}`) {
 															setConfirmDel(null);
 															clearLastCwdIfMatches(p.path);
-															clearCachedProject(p.path);
 															markProjectRemoved(p.path);
 															setRemovedProjectsVersion((v) => v + 1);
 															panelSend(

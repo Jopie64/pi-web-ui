@@ -10,7 +10,7 @@ import { rowAddress, rowId } from "../../../features/sidebar/session-row-view";
 import { conversationOrderTargets, findSessionRow } from "../../../features/sidebar/session-rows-split";
 import type { ClientMessage } from "../../../types";
 import type { NavigationOps } from "../navigation-ops/ops";
-import { clearCachedProject, markProjectRemoved, unmarkProjectRemoved } from "../project-removal";
+import { markProjectRemoved, unmarkProjectRemoved } from "../project-removal";
 import type { Action, ChatState } from "../types";
 
 const WS_OPEN = typeof WebSocket !== "undefined" && WebSocket.OPEN !== undefined ? WebSocket.OPEN : 1;
@@ -125,7 +125,6 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 	if (msg.type === "remove_project" || msg.type === "destroy_sandbox") {
 		if ("path" in msg && typeof msg.path === "string" && msg.path) {
 			markProjectRemoved(msg.path);
-			clearCachedProject(msg.path);
 		}
 	} else if (msg.type === "set_cwd" && msg.path) {
 		unmarkProjectRemoved(msg.path);

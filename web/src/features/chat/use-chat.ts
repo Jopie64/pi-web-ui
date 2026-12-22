@@ -12,7 +12,7 @@ import { openChatSocket, WS_CLOSED, WS_CLOSING } from "../../state/chat/connecti
 import { NavigationOps } from "../../state/chat/navigation-ops/ops";
 import { readCachedProjects, writeCachedProjects } from "../../state/chat/project-removal";
 import { DEFAULT_GOAL, reducer } from "../../state/chat/reducer";
-import { normalizeSessionPathKey, readCachedSessions, sessionsStorageKey } from "../../state/chat/session-cache";
+import { normalizeSessionPathKey } from "../../state/chat/session-cache";
 import type { Notice, TerminalMeta } from "../../state/chat/types";
 import { makeTerminalBridge, type TerminalOwnerKind, type TerminalWriter } from "../../terminal-bridge";
 import type { ClientMessage, UiPendingQuestion } from "../../types";
@@ -34,10 +34,6 @@ export function useChat() {
 		liveOutputs: new Map(),
 		toolStatuses: new Map(),
 		notices: [],
-		sessions: [],
-		projectSessions: {},
-		projectSessionsHasMore: {},
-		projectSessionsPartial: {},
 		elsewhere: [],
 		activeConversationId: "",
 		projects: [],
@@ -270,18 +266,6 @@ export function useChat() {
 		window.addEventListener(UI_LOCALE_EVENT, onLocale);
 		return () => window.removeEventListener(UI_LOCALE_EVENT, onLocale);
 	}, [send]);
-
-	useEffect(() => {
-		const onStorage = (e: StorageEvent) => {
-			const cwd = chat.state?.cwd;
-			if (!cwd || !e.key) return;
-			if (e.key === sessionsStorageKey(cwd, "all") || e.key === sessionsStorageKey(cwd, chat.engine)) {
-				dispatch({ type: "sync_cached_sessions", sessions: readCachedSessions(cwd, "all") });
-			}
-		};
-		window.addEventListener("storage", onStorage);
-		return () => window.removeEventListener("storage", onStorage);
-	}, [chat.state?.cwd, chat.engine]);
 
 	useEffect(() => {
 		aliveRef.current = true;
