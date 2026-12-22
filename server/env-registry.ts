@@ -120,11 +120,6 @@ export const ENV_SPECS: readonly EnvSpec[] = [
 	{ name: "KEEL_ASSET_MIRROR", scope: "internal" },
 	{ name: "KEEL_ASYNC_SESSION_OPEN", scope: "internal" },
 	{ name: "KEEL_CLAUDE_PERMISSION_MODE", scope: "internal" },
-	{
-		name: "KEEL_SESSION_ROWS_SHADOW",
-		scope: "internal",
-		note: "P0 影子会话行帧（session_rows + shadow）开关：设 1 时与旧双帧并行发出，前端不消费，只作新旧投影比对。",
-	},
 	{ name: "KEEL_CLAUDE_PERMISSION_PROMPTS", scope: "internal" },
 	{ name: "KEEL_CLI_API_KEY", scope: "internal" },
 	{ name: "KEEL_DESKTOP_URL", scope: "internal" },

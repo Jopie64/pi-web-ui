@@ -566,3 +566,17 @@ Row 组件 (props: SessionRow)
 
 - 两个引擎的 `session_rows` **去掉影子开关**（改为与旧帧并行常发），侧栏渲染切到 `sessionRows`（feature flag 可回滚），然后删 `ownsOpenRow` / `claimed` / `sessionLinkKeysOf` / `subagentKeyPath` / `attachHistorySubagentCounts` / `buildProjectBlocks` 分族；
 - `unread` / `elsewhere` 进 `activity`；通用引擎影子源的目录指纹（P3）。
+
+### 5.7 P1b-2 第 1 步落地记录（已完成 · 双引擎 `session_rows` 常发）
+
+| 改动                                                 | 内容                                                                                                                                          |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/session-frame.ts`                            | 删 `shadowSessionRowsEnabled()`（开关不再需要）                                                                                               |
+| `server/universal/session-list.ts`                   | `refreshUniversalSessions` 无条件 `emitUniversalShadowSessionRows(host, engine)`                                                              |
+| `server/core/runtime/app/host-frames.ts`             | `pushSessionsFor` 无条件 `emitPiShadowSessionRows(...)`                                                                                       |
+| `server/env-registry.ts`                             | 删 `KEEL_SESSION_ROWS_SHADOW` 登记（不再是配置面）                                                                                            |
+| `server/universal/session-rows-shadow.test.ts`（新） | 通用引擎影子行 4 例：盘上/内存同一条只出一行 + `resident`、草稿行、`subagentParentId` 血缘与 `childCount`、`activity`（streaming / question） |
+
+`shadow: true` 仍保留在帧上（= 前端暂不渲染）；下一步 P1b-2 第 2 步把侧栏渲染切到 `sessionRows` 后去掉它。
+
+**验收**：`npm run typecheck` + 全量 `npx vitest run`（98 文件 / 460 用例）+ `npm run lint`（0 error）+ `npm run check:protocol` 通过。

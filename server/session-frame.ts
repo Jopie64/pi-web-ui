@@ -61,12 +61,6 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 	});
 }
 
-/** 影子帧开关（P0/P1a，默认关）：`KEEL_SESSION_ROWS_SHADOW=1`。
- *  两个引擎的影子投影（`server/universal/session-rows-shadow.ts`、`server/core/runtime/app/session-rows-shadow.ts`）共读这一处。 */
-export function shadowSessionRowsEnabled(): boolean {
-	return process.env.KEEL_SESSION_ROWS_SHADOW === "1";
-}
-
 /** 出一帧。`shadow: true` = 影子帧（前端不消费，只作新旧投影比对）。 */
 export function emitSessionFrame(
 	host: { send(message: ServerMessage): void },

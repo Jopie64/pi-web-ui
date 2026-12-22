@@ -3,7 +3,7 @@
  * `SessionFrame` 把同一批会话投影成 `SessionRow[]`，作为 `session_rows`（`shadow: true`）并行发出。
  *
  * 设计稿 §5 P0：只加不改 —— 前端不消费这一帧，它的用途是新旧投影比对（`server/session-frame-shadow.test.ts`）
- * 与灰度观测。开关：`KEEL_SESSION_ROWS_SHADOW=1`（默认关）。
+ * 与灰度观测。**P1b-1 起常发**（与旧双帧并行，`shadow: true` = 前端暂不渲染）。
  *
  * 已知取舍（P0）：
  * - 这个源没有目录指纹（每次重扫盘）；P3 把 mtime 缓存收到 `UniversalSessionStore` 单入口后再补；

@@ -11,7 +11,6 @@ import type { NativeCliPort } from "../contracts/native-cli.js";
 import type { MobileNotificationEvent } from "../mobile-notification-events.js";
 import type { TerminalHost } from "../domains/terminals/index.js";
 import type { ClientFrames, ClientRuntime } from "./client-runtime.js";
-import { shadowSessionRowsEnabled } from "../../../session-frame.js";
 import { emitPiShadowSessionRows } from "./session-rows-shadow.js";
 
 /** Build the `ClientFrames` push surface for a connected `ClientRuntime`. */
@@ -65,16 +64,14 @@ export function buildClientFrames(opts: {
 		) {
 			runtime.pushConversations();
 		}
-		// 影子会话行（P0/P1a，设计稿 §5）：默认关、只加不改、前端暂不渲染。
-		if (shadowSessionRowsEnabled()) {
-			emitPiShadowSessionRows({
-				transport,
-				cwd: targetCwd,
-				entries: result.entries,
-				facts: runtime.surface().conversations().facts(),
-				isPinned: pinned.isPinned,
-			});
-		}
+		// 影子会话行（设计稿 §5 P1b-1）：与旧帧并行常发；`shadow: true` = 前端暂不渲染。
+		emitPiShadowSessionRows({
+			transport,
+			cwd: targetCwd,
+			entries: result.entries,
+			facts: runtime.surface().conversations().facts(),
+			isPinned: pinned.isPinned,
+		});
 	};
 	const frames: ClientFrames = {
 		pushSettings: () => settingsFramePush?.(),

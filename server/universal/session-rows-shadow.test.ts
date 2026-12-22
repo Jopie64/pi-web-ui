@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import type { ServerMessage } from "../../shared/protocol.js";
+import { emitUniversalShadowSessionRows } from "./session-rows-shadow.js";
+import type { SessionListHost } from "./session-list.js";
+import type { UniversalConversation } from "./universal-types.js";
+
+const PROJECT = "/proj/alpha";
+
+function conv(id: string, over: Partial<UniversalConversation> = {}): UniversalConversation {
+	return {
+		id,
+		title: `conv-${id}`,
+		updatedAt: 1_000,
+		createdAt: 900,
+		messages: [],
+		...over,
+	};
+}
+
+interface HostOptions {
+	disk?: UniversalConversation[];
+	memory?: UniversalConversation[];
+	streaming?: string[];
+	questions?: Array<{ conversationId: string; id: string; questions: Array<{ question?: string }> }>;
+}
+
+function hostOf(options: HostOptions): { host: SessionListHost; sent: ServerMessage[] } {
+	const sent: ServerMessage[] = [];
+	const memory = new Map((options.memory ?? []).map((c) => [c.id, c]));
+	const host = {
+		cwd: () => PROJECT,
+		listConversations: () => options.disk ?? [],
+		conversations: () => memory,
+		questions: () => options.questions ?? [],
+		isStreaming: (c: UniversalConversation) => (options.streaming ?? []).includes(c.id),
+		lang: () => "zh",
+		send: (m: ServerMessage) => {
+			sent.push(m);
+		},
+	} as unknown as SessionListHost;
+	return { host, sent };
+}
+
+function rowsOf(sent: ServerMessage[]) {
+	const frame = sent.find((m) => m.type === "session_rows");
+	if (!frame || frame.type !== "session_rows") throw new Error("没发 session_rows 帧");
+	return frame;
+}
+
+describe("通用引擎影子会话行（P1b-1 常发）", () => {
+	it("盘上条目 → 一行一条；内存里的同一条只出现一次且 resident=true", () => {
+		const { host, sent } = hostOf({
+			disk: [conv("a"), conv("b", { updatedAt: 500 })],
+			memory: [conv("a")],
+		});
+		emitUniversalShadowSessionRows(host, "codex");
+		const frame = rowsOf(sent);
+		expect(frame.shadow).toBe(true);
+		expect(frame.project).toBe(PROJECT);
+		expect(frame.rows.map((r) => r.key.id)).toEqual(["a", "b"]);
+		expect(frame.rows.every((r) => r.key.engine === "codex")).toBe(true);
+		expect(frame.rows.find((r) => r.key.id === "a")!.resident).toBe(true);
+		expect(frame.rows.find((r) => r.key.id === "b")!.resident).toBe(false);
+	});
+
+	it("内存独有（空白草稿 / 一次性子代理）→ 草稿行 persisted=false", () => {
+		const { host, sent } = hostOf({ disk: [], memory: [conv("draft", { messages: [] })] });
+		emitUniversalShadowSessionRows(host, "codex");
+		const row = rowsOf(sent).rows[0];
+		expect(row.key.id).toBe("draft");
+		expect(row.persisted).toBe(false);
+		expect(row.resident).toBe(true);
+	});
+
+	it("父子边与 childCount 来自 subagentParentId", () => {
+		const { host, sent } = hostOf({
+			disk: [conv("parent"), conv("child", { subagentParentId: "parent" })],
+			memory: [],
+		});
+		emitUniversalShadowSessionRows(host, "codex");
+		const rows = rowsOf(sent).rows;
+		const parent = rows.find((r) => r.key.id === "parent")!;
+		const child = rows.find((r) => r.key.id === "child")!;
+		expect(child.lineage?.parent).toEqual({ engine: "codex", id: "parent" });
+		expect(parent.lineage?.childCount).toBe(1);
+	});
+
+	it("activity：streaming 与提问", () => {
+		const { host, sent } = hostOf({
+			disk: [conv("a")],
+			memory: [conv("a")],
+			streaming: ["a"],
+			questions: [{ conversationId: "a", id: "q1", questions: [{ question: "要继续吗？" }] }],
+		});
+		emitUniversalShadowSessionRows(host, "codex");
+		expect(rowsOf(sent).rows[0].activity).toEqual({ streaming: true, question: "要继续吗？" });
+	});
+});

@@ -16,7 +16,6 @@ import { normalizePathKey } from "../client-state.js";
 import { conversationRowKind } from "../conversation-rows.js";
 import { lastUserMessageAt } from "../core/runtime/domains/history/edited-at.js";
 import { historyRowsPage, type HistoryRowSource, type HistoryRowsPage, type SentHistoryRows } from "./history-rows.js";
-import { shadowSessionRowsEnabled } from "../session-frame.js";
 import { emitUniversalShadowSessionRows } from "./session-rows-shadow.js";
 import type { UniversalConversation } from "./universal-types.js";
 
@@ -159,8 +158,8 @@ export function refreshUniversalSessions(host: SessionListHost, engine: EngineId
 	host.sentHistory().note(normalizePathKey(host.cwd()), frame.rows);
 	emitUniversalConversations(host);
 	sendSessionList(host, host.cwd(), frame);
-	// 影子会话行（P0，设计稿 §5）：默认关、只加不改、前端不消费；新旧投影比对走 `session-frame-shadow.test.ts`。
-	if (shadowSessionRowsEnabled()) emitUniversalShadowSessionRows(host, engine);
+	// 影子会话行（设计稿 §5 P1b-1）：与旧帧并行常发；`shadow: true` = 前端暂不渲染（新旧投影比对走 `session-frame-shadow.test.ts`）。
+	emitUniversalShadowSessionRows(host, engine);
 }
 
 export function setUniversalSessionListLimit(host: SessionListHost, cwd: string, limit?: number): number {
