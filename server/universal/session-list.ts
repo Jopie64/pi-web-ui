@@ -1,7 +1,7 @@
 /**
- * 通用引擎会话的左栏投影：会话摘要帧（`conversations`）与历史行分页（`sessions`）。
+ * 通用引擎会话的左栏投影：会话摘要帧（`conversations`）与会话行帧（`session_rows`）。
  *
- * 为什么单列一个邻居文件：这里只做「内存 + 磁盘会话 → 两帧」的投影与分页记账；
+ * 为什么单列一个邻居文件：这里只做「内存 + 磁盘会话 → 帧」的投影与分页记账；
  * 会话表、历史行记账与发送端仍归 `UniversalSession`（端口 `SessionListHost`）。
  */
 import type {
@@ -130,8 +130,8 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 export function refreshUniversalSessions(host: SessionListHost, engine: EngineId): void {
 	const frame = historyRowsFor(host, host.cwd(), sessionConversations(host, host.cwd()));
 	emitUniversalConversations(host);
-	sendSessionList(host, host.cwd(), frame);
-	// 会话行（一条会话一行）：与旧帧并行常发，分页下界（`hasMore`）与旧 `sessions` 帧同源。
+	// 旧 `sessions` 帧已停发：会话行（一条会话一行）是历史列表的唯一帧，
+	// 分页下界 `hasMore` 仍由历史行分页记账给出。
 	emitUniversalShadowSessionRows(host, engine, { hasMore: frame.hasMore });
 }
 
@@ -149,7 +149,6 @@ export async function pushUniversalSessionsForCwd(
 ): Promise<void> {
 	try {
 		const frame = historyRowsFor(host, targetCwd, sessionConversations(host, targetCwd));
-		sendSessionList(host, targetCwd, frame);
 		emitUniversalShadowSessionRows(host, engine, { project: targetCwd, hasMore: frame.hasMore });
 	} catch {
 		host.notice(
@@ -160,11 +159,7 @@ export async function pushUniversalSessionsForCwd(
 	}
 }
 
-function sendSessionList(host: SessionListHost, targetCwd: string, frame: HistoryRowsPage): void {
-	host.send({ type: "sessions", sessions: frame.rows, cwd: targetCwd, hasMore: frame.hasMore });
-}
-
-/** 这一轮历史行：返回的就是会发出去的那一页（截断 + `hasMore` 与记账同源）。 */
+/** 这一轮历史行：返回的就是这一页的记账（截断 + `hasMore` 供 `session_rows` 使用）。 */
 function historyRowsFor(host: SessionListHost, targetCwd: string, allList: UniversalConversation[]): HistoryRowsPage {
 	for (const c of allList) host.sessionCwdById().set(c.id, targetCwd);
 	const sources: HistoryRowSource[] = allList

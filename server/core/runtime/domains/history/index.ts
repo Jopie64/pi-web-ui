@@ -7,14 +7,7 @@ export {
 	sessionListLimitOf,
 	type SessionListLimits,
 } from "./limit.js";
-export {
-	buildSessionsFrame,
-	refreshSessions,
-	sessionSummaryOf,
-	type RefreshSessionsInput,
-	type RefreshSessionsResult,
-	type SessionsFrameInput,
-} from "./frame.js";
+export { refreshSessions, sessionSummaryOf, type RefreshSessionsInput, type RefreshSessionsResult } from "./frame.js";
 export {
 	projectTranscriptEntries,
 	projectTranscriptText,

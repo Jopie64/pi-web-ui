@@ -175,6 +175,8 @@ export class SessionDirectory {
 	private readonly stores = new Map<string, UniversalSessionStore>();
 	/** 最近一帧 `conversations`（按引擎）：只放内存，供运行态判定（强制删除先中止等）。 */
 	private readonly runningByEngine = new Map<EngineId, Map<string, ConversationSummary>>();
+	/** 最近一帧 `session_rows` 的运行态账（按引擎）：行 id / 地址 ↔ cwd/title/isStreaming，只放内存。 */
+	private readonly runningRowsByEngine = new Map<EngineId, Map<string, ConversationSummary>>();
 
 	constructor(options: SessionDirectoryOptions) {
 		this.dataDir = options.dataDir;
@@ -364,6 +366,34 @@ export class SessionDirectory {
 		this.runningByEngine.set(engine, new Map(conversations.map((conv) => [conv.id, conv])));
 	}
 
+	/**
+	 * 记一帧某引擎的 `session_rows`（运行态只放内存，不落盘）：旧 `sessions` 帧退场后，
+	 * broker 用它喂运行态账；行 id / `handleId` / 转录地址都能被 `findRunningConversation` 命中。
+	 */
+	noteSessionRows(engine: EngineId, rows: readonly SessionRow[]): void {
+		let map = this.runningRowsByEngine.get(engine);
+		if (!map) {
+			map = new Map();
+			this.runningRowsByEngine.set(engine, map);
+		}
+		for (const row of rows) {
+			const conv: ConversationSummary = {
+				id: row.key.id,
+				title: row.title,
+				cwd: row.project,
+				messageCount: row.messageCount,
+				isStreaming: row.activity?.streaming === true,
+				isSubagent: Boolean(row.lineage?.parent),
+				sessionId: row.key.id,
+				...(row.address ? { sessionFile: row.address } : {}),
+			};
+			map.set(row.key.id, conv);
+			if (row.handleId && row.handleId !== row.key.id) {
+				map.set(row.handleId, { ...conv, id: row.handleId });
+			}
+		}
+	}
+
 	/** 按路径 / 会话 id 找正在跑的对话（强制删除前先中止；非强制删除据此判「还在流式就别动」）。 */
 	findRunningConversation(
 		pathOrId: string,
@@ -371,17 +401,20 @@ export class SessionDirectory {
 	): { engine: EngineId; conv: ConversationSummary } | undefined {
 		const normPath = normalizePathKey(pathOrId);
 		const normId = (pathOrId ?? "").trim().toLowerCase();
-		for (const [eng, map] of this.runningByEngine) {
-			if (engine && eng !== engine) continue;
-			for (const conv of map.values()) {
-				const matchPath = conv.sessionFile ? normalizePathKey(conv.sessionFile) === normPath : false;
-				const matchId =
-					conv.id.trim().toLowerCase() === normId ||
-					(conv.sessionId ? conv.sessionId.trim().toLowerCase() === normId : false);
-				if (matchPath || matchId) return { engine: eng, conv };
+		const lookup = (maps: Map<EngineId, Map<string, ConversationSummary>>) => {
+			for (const [eng, map] of maps) {
+				if (engine && eng !== engine) continue;
+				for (const conv of map.values()) {
+					const matchPath = conv.sessionFile ? normalizePathKey(conv.sessionFile) === normPath : false;
+					const matchId =
+						conv.id.trim().toLowerCase() === normId ||
+						(conv.sessionId ? conv.sessionId.trim().toLowerCase() === normId : false);
+					if (matchPath || matchId) return { engine: eng, conv };
+				}
 			}
-		}
-		return undefined;
+			return undefined;
+		};
+		return lookup(this.runningByEngine) ?? lookup(this.runningRowsByEngine);
 	}
 
 	private async piRecordsForProject(
@@ -455,14 +488,6 @@ interface StoredConversations {
 	elsewhere?: ElsewhereRunning[];
 }
 
-interface StoredSessions {
-	engine: EngineId;
-	cwdKey: string;
-	cwd?: string;
-	sessions: SessionSummary[];
-	hasMore?: boolean;
-}
-
 interface StoredSessionRows {
 	engine: EngineId;
 	project: string;
@@ -474,7 +499,6 @@ export class SessionFrameView {
 	private readonly allEngines: readonly EngineId[];
 	private readonly conversationsByEngine = new Map<EngineId, StoredConversations>();
 	private readonly projectsByEngine = new Map<EngineId, ProjectSummary[]>();
-	private readonly sessionsByKey = new Map<string, StoredSessions>();
 	/** 会话行（`session_rows`，新行帧）：按项目归一化键 → 每引擎最近一帧，跨引擎合并后再下发。 */
 	private readonly sessionRowsByProject = new Map<string, Map<EngineId, StoredSessionRows>>();
 	/** 行帧同时带的跨端运行列表 / 活动对话 id：同样按引擎记最近一帧。 */
@@ -572,92 +596,6 @@ export class SessionFrameView {
 		}
 	}
 
-	hasSessions(engine: EngineId, cwdKey: string): boolean {
-		return this.sessionsByKey.has(`${engine}:${cwdKey}`);
-	}
-
-	hasSessionsForCwd(cwdKey: string): boolean {
-		for (const entry of this.sessionsByKey.values()) if (entry.cwdKey === cwdKey) return true;
-		return false;
-	}
-
-	recordSessions(
-		engine: EngineId,
-		cwdKey: string,
-		cwd: string | undefined,
-		sessions: SessionSummary[],
-		hasMore: boolean | undefined,
-	): void {
-		this.sessionsByKey.set(`${engine}:${cwdKey}`, {
-			engine,
-			cwdKey,
-			...(cwd ? { cwd } : {}),
-			sessions,
-			...(hasMore ? { hasMore: true } : {}),
-		});
-	}
-
-	/** 单条历史会话增量补丁（引擎 `session_patched` 帧）：更新缓存里那一行，没有就补一条。 */
-	patchSession(
-		engine: EngineId,
-		cwdKey: string,
-		patch: { path: string; name?: string; pinned?: boolean; session?: SessionSummary },
-	): void {
-		const key = `${engine}:${cwdKey}`;
-		const existing = this.sessionsByKey.get(key);
-		if (!existing) return;
-		const pathKey = normalizePathKey(patch.path);
-		let found = false;
-		const updated = existing.sessions.map((s) => {
-			if (normalizePathKey(s.path) !== pathKey) return s;
-			found = true;
-			return {
-				...s,
-				...(patch.name !== undefined ? { name: patch.name, displayName: patch.name } : {}),
-				...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
-			};
-		});
-		if (!found && patch.session) updated.unshift({ ...patch.session, engine });
-		this.sessionsByKey.set(key, { ...existing, sessions: updated });
-	}
-
-	/** 删掉一条会话：把它从各引擎缓存的历史列表里摘掉（引擎会给 `owner` 就只看那个引擎）。 */
-	pruneSessionPath(path: string, engine?: EngineId): void {
-		const pathKey = normalizePathKey(path);
-		if (!pathKey) return;
-		for (const [k, entry] of this.sessionsByKey) {
-			if (engine && entry.engine !== engine) continue;
-			const filtered = entry.sessions.filter((s) => normalizePathKey(s.path) !== pathKey);
-			if (filtered.length !== entry.sessions.length) {
-				this.sessionsByKey.set(k, { ...entry, sessions: filtered });
-			}
-		}
-	}
-
-	clearProjectSessions(cwdKey: string): void {
-		for (const [k, entry] of this.sessionsByKey) {
-			if (entry.cwdKey === cwdKey) this.sessionsByKey.set(k, { ...entry, sessions: [], hasMore: false });
-		}
-	}
-
-	/** 合并指定项目下的多引擎历史会话列表（置顶优先，其次最近活动降序）。 */
-	mergedSessions(cwdKey: string, cwd?: string): { sessions: SessionSummary[]; hasMore: boolean; cwd?: string } {
-		const sessions: SessionSummary[] = [];
-		let hasMore = false;
-		let resolvedCwd = cwd;
-		for (const entry of this.sessionsByKey.values()) {
-			if (entry.cwdKey !== cwdKey) continue;
-			if (!resolvedCwd && entry.cwd) resolvedCwd = entry.cwd;
-			if (entry.hasMore) hasMore = true;
-			sessions.push(...entry.sessions);
-		}
-		sessions.sort((a, b) => {
-			if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
-			return (b.modified ?? 0) - (a.modified ?? 0);
-		});
-		return { sessions, hasMore, cwd: resolvedCwd };
-	}
-
 	/** 记某引擎某项目最近一帧 `session_rows`（一条会话一行；key 自带 engine，跨引擎不会撞）。 */
 	recordSessionRows(
 		engine: EngineId,
@@ -749,7 +687,6 @@ export class SessionFrameView {
 	clear(): void {
 		this.conversationsByEngine.clear();
 		this.projectsByEngine.clear();
-		this.sessionsByKey.clear();
 		this.sessionRowsByProject.clear();
 		this.sessionElsewhereByEngine.clear();
 		this.sessionActiveIdByEngine.clear();

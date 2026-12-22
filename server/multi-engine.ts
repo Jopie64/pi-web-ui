@@ -8,8 +8,8 @@ import type {
 	ConversationSummary,
 	EngineId,
 	ServerMessage,
+	SessionRow,
 	SessionSearchResult,
-	SessionSummary,
 } from "../shared/protocol.js";
 
 const CLI_OVERLAY_FRAME_TYPES = new Set<ServerMessage["type"]>([
@@ -81,9 +81,14 @@ export class MultiEngineBroker {
 	private readonly frames: SessionFrameView;
 	private readonly convEngineMap = new Map<string, EngineId>();
 	private readonly sessionEngineMap = new Map<string, EngineId>();
+	/** 由 `session_rows` 写进 `convEngineMap` 的 id：`conversations` 帧刷新时不跟着被清掉。 */
+	private readonly sessionRowConvIds = new Set<string>();
 	private readonly needsFullSnapshot = new Set<EngineId>();
 	private readonly nativeCliConvIds = new Set<string>();
 	private readonly nativeCliSessionKeys = new Set<string>();
+	/** native CLI 路由条目的归属范围（`engine:projectKey`），按帧更新时只剔除同范围旧条目。 */
+	private readonly nativeCliConvOwners = new Map<string, string>();
+	private readonly nativeCliSessionOwners = new Map<string, string>();
 	private readonly requestedProjectPaths = new Set<string>();
 	private readonly pendingSearches = new Map<number, PendingSearch>();
 	private readonly pendingHandoffs = new Map<EngineId, string>();
@@ -208,15 +213,27 @@ export class MultiEngineBroker {
 			});
 			this.options.sessionDirectory?.noteConversations(engine, tagged);
 			for (const [id, owner] of this.convEngineMap.entries()) {
-				if (owner === engine) this.convEngineMap.delete(id);
+				if (owner === engine && !this.sessionRowConvIds.has(id)) this.convEngineMap.delete(id);
 			}
+			// `conversations` 帧仍保留既有行为（暂不退场）；行归属由 `session_rows` 主导。
 			for (const c of tagged) {
 				this.convEngineMap.set(c.id, engine);
 			}
 			if (engine === "pi") {
-				this.nativeCliConvIds.clear();
+				const convScope = "conversations:pi";
+				const liveIds = new Set<string>();
 				for (const c of tagged) {
-					if (c.nativeCli) this.nativeCliConvIds.add(c.id);
+					if (c.nativeCli) liveIds.add(c.id);
+				}
+				for (const [id, owner] of this.nativeCliConvOwners) {
+					if (owner === convScope && !liveIds.has(id)) {
+						this.nativeCliConvIds.delete(id);
+						this.nativeCliConvOwners.delete(id);
+					}
+				}
+				for (const id of liveIds) {
+					this.nativeCliConvIds.add(id);
+					if (!this.nativeCliConvOwners.has(id)) this.nativeCliConvOwners.set(id, convScope);
 				}
 			}
 			this.emitMergedConversations();
@@ -235,29 +252,7 @@ export class MultiEngineBroker {
 			return;
 		}
 		if (msg.type === "sessions") {
-			const activeCs = this.getActiveSession();
-			const rawCwd = msg.cwd ?? this.attached.get(engine)?.cs?.cwd ?? activeCs?.cwd;
-			const cwdKey = normalizePathKey(rawCwd);
-			if (engine !== this.activeEngine && msg.sessions.length === 0 && !this.frames.hasSessions(engine, cwdKey)) {
-				return;
-			}
-			const tagged: SessionSummary[] = msg.sessions.map((s) => ({ ...s, engine }));
-			this.frames.recordSessions(engine, cwdKey, rawCwd, tagged, msg.hasMore);
-			for (const s of tagged) {
-				const pathKey = normalizePathKey(s.path);
-				if (pathKey) this.sessionEngineMap.set(pathKey, engine);
-				if (s.sessionId) this.sessionEngineMap.set(s.sessionId, engine);
-				if (engine === "pi") {
-					if (s.nativeCli) {
-						if (pathKey) this.nativeCliSessionKeys.add(pathKey);
-						if (s.sessionId) this.nativeCliSessionKeys.add(s.sessionId);
-					} else {
-						if (pathKey) this.nativeCliSessionKeys.delete(pathKey);
-						if (s.sessionId) this.nativeCliSessionKeys.delete(s.sessionId);
-					}
-				}
-			}
-			this.emitMergedSessions(cwdKey, rawCwd);
+			// 旧 `sessions` 帧已退场：引擎侧不再发送，万一有残留也不往客户端透明转发。
 			return;
 		}
 		if (msg.type === "session_rows") {
@@ -265,17 +260,13 @@ export class MultiEngineBroker {
 				...(msg.elsewhere !== undefined ? { elsewhere: msg.elsewhere } : {}),
 				...(msg.activeId !== undefined ? { activeId: msg.activeId } : {}),
 			});
+			this.recordSessionRowsRouting(engine, msg.project, msg.rows);
+			this.options.sessionDirectory?.noteSessionRows(engine, msg.rows);
 			this.emitMergedSessionRows(msg.project);
 			return;
 		}
 		if (msg.type === "session_patched") {
-			const cwdKey = normalizePathKey(msg.cwd);
-			this.frames.patchSession(engine, cwdKey, {
-				path: msg.path,
-				...(msg.name !== undefined ? { name: msg.name } : {}),
-				...(msg.pinned !== undefined ? { pinned: msg.pinned } : {}),
-				...(msg.session ? { session: msg.session } : {}),
-			});
+			// 旧 `sessions` 缓存已删：只保留向客户端的事件转发（客户端已按无操作处理）。
 			this.options.send({
 				...msg,
 				...(msg.session ? { session: { ...msg.session, engine } } : {}),
@@ -358,6 +349,61 @@ export class MultiEngineBroker {
 		});
 	}
 
+	/**
+	 * `session_rows` 是 broker 引擎归属路由的新来源：
+	 * - `convEngineMap`：对话 id（`handleId ?? key.id`）与 `key.id` → 引擎；
+	 * - `sessionEngineMap`：转录地址归一化路径与 `key.id` → 引擎；
+	 * - `nativeCliConvIds` / `nativeCliSessionKeys`：带 `badges.nativeCliLive` / `nativeCli` 的行进入，
+	 *   同范围（引擎 + 项目）帧更新时剔除旧条目。
+	 */
+	private recordSessionRowsRouting(engine: EngineId, project: string, rows: readonly SessionRow[]): void {
+		const scope = `${engine}:${normalizePathKey(project)}`;
+		const liveConvIds = new Set<string>();
+		const cliSessionKeys = new Set<string>();
+		for (const row of rows) {
+			const owner = row.key.engine || engine;
+			const rowId = row.key.id;
+			const convId = row.handleId ?? rowId;
+			this.convEngineMap.set(rowId, owner);
+			this.convEngineMap.set(convId, owner);
+			this.sessionRowConvIds.add(rowId);
+			this.sessionRowConvIds.add(convId);
+			const addressKey = normalizePathKey(row.address);
+			if (addressKey) this.sessionEngineMap.set(addressKey, owner);
+			this.sessionEngineMap.set(rowId, owner);
+			const live = Boolean(row.badges?.nativeCliLive);
+			const cli = live || Boolean(row.badges?.nativeCli);
+			if (live) {
+				liveConvIds.add(rowId);
+				liveConvIds.add(convId);
+			}
+			if (cli) {
+				if (addressKey) cliSessionKeys.add(addressKey);
+				if (rowId) cliSessionKeys.add(rowId);
+			}
+		}
+		for (const [id, owner] of this.nativeCliConvOwners) {
+			if (owner === scope && !liveConvIds.has(id)) {
+				this.nativeCliConvIds.delete(id);
+				this.nativeCliConvOwners.delete(id);
+			}
+		}
+		for (const [key, owner] of this.nativeCliSessionOwners) {
+			if (owner === scope && !cliSessionKeys.has(key)) {
+				this.nativeCliSessionKeys.delete(key);
+				this.nativeCliSessionOwners.delete(key);
+			}
+		}
+		for (const id of liveConvIds) {
+			this.nativeCliConvIds.add(id);
+			this.nativeCliConvOwners.set(id, scope);
+		}
+		for (const key of cliSessionKeys) {
+			this.nativeCliSessionKeys.add(key);
+			this.nativeCliSessionOwners.set(key, scope);
+		}
+	}
+
 	private emitMergedProjects(): void {
 		this.options.send({ type: "projects", projects: this.frames.mergedProjects() });
 	}
@@ -384,16 +430,6 @@ export class MultiEngineBroker {
 			query: pending.query,
 			ok: pending.anyOk || merged.length > 0,
 			results: merged,
-		});
-	}
-
-	private emitMergedSessions(cwdKey: string, cwd?: string): void {
-		const { sessions: merged, hasMore, cwd: resolvedCwd } = this.frames.mergedSessions(cwdKey, cwd);
-		this.options.send({
-			type: "sessions",
-			sessions: merged,
-			...(resolvedCwd ? { cwd: resolvedCwd } : {}),
-			...(hasMore ? { hasMore: true } : {}),
 		});
 	}
 
@@ -648,7 +684,6 @@ export class MultiEngineBroker {
 			const owner = this.resolveSessionEngine(msg.path, undefined, explicitEngine);
 			if (msg.type === "delete_session") {
 				const pruneSessionsCache = () => {
-					this.frames.pruneSessionPath(msg.path, owner);
 					for (const projectKey of this.frames.pruneSessionRows(msg.path, owner)) {
 						this.emitMergedSessionRows(projectKey);
 					}
@@ -679,24 +714,7 @@ export class MultiEngineBroker {
 		if (msg.type === "list_sessions") {
 			if (msg.path) this.requestedProjectPaths.add(msg.path);
 			const activeCs = await this.ensureAttached(this.activeEngine);
-			const targetCwd = msg.path ?? activeCs.cwd;
-			// 跨引擎目录只当**预热缓存**发（`partial: true`）：它读盘得到当前能看到的历史，
-			// 而答案仍是随后各引擎真扫描得到的那一帧。客户端拿到 `partial` 只拿来填空，不算「已答复」，
-			// 否则一份不全的答案就会终止等待与重试（#1132）。
-			if (this.options.sessionDirectory && targetCwd) {
-				const cwdKey = normalizePathKey(targetCwd);
-				if (!this.frames.hasSessionsForCwd(cwdKey)) {
-					const indexed = await this.options.sessionDirectory.listSessions(targetCwd, msg.limit);
-					if (indexed.sessions.length > 0) {
-						this.options.send({
-							type: "sessions",
-							sessions: indexed.sessions,
-							cwd: targetCwd,
-							partial: true,
-						});
-					}
-				}
-			}
+			// 旧 `sessions` 预热帧（`partial: true`）已删：答案只由各引擎真扫描后发的 `session_rows` 给出。
 			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
 			const targets = Array.from(this.attached.entries())
 				.map(([engine, entry]) => ({ engine, cs: entry.cs }))
@@ -784,7 +802,6 @@ export class MultiEngineBroker {
 		if (msg.type === "delete_project_sessions") {
 			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
 			const knownEngines = (await this.options.sessionDirectory?.knownEnginesForProject(msg.path)) ?? [];
-			this.frames.clearProjectSessions(normalizePathKey(msg.path));
 			this.frames.clearProjectSessionRows(msg.path);
 			this.options.send({ type: "session_rows", project: msg.path, rows: [] });
 			for (const eng of knownEngines) {
@@ -830,6 +847,11 @@ export class MultiEngineBroker {
 		this.frames.clear();
 		this.convEngineMap.clear();
 		this.sessionEngineMap.clear();
+		this.sessionRowConvIds.clear();
+		this.nativeCliConvIds.clear();
+		this.nativeCliSessionKeys.clear();
+		this.nativeCliConvOwners.clear();
+		this.nativeCliSessionOwners.clear();
 		this.requestedProjectPaths.clear();
 		for (const pending of this.pendingSearches.values()) {
 			clearTimeout(pending.timer);

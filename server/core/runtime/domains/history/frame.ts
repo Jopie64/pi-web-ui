@@ -11,16 +11,6 @@ import { DEFAULT_CONV_TITLE } from "../../agent-formatters.js";
 import type { TransportPort } from "../../contracts/ports.js";
 import { scanHistory, type HistoryEntry } from "./list.js";
 
-export interface SessionsFrameInput {
-	/** 这一帧属于哪个项目目录（客户端据此丢弃过期的帧）。 */
-	cwd: string;
-	entries: readonly HistoryEntry[];
-	/** 还有没返回的会话（被 `limit` 截过）：帧里带 `hasMore: true`，客户端继续拿下一页。 */
-	hasMore?: boolean;
-	/** 钉子查询（按会话归属的 cwd + 转录路径）：给了才写 `pinned`，不给就不编造。 */
-	isPinned?(cwd: string, sessionFile: string): boolean;
-}
-
 export interface RefreshSessionsInput {
 	/** 扫哪个目录（`HistoryRoots.resolveFor().root`）。 */
 	root: string;
@@ -33,11 +23,9 @@ export interface RefreshSessionsInput {
 	limit?: number;
 	/** 按 mtime 看前 N 条之外多看几条（前 N 条里 cwd 对不上的条目才不会被当成「就是这些了」）。 */
 	scanOverscan?: number;
-	/** 钉子查询（`client-state` 按会话归属 cwd 记账）；缺省 = 帧里不带 `pinned`。 */
-	isPinned?(cwd: string, sessionFile: string): boolean;
 	/**
-	 * 出帧前最后一次裁决（缺省 = 总是发）：同一项目并发扫盘时，新扫描已经把答案发出去，
-	 * 旧扫描后到的帧就不能再覆盖（否则行集合/标题/条数会跟着后到的早晚抖）。
+	 * 通过前最后一次裁决（缺省 = 总是通过）：同一项目并发扫盘时，新扫描已经把答案交出去，
+	 * 旧扫描后到的结果就不能再覆盖（否则行集合/标题/条数会跟着后到的早晚抖）。
 	 */
 	isCurrent?(): boolean;
 }
@@ -52,9 +40,12 @@ export interface RefreshSessionsResult {
 	 * 一个字都不能发 —— 那条判断只能由这里做，别让每个调用点自己记得（`list.ts` 的 `skipped` 单源）。
 	 */
 	skipped: boolean;
-	/** 真把帧发出去了（调用方据此决定要不要记账 / 哪些结果还算数）。 */
+	/**
+	 * 本轮扫描结果有效且可交付（未 skipped、通道未关、被 `isCurrent` 放行）。
+	 * 旧 `sessions` 帧已停发；调用方据此决定要不要发 `session_rows` 与代次记账。
+	 */
 	sent: boolean;
-	/** 还有没发出来的行（被 `limit` 截过；`session_rows` 的 `hasMore` 与 `sessions` 帧同源）。 */
+	/** 还有没交出来的行（被 `limit` 截过；`session_rows` 的 `hasMore` 与之一脉相承）。 */
 	hasMore: boolean;
 }
 
@@ -88,16 +79,10 @@ export function sessionSummaryOf(
 	};
 }
 
-export function buildSessionsFrame(input: SessionsFrameInput): ServerMessage {
-	return {
-		type: "sessions",
-		sessions: input.entries.map((entry) => sessionSummaryOf(entry, input.isPinned)),
-		cwd: input.cwd,
-		...(input.hasMore ? { hasMore: true } : {}),
-	};
-}
-
-/** 扫一遍项目会话目录就推一帧 `sessions`：通道已关时不发，但照样把状态交回去。 */
+/**
+ * 扫一遍项目会话目录并交回本轮结果：旧 `sessions` 帧已停发，调用方据 `sent` / `entries` /
+ * `hasMore` 发 `session_rows`；通道已关 / 被更新扫描顶掉 / 读不到目录时 `sent=false`，状态照样交回。
+ */
 export async function refreshSessions(input: RefreshSessionsInput): Promise<RefreshSessionsResult> {
 	const scanned = await scanHistory({
 		root: input.root,
@@ -106,21 +91,12 @@ export async function refreshSessions(input: RefreshSessionsInput): Promise<Refr
 		...(input.scanOverscan !== undefined ? { scanOverscan: input.scanOverscan } : {}),
 		...(input.matchCwd ? { matchCwd: input.matchCwd } : {}),
 	});
-	// 读不到 ≠ 没有：`skipped` 轮次不发帧，让客户端按「超时 / 重试」处理（未知状态必须能重来）。
-	// `isCurrent`：并发扫盘的旧帧不能覆盖新帧（缺省总是发）。
+	// 读不到 ≠ 没有：`skipped` 轮次不可交付（`entries` 是「未知」不是空历史），
+	// 让调用方按「超时 / 重试」处理（未知状态必须能重来）。
+	// `isCurrent`：并发扫盘的旧结果不能覆盖新结果（缺省总是通过）。
 	const sent = !scanned.skipped && !input.transport.isClosed() && (input.isCurrent?.() ?? true);
 	// `hasMore` 只能用「过滤后、截断前」的总数：`states` 也含不属于本项目的条目。
 	const hasMore = scanned.entries.length < scanned.total;
-	if (sent) {
-		input.transport.send(
-			buildSessionsFrame({
-				cwd: input.cwd,
-				entries: scanned.entries,
-				hasMore,
-				...(input.isPinned ? { isPinned: input.isPinned } : {}),
-			}),
-		);
-	}
 	return { entries: scanned.entries, states: scanned.states, skipped: scanned.skipped, sent, hasMore };
 }
 

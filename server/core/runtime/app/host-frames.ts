@@ -48,14 +48,13 @@ export function buildClientFrames(opts: {
 			// 按 mtime 看前 N 条之外多看几条：前 N 条里 cwd 对不上的条目才不会被当成「就是这些了」。
 			scanOverscan: 4,
 			isCurrent: () => runtime.shouldDeliverSessionFrame(targetCwd, generation),
-			...pinned,
 		});
 		const scanState = runtime.historyState();
 		for (const [file, state] of result.states) scanState.set(file, state);
 		// `skipped` = 读不到目录；`!sent` = 通道关了 / 被更新的扫描顶掉。两种都没帧。
 		if (!result.sent) return;
 		runtime.noteSessionFrameDelivered(targetCwd, generation);
-		// 会话行（设计稿 §5）：一条会话一行，与旧帧并行常发。
+		// 会话行（设计稿 §5）：停发旧 `sessions` 帧后，这是历史列表的唯一帧。
 		emitPiShadowSessionRows({
 			transport,
 			cwd: targetCwd,
