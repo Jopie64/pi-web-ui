@@ -650,9 +650,7 @@ export function WorkspaceShell({
 									}
 									conversations={chat.conversations}
 									elsewhere={chat.elsewhere}
-									sessions={chat.sessions}
 									projects={chat.projects}
-									projectSessions={chat.projectSessions}
 									sessionRows={chat.sessionRows}
 									engine={chat.engine}
 									connectionEpoch={chat.connectionEpoch}

@@ -780,3 +780,11 @@ P3 的 idle LRU 之前只在通用引擎席位落地（`server/universal/residen
 | **测试**       | `server/session-directory.test.ts` +3（行帧合并排序/`hasMore` 取或、`pruneSessionRows` 按地址/id 摘行、`clear`）、`server/session-frame.test.ts` +1（`hasMore` 透传）、`server/universal/session-rows.test.ts` +1（目标项目 + 内存对话过滤 + `hasMore`）、`web/src/state/chat/reducer/sessions.test.ts` 更新 + 乐观删会话/删项目清行、新增 `web/src/features/sidebar/session-rows-split.test.ts`（2 例） |
 
 **验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（104 文件 / 512 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v74）。
+
+### 5.23 旧帧退场 · 第 2 步（侧栏与删项目未读不再读旧 `sessions` 帧）
+
+- `useSidebarLayout` 的历史行改名确认：`sessionName(path)` 从旧 `sessions`/`projectSessions` 改查 `sessionRows`（按 `rowAddress(row) === path` 找行，取 `displayName || title`）；`LeftPanelProps` 删除 `sessions` / `projectSessions` 两个整帧 props，`WorkspaceShell` 不再传。
+- `send.ts` 的 `delete_project_sessions` 清未读：行来源从 `currentChat.sessions + projectSessions` 改为 `sessionRows` 里 `row.project === targetKey` 的行（`rowAddress(row)` 作为未读键）。
+- 侧栏侧（`LeftPanel` / `useProjectTree` / `useSidebarLayout` / `useSessionListRequests`）对旧 `sessions` / `projectSessions` / `projectSessionsHasMore` / `projectSessionsPartial` 的读取全部归零；旧帧仍存在于协议与缓存层（下一步迁通知/改名/项目元数据后整帧删除）。
+
+**验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（104 文件 / 512 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v74）。

@@ -17,9 +17,10 @@ import type {
 	PluginPanelGroup,
 	PluginPanelItem,
 	ProjectSummary,
-	SessionSummary,
+	SessionRowsFrame,
 } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
+import { rowAddress } from "../session-row-view";
 import { UiEntryMenuAnchor } from "../../../ui-entry-menu";
 import { useFloatingPanel } from "../../../use-floating-panel";
 import {
@@ -40,8 +41,7 @@ export function useSidebarLayout({
 	uiPluginRunning,
 	onPluginRunningAction,
 	renderPluginSectionBody,
-	sessions,
-	projectSessions,
+	sessionRows,
 	conversations,
 	projects,
 	panelSend,
@@ -51,8 +51,8 @@ export function useSidebarLayout({
 	uiPluginRunning?: PluginPanelGroup[];
 	onPluginRunningAction?: (group: PluginPanelGroup, item: PluginPanelItem) => void;
 	renderPluginSectionBody?: (entry: UiSlotEntry) => ReactNode;
-	sessions: SessionSummary[];
-	projectSessions?: Record<string, SessionSummary[]>;
+	/** 会话行帧（按项目）：历史行改名的确认判据只认它（旧 `sessions` 帧不再参与侧栏）。 */
+	sessionRows?: Record<string, SessionRowsFrame>;
 	conversations: ConversationSummary[];
 	projects: ProjectSummary[];
 	panelSend: (
@@ -134,12 +134,11 @@ export function useSidebarLayout({
 			const next = { ...prev };
 			let changed = false;
 			const sessionName = (path: string): string | undefined => {
-				const hit =
-					sessions.find((s) => s.path === path) ??
-					Object.values(projectSessions ?? {})
-						.flat()
-						.find((s) => s.path === path);
-				return hit?.name;
+				for (const frame of Object.values(sessionRows ?? {})) {
+					const hit = frame.rows.find((row) => rowAddress(row) === path);
+					if (hit) return hit.displayName || hit.title;
+				}
+				return undefined;
 			};
 			for (const k of keys) {
 				const conv = conversations.find((c) => c.id === k);
@@ -154,7 +153,7 @@ export function useSidebarLayout({
 			}
 			return changed ? next : prev;
 		});
-	}, [sessions, projectSessions, conversations, projects]);
+	}, [sessionRows, conversations, projects]);
 
 	const [collapseProjects] = useCollapsed(LS_COLLAPSE_PROJECTS, false);
 	const [pluginCollapsed, togglePluginCollapsed] = usePluginSectionCollapse();

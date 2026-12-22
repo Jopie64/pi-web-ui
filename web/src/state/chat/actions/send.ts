@@ -5,7 +5,8 @@ import { recordUserPrompt } from "../../../conversation-order";
 import type { QuestionSource } from "../../../pending-question";
 import { attachIntentCwd, noteSent, type PendingCwd } from "../../../pending-workspace";
 import { clearConversationUnread } from "../../../unread-conversations";
-import { isSessionMatchingProject, normalizeSessionPathKey } from "../session-cache";
+import { normalizeSessionPathKey } from "../session-cache";
+import { rowAddress } from "../../../features/sidebar/session-row-view";
 import type { ClientMessage } from "../../../types";
 import type { NavigationOps } from "../navigation-ops/ops";
 import { clearCachedProject, markProjectRemoved, unmarkProjectRemoved } from "../project-removal";
@@ -106,12 +107,17 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 	}
 	if (msg.type === "delete_project_sessions" && msg.path) {
 		// 项目内所有会话的未读一起清：这些行删除后不会再出现，留着就是永久残留。
-		const doomed = [
-			...currentChat.sessions,
-			...(currentChat.projectSessions?.[normalizeSessionPathKey(msg.path)] ?? []),
-		];
-		for (const session of doomed) {
-			if (isSessionMatchingProject(session, msg.path)) clearConversationUnread(session.path);
+		// 行来源只认会话行帧（`session_rows`），不再读旧 `sessions` / `projectSessions`。
+		const targetKey = normalizeSessionPathKey(msg.path);
+		const cleared = new Set<string>();
+		for (const frame of Object.values(currentChat.sessionRows ?? {})) {
+			for (const row of frame.rows) {
+				if (normalizeSessionPathKey(row.project) !== targetKey) continue;
+				const key = rowAddress(row);
+				if (cleared.has(key)) continue;
+				cleared.add(key);
+				clearConversationUnread(key);
+			}
 		}
 		dispatch({ type: "optimistic_delete_project_sessions", cwd: msg.path });
 	}

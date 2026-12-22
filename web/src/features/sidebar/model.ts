@@ -9,9 +9,7 @@ import type {
 	PluginPanelGroup,
 	PluginPanelItem,
 	ProjectSummary,
-	SessionRow,
 	SessionRowsFrame,
-	SessionSummary,
 } from "../../types";
 import type { UiSlotEntry } from "../../ui-slots";
 import { matchesUnreadKeys } from "../../unread-conversations";
@@ -21,14 +19,12 @@ export interface LeftPanelProps {
 	sessionFile: string | null;
 	conversations: ConversationSummary[];
 	elsewhere: ElsewhereRunning[];
-	sessions: SessionSummary[];
 	projects: ProjectSummary[];
 	activeConversationId: string;
 	sharedConversationOwner?: string;
 	activeGroupId?: string | null;
 	/** 当前对话绑定的 Bot（私聊）；用来高亮左栏「智能体」区的那一行。 */
 	activeBotId?: string | null;
-	projectSessions?: Record<string, SessionSummary[]>;
 	/** 会话行（`session_rows` 帧，按项目归一化键）：侧栏唯一行数据源（行 + 分页下界）。 */
 	sessionRows?: Record<string, SessionRowsFrame>;
 	engine?: string;
