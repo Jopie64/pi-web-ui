@@ -150,6 +150,8 @@
 		"fetch:bash": "node scripts/fetch-bash.mjs"
 	},
 	"dependencies": {
+		"@earendil-works/pi-ai": "^1.8.0",
+		"@earendil-works/pi-codemode": "^1.8.0",
 		"@earendil-works/pi-mcp": "^1.4.0",
 		"compression": "^1.8.2",
 		"croner": "^11.1.0",

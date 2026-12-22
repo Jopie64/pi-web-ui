@@ -5,11 +5,22 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { npmCall, runCollect } from "./npm-cli.mjs";
+import { checkWorkspaceRuntimeDeps } from "./npm-manifest.mjs";
 import { normalizeNpmTarball, inspectNpmTarball } from "./npm-tarball.mjs";
 
 const REQUIRED_BUILD_OUTPUTS = ["dist/server/index.js", "dist/server/resolve-global-sdk.js", "web/dist/index.html"];
 
 export class PackageError extends Error {}
+
+/** 工作区包（keel-engine）的运行时依赖必须已经写进根 package.json，否则装完全局必然 ERR_MODULE_NOT_FOUND（#1228）。 */
+function assertWorkspaceRuntimeDeps(root) {
+	const { missing } = checkWorkspaceRuntimeDeps(root);
+	if (missing.length) {
+		throw new PackageError(
+			`根 package.json 缺 keel-engine 的运行时依赖声明：${missing.join("、")}（见 keel-engine/package.json）`,
+		);
+	}
+}
 
 /** 没构建就打包，会静默发出「缺 dist 的包」；宁可在包成之前拦下。 */
 function assertBuildOutputs(root) {
@@ -57,6 +68,7 @@ function writeAtomic(file, buffer) {
  * @returns {Promise<{ file: string, filename: string, size: number, changes: { name: string, from: number, to: number }[], inspection: ReturnType<typeof inspectNpmTarball> }>}
  */
 export async function packAndNormalize({ root, destination }) {
+	assertWorkspaceRuntimeDeps(root);
 	assertBuildOutputs(root);
 	if (destination) mkdirSync(destination, { recursive: true });
 	const argv = ["pack", "--json"];

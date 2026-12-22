@@ -6,6 +6,7 @@
 //     （tar/mode-fix.js: (mode | 0o600) & ~0o22），所以「仓库里 chmod +x」在 Windows 上不生效。
 // 结论：发布前直接改写 tarball 条目头（连校验和一起重算），让产物自己声明可执行，
 // 而不是指望安装器的 fixBin 时机。这里同时提供 inspect：拿线上/候选 tarball 就能复查这件事。
+import { builtinModules } from "node:module";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 const BLOCK = 512;
@@ -170,8 +171,57 @@ export function normalizeNpmTarball(tarball) {
 	};
 }
 
+/** 合法 npm 包名（把模板字符串里的句子挡掉；`foo` 这类真名字仍由「未声明依赖」报错兜底）。 */
+const PACKAGE_NAME = /^(?:@[a-z0-9-~][a-z0-9-~._]*\/)?[a-z0-9-~][a-z0-9-~._]*$/;
+const BUILTINS = new Set(builtinModules);
+
+/** 去掉块注释与整行注释（避免注释里的示例 import 被当成真依赖；不碰字符串里的 http://）。 */
+function stripComments(source) {
+	return source.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/^\s*\/\/.*$/gm, " ");
+}
+
 /**
- * 复查一个「即将发布 / 已经发布」的 tarball：声明的 bin 必须存在、有 shebang、权限 0755。
+ * 从一段 JS 文本里收**裸包**导入（静态 `import ... from` / `export ... from`、副作用 import、
+ * 动态 `import()`、`require()`）。相对路径、绝对路径、`node:` 与 Node 内置模块不算依赖。
+ * 导出给测试：tarball 扫描与单测共用同一份解析口径。
+ */
+export function bareRuntimeImports(source) {
+	const text = stripComments(source);
+	const specs = new Set();
+	const take = (spec) => {
+		if (!spec || spec.startsWith(".") || spec.startsWith("/") || spec.startsWith("#") || spec.startsWith("node:"))
+			return;
+		const name = spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0];
+		if (BUILTINS.has(name) || !PACKAGE_NAME.test(name)) return;
+		specs.add(name);
+	};
+	for (const match of text.matchAll(/(?:^|[;}\n])[ \t]*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']/gm))
+		take(match[1]);
+	for (const match of text.matchAll(/(?:^|[;}\n])[ \t]*import\s*["']([^"']+)["']/gm)) take(match[1]);
+	for (const match of text.matchAll(/\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/g)) take(match[1]);
+	return specs;
+}
+
+/**
+ * 包里 `dist/**` 的 JS 导入了、但 package.json 运行时依赖没声明的包（发布后必 ERR_MODULE_NOT_FOUND）。
+ * 返回 `[{ name, sample }]`（sample = 第一个用到它的包内路径）。
+ */
+export function undeclaredDistImports(pkg, distFiles) {
+	const declared = new Set(
+		["dependencies", "optionalDependencies", "peerDependencies"].flatMap((field) => Object.keys(pkg?.[field] ?? {})),
+	);
+	const missing = new Map();
+	for (const [name, source] of distFiles) {
+		for (const spec of bareRuntimeImports(source)) {
+			if (!declared.has(spec) && !missing.has(spec)) missing.set(spec, name);
+		}
+	}
+	return [...missing].map(([name, sample]) => ({ name, sample }));
+}
+
+/**
+ * 复查一个「即将发布 / 已经发布」的 tarball：声明的 bin 必须存在、有 shebang、权限 0755；
+ * 并且 dist/ 里的裸包 import 必须在 package.json 的运行时依赖里声明（#1228）。
  * 只看包内 package.json，不看工作区 —— 要检的是用户实际拿到的那份。
  */
 export function inspectNpmTarball(tarball) {
@@ -186,6 +236,18 @@ export function inspectNpmTarball(tarball) {
 	if (!manifest) problems.add("包里没有 package/package.json");
 	else {
 		const pkg = JSON.parse(buffer.subarray(manifest.dataStart, manifest.dataEnd).toString("utf8"));
+		const distFiles = [];
+		for (const entry of entries) {
+			if (entry.type !== FILE_TYPE) continue;
+			if (!entry.name.startsWith("package/dist/") || !/\.(?:js|mjs)$/.test(entry.name)) continue;
+			distFiles.push([
+				entry.name.replace(/^package\//, ""),
+				buffer.subarray(entry.dataStart, entry.dataEnd).toString("utf8"),
+			]);
+		}
+		for (const { name, sample } of undeclaredDistImports(pkg, distFiles)) {
+			problems.add(`dist 里导入了未声明的运行时依赖 "${name}"（${sample}）：装完启动必然 ERR_MODULE_NOT_FOUND`);
+		}
 		const declared = typeof pkg.bin === "string" ? { [pkg.name]: pkg.bin } : (pkg.bin ?? {});
 		for (const [command, target] of Object.entries(declared)) {
 			const path = String(target).replace(/^\.?\//, "");
