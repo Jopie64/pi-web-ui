@@ -50,15 +50,15 @@ shared（协议类型 + 纯函数） ← server ← web
 
 ## 4. 数据与持久化
 
-| 数据       | 位置                                                                                | 读写方   |
-| ---------- | ----------------------------------------------------------------------------------- | -------- |
-| 会话转录   | `~/.keel/keel-sessions/<sessionId>.jsonl`（引擎格式，追加写）                       | 引擎     |
-| 统一会话   | `~/.keel/universal-sessions/<engine>/<projectHash>/<uconvId>.json`                  | 统一索引 |
-| 侧栏索引   | `~/.keel/unified-sessions/index.json`（**启动时加载进内存**，磁盘手改要重启才生效） | server   |
-| 输入框草稿 | `~/.keel/composer-drafts.db`（按会话持久化，切工作区不丢）                          | server   |
-| 客户端状态 | `client-state.json` / localStorage（主题、快捷键、最近会话缓存）                    | web      |
-| 附件       | 数据目录 `attachments/`、`files/`，消息里只存 `/files/...` URL                      | server   |
-| 配置       | 环境变量（`server/env-registry.ts` 是注册表，表在 [env-vars.md](./env-vars.md)）    | 全端     |
+| 数据       | 位置                                                                                      | 读写方                                         |
+| ---------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| 会话转录   | `~/.keel/keel-sessions/<sessionId>.jsonl`（引擎格式，追加写）                             | 引擎                                           |
+| 统一会话   | `~/.keel/universal-sessions/<engine>/<projectHash>/<uconvId>.json`                        | 引擎（读写）/ `SessionDirectory`（冷启动直读） |
+| 会话目录   | 不落盘：`server/session-directory.ts` 冷启动直读引擎存储（通用引擎 mtime 缓存 + pi 转录） | server（`SessionDirectory`）                   |
+| 输入框草稿 | `~/.keel/composer-drafts.db`（按会话持久化，切工作区不丢）                                | server                                         |
+| 客户端状态 | `client-state.json` / localStorage（主题、快捷键、最近会话缓存）                          | web                                            |
+| 附件       | 数据目录 `attachments/`、`files/`，消息里只存 `/files/...` URL                            | server                                         |
+| 配置       | 环境变量（`server/env-registry.ts` 是注册表，表在 [env-vars.md](./env-vars.md)）          | 全端                                           |
 
 ## 5. 新增功能检查清单
 

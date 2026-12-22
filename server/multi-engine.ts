@@ -2,20 +2,11 @@ import { isNativeCliEngineId } from "./engine-catalog.js";
 import { buildEngineHandoffPrompt, extractHandoffSource } from "./engine-handoff.js";
 import type { DispatchSession, EngineService } from "./engine-service.js";
 import { deleteSessionWithLifecycle } from "./session-lifecycle.js";
-import type { SessionDirectory } from "./session-directory.js";
-import {
-	mergeConversationsList,
-	mergeProjectsList,
-	mergeSearchResults,
-	mergeSessionsList,
-	type StoredConversations,
-	type StoredSessions,
-} from "./multi-engine-merge.js";
+import { SessionFrameView, type SessionDirectory, mergeSessionSearchResults } from "./session-directory.js";
 import type {
 	ClientMessage,
 	ConversationSummary,
 	EngineId,
-	ProjectSummary,
 	ServerMessage,
 	SessionSearchResult,
 	SessionSummary,
@@ -86,9 +77,8 @@ export class MultiEngineBroker {
 	private switchSeq = 0;
 	private bgMountPromise: Promise<void> | null = null;
 	private readonly attached = new Map<EngineId, AttachedEngine>();
-	private readonly conversationsByEngine = new Map<EngineId, StoredConversations>();
-	private readonly projectsByEngine = new Map<EngineId, ProjectSummary[]>();
-	private readonly sessionsByKey = new Map<string, StoredSessions>();
+	/** 会话帧的按引擎聚合与合并投影全在 `SessionFrameView`（broker 只管路由与生命周期，不缓存整份帧）。 */
+	private readonly frames: SessionFrameView;
 	private readonly convEngineMap = new Map<string, EngineId>();
 	private readonly sessionEngineMap = new Map<string, EngineId>();
 	private readonly needsFullSnapshot = new Set<EngineId>();
@@ -101,6 +91,7 @@ export class MultiEngineBroker {
 
 	constructor(private readonly options: MultiEngineBrokerOptions) {
 		this.activeEngine = options.initialEngine;
+		this.frames = new SessionFrameView(options.allEngines);
 	}
 
 	getActiveEngine(): EngineId {
@@ -204,13 +195,13 @@ export class MultiEngineBroker {
 				engine !== this.activeEngine &&
 				msg.conversations.length === 0 &&
 				!(msg.elsewhere && msg.elsewhere.length > 0) &&
-				!this.conversationsByEngine.has(engine)
+				!this.frames.hasConversations(engine)
 			) {
 				return;
 			}
 			const tagged: ConversationSummary[] = msg.conversations.map((c) => ({ ...c, engine }));
 			const taggedElsewhere = (msg.elsewhere ?? []).map((w) => ({ ...w, engine }));
-			this.conversationsByEngine.set(engine, {
+			this.frames.recordConversations(engine, {
 				conversations: tagged,
 				activeId: msg.activeId,
 				...(taggedElsewhere.length > 0 ? { elsewhere: taggedElsewhere } : {}),
@@ -233,11 +224,11 @@ export class MultiEngineBroker {
 		}
 		if (msg.type === "projects") {
 			const fg = this.foregroundEngine();
-			if (engine !== fg && msg.projects.length === 0 && !this.projectsByEngine.has(engine)) {
+			if (engine !== fg && msg.projects.length === 0 && !this.frames.hasProjects(engine)) {
 				return;
 			}
-			this.projectsByEngine.set(engine, msg.projects);
-			if (engine !== fg && !this.projectsByEngine.has(fg)) {
+			this.frames.recordProjects(engine, msg.projects);
+			if (engine !== fg && !this.frames.hasProjects(fg)) {
 				return;
 			}
 			this.emitMergedProjects();
@@ -247,18 +238,11 @@ export class MultiEngineBroker {
 			const activeCs = this.getActiveSession();
 			const rawCwd = msg.cwd ?? this.attached.get(engine)?.cs?.cwd ?? activeCs?.cwd;
 			const cwdKey = normalizePathKey(rawCwd);
-			const key = `${engine}:${cwdKey}`;
-			if (engine !== this.activeEngine && msg.sessions.length === 0 && !this.sessionsByKey.has(key)) {
+			if (engine !== this.activeEngine && msg.sessions.length === 0 && !this.frames.hasSessions(engine, cwdKey)) {
 				return;
 			}
 			const tagged: SessionSummary[] = msg.sessions.map((s) => ({ ...s, engine }));
-			this.sessionsByKey.set(key, {
-				engine,
-				cwdKey,
-				...(rawCwd ? { cwd: rawCwd } : {}),
-				sessions: tagged,
-				...(msg.hasMore ? { hasMore: true } : {}),
-			});
+			this.frames.recordSessions(engine, cwdKey, rawCwd, tagged, msg.hasMore);
 			for (const s of tagged) {
 				const pathKey = normalizePathKey(s.path);
 				if (pathKey) this.sessionEngineMap.set(pathKey, engine);
@@ -278,25 +262,12 @@ export class MultiEngineBroker {
 		}
 		if (msg.type === "session_patched") {
 			const cwdKey = normalizePathKey(msg.cwd);
-			const key = `${engine}:${cwdKey}`;
-			const pathKey = normalizePathKey(msg.path);
-			const existing = this.sessionsByKey.get(key);
-			if (existing) {
-				let found = false;
-				const updated = existing.sessions.map((s) => {
-					if (normalizePathKey(s.path) !== pathKey) return s;
-					found = true;
-					return {
-						...s,
-						...(msg.name !== undefined ? { name: msg.name, displayName: msg.name } : {}),
-						...(msg.pinned !== undefined ? { pinned: msg.pinned } : {}),
-					};
-				});
-				if (!found && msg.session) {
-					updated.unshift({ ...msg.session, engine });
-				}
-				this.sessionsByKey.set(key, { ...existing, sessions: updated });
-			}
+			this.frames.patchSession(engine, cwdKey, {
+				path: msg.path,
+				...(msg.name !== undefined ? { name: msg.name } : {}),
+				...(msg.pinned !== undefined ? { pinned: msg.pinned } : {}),
+				...(msg.session ? { session: msg.session } : {}),
+			});
 			this.options.send({
 				...msg,
 				...(msg.session ? { session: { ...msg.session, engine } } : {}),
@@ -353,13 +324,14 @@ export class MultiEngineBroker {
 	}
 
 	private emitMergedConversations(): void {
-		const { conversations: merged, elsewhere } = mergeConversationsList(
-			this.options.allEngines,
-			this.conversationsByEngine,
-		);
-		const activeId = this.cliOverlayActive
-			? (this.conversationsByEngine.get("pi")?.activeId ?? "")
-			: (this.conversationsByEngine.get(this.activeEngine)?.activeId ?? "");
+		const {
+			conversations: merged,
+			elsewhere,
+			activeId,
+		} = this.frames.mergedConversations({
+			activeEngine: this.activeEngine,
+			cliOverlay: this.cliOverlayActive,
+		});
 		this.options.send({
 			type: "conversations",
 			conversations: merged,
@@ -369,8 +341,7 @@ export class MultiEngineBroker {
 	}
 
 	private emitMergedProjects(): void {
-		const merged = mergeProjectsList(this.projectsByEngine);
-		this.options.send({ type: "projects", projects: merged });
+		this.options.send({ type: "projects", projects: this.frames.mergedProjects() });
 	}
 
 	private async flushPendingSearch(reqId: number): Promise<void> {
@@ -382,7 +353,7 @@ export class MultiEngineBroker {
 		const indexed = this.options.sessionDirectory
 			? await this.options.sessionDirectory.searchSessions(pending.query)
 			: [];
-		const merged = mergeSearchResults(pending.results, indexed, this.activeEngine);
+		const merged = mergeSessionSearchResults(pending.results, indexed, this.activeEngine);
 		for (const item of merged) {
 			if (!item.engine) continue;
 			const pathKey = normalizePathKey(item.path);
@@ -399,7 +370,7 @@ export class MultiEngineBroker {
 	}
 
 	private emitMergedSessions(cwdKey: string, cwd?: string): void {
-		const { sessions: merged, hasMore, cwd: resolvedCwd } = mergeSessionsList(this.sessionsByKey, cwdKey, cwd);
+		const { sessions: merged, hasMore, cwd: resolvedCwd } = this.frames.mergedSessions(cwdKey, cwd);
 		this.options.send({
 			type: "sessions",
 			sessions: merged,
@@ -658,17 +629,7 @@ export class MultiEngineBroker {
 			const explicitEngine = msg.type === "delete_session" ? msg.engine : undefined;
 			const owner = this.resolveSessionEngine(msg.path, undefined, explicitEngine);
 			if (msg.type === "delete_session") {
-				const pruneSessionsCache = () => {
-					const pathKey = normalizePathKey(msg.path);
-					if (!pathKey) return;
-					for (const [k, entry] of this.sessionsByKey) {
-						if (owner && entry.engine !== owner) continue;
-						const filtered = entry.sessions.filter((s) => normalizePathKey(s.path) !== pathKey);
-						if (filtered.length !== entry.sessions.length) {
-							this.sessionsByKey.set(k, { ...entry, sessions: filtered });
-						}
-					}
-				};
+				const pruneSessionsCache = () => this.frames.pruneSessionPath(msg.path, owner);
 				if (msg.force) {
 					const targetEngine = owner ?? this.activeEngine;
 					const cs = await this.ensureAttached(targetEngine);
@@ -701,14 +662,7 @@ export class MultiEngineBroker {
 			// 否则一份不全的答案就会终止等待与重试（#1132）。
 			if (this.options.sessionDirectory && targetCwd) {
 				const cwdKey = normalizePathKey(targetCwd);
-				let hasCached = false;
-				for (const entry of this.sessionsByKey.values()) {
-					if (entry.cwdKey === cwdKey) {
-						hasCached = true;
-						break;
-					}
-				}
-				if (!hasCached) {
+				if (!this.frames.hasSessionsForCwd(cwdKey)) {
 					const indexed = await this.options.sessionDirectory.listSessions(targetCwd, msg.limit);
 					if (indexed.sessions.length > 0) {
 						this.options.send({
@@ -795,12 +749,7 @@ export class MultiEngineBroker {
 		if (msg.type === "remove_project") {
 			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
 			const targetKey = normalizePathKey(msg.path);
-			for (const [eng, list] of this.projectsByEngine) {
-				this.projectsByEngine.set(
-					eng,
-					list.filter((p) => normalizePathKey(p.path) !== targetKey),
-				);
-			}
+			this.frames.removeProject(targetKey);
 			const activeCs = await this.ensureAttached(this.activeEngine);
 			for (const entry of this.attached.values()) {
 				if (entry.engine !== this.activeEngine && entry.cs) {
@@ -812,12 +761,7 @@ export class MultiEngineBroker {
 		if (msg.type === "delete_project_sessions") {
 			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
 			const knownEngines = (await this.options.sessionDirectory?.knownEnginesForProject(msg.path)) ?? [];
-			const targetCwdKey = normalizePathKey(msg.path);
-			for (const [k, entry] of this.sessionsByKey) {
-				if (entry.cwdKey === targetCwdKey) {
-					this.sessionsByKey.set(k, { ...entry, sessions: [], hasMore: false });
-				}
-			}
+			this.frames.clearProjectSessions(normalizePathKey(msg.path));
 			for (const eng of knownEngines) {
 				if (!this.attached.has(eng) && eng !== this.activeEngine) {
 					try {
@@ -838,17 +782,7 @@ export class MultiEngineBroker {
 			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
 			const targetKey = normalizePathKey(msg.path);
 			const trimmedName = msg.name.trim();
-			for (const [eng, list] of this.projectsByEngine) {
-				this.projectsByEngine.set(
-					eng,
-					list.map((p) => {
-						if (normalizePathKey(p.path) !== targetKey) return p;
-						if (trimmedName) return { ...p, name: trimmedName };
-						const { name: _removed, ...rest } = p;
-						return rest;
-					}),
-				);
-			}
+			this.frames.renameProject(targetKey, trimmedName);
 			const activeCs = await this.ensureAttached(effectiveEngine);
 			for (const entry of this.attached.values()) {
 				if (entry.engine !== effectiveEngine && entry.cs?.renameProject) {
@@ -868,9 +802,7 @@ export class MultiEngineBroker {
 			} catch {}
 		}
 		this.attached.clear();
-		this.conversationsByEngine.clear();
-		this.projectsByEngine.clear();
-		this.sessionsByKey.clear();
+		this.frames.clear();
 		this.convEngineMap.clear();
 		this.sessionEngineMap.clear();
 		this.requestedProjectPaths.clear();

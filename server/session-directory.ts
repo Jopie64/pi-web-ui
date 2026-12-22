@@ -16,7 +16,14 @@
 import { existsSync, readdirSync, type Dirent } from "node:fs";
 import { promises as fsPromises } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
-import type { ConversationSummary, EngineId, SessionSearchResult, SessionSummary } from "../shared/protocol.js";
+import type {
+	ConversationSummary,
+	ElsewhereRunning,
+	EngineId,
+	ProjectSummary,
+	SessionSearchResult,
+	SessionSummary,
+} from "../shared/protocol.js";
 import { isDefaultConversationTitle, sessionKeyOf } from "../shared/session.js";
 import { HistoryRoots } from "./core/runtime/app/history-roots.js";
 import { scanHistory, type HistoryEntry } from "./core/runtime/domains/history/list.js";
@@ -434,4 +441,233 @@ export class SessionDirectory {
 		};
 		return roots.some((root) => check(root, 2));
 	}
+}
+
+/**
+ * 一个连接的会话帧聚合（原 `multi-engine-merge.ts` 的四个 `merge*` + broker 的三个帧缓存）：
+ * 按引擎记最近一帧 `conversations` / `projects` / `sessions`，合并投影由这里算好，
+ * `MultiEngineBroker` 只管路由与生命周期，不再自己持有整份帧。
+ */
+interface StoredConversations {
+	conversations: ConversationSummary[];
+	activeId: string;
+	elsewhere?: ElsewhereRunning[];
+}
+
+interface StoredSessions {
+	engine: EngineId;
+	cwdKey: string;
+	cwd?: string;
+	sessions: SessionSummary[];
+	hasMore?: boolean;
+}
+
+export class SessionFrameView {
+	private readonly allEngines: readonly EngineId[];
+	private readonly conversationsByEngine = new Map<EngineId, StoredConversations>();
+	private readonly projectsByEngine = new Map<EngineId, ProjectSummary[]>();
+	private readonly sessionsByKey = new Map<string, StoredSessions>();
+
+	constructor(allEngines: readonly EngineId[]) {
+		this.allEngines = allEngines;
+	}
+
+	hasConversations(engine: EngineId): boolean {
+		return this.conversationsByEngine.has(engine);
+	}
+
+	recordConversations(engine: EngineId, frame: StoredConversations): void {
+		this.conversationsByEngine.set(engine, frame);
+	}
+
+	/** 合并所有引擎的运行中对话（置顶优先，其次最近活动降序）与 `activeId`。 */
+	mergedConversations(overlay: { activeEngine: EngineId; cliOverlay: boolean }): {
+		conversations: ConversationSummary[];
+		elsewhere: ElsewhereRunning[];
+		activeId: string;
+	} {
+		const conversations: ConversationSummary[] = [];
+		const elsewhere: ElsewhereRunning[] = [];
+		for (const engine of this.allEngines) {
+			const stored = this.conversationsByEngine.get(engine);
+			if (!stored) continue;
+			conversations.push(...stored.conversations);
+			if (stored.elsewhere) elsewhere.push(...stored.elsewhere);
+		}
+		conversations.sort((a, b) => {
+			if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+			return (b.modified ?? 0) - (a.modified ?? 0);
+		});
+		const activeId = overlay.cliOverlay
+			? (this.conversationsByEngine.get("pi")?.activeId ?? "")
+			: (this.conversationsByEngine.get(overlay.activeEngine)?.activeId ?? "");
+		return { conversations, elsewhere, activeId };
+	}
+
+	hasProjects(engine: EngineId): boolean {
+		return this.projectsByEngine.has(engine);
+	}
+
+	recordProjects(engine: EngineId, projects: ProjectSummary[]): void {
+		this.projectsByEngine.set(engine, projects);
+	}
+
+	/** 合并各引擎的项目列表：同路径取最近 `lastUsed` 与已有的名称 / 沙盒元数据。 */
+	mergedProjects(): ProjectSummary[] {
+		const byPath = new Map<string, ProjectSummary>();
+		for (const list of this.projectsByEngine.values()) {
+			for (const p of list) {
+				const key = normalizePathKey(p.path);
+				if (!key) continue;
+				const prev = byPath.get(key);
+				if (!prev) {
+					byPath.set(key, p);
+				} else {
+					byPath.set(key, {
+						path: prev.path || p.path,
+						lastUsed: Math.max(prev.lastUsed ?? 0, p.lastUsed ?? 0),
+						...(prev.name || p.name ? { name: prev.name ?? p.name } : {}),
+						...(prev.sandbox || p.sandbox ? { sandbox: prev.sandbox ?? p.sandbox } : {}),
+					});
+				}
+			}
+		}
+		return Array.from(byPath.values()).sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
+	}
+
+	/** 改名：按项目路径改各引擎缓存里的名称（空 = 去掉名称回退路径展示）。 */
+	renameProject(cwdKey: string, name: string): void {
+		for (const [eng, list] of this.projectsByEngine) {
+			this.projectsByEngine.set(
+				eng,
+				list.map((p) => {
+					if (normalizePathKey(p.path) !== cwdKey) return p;
+					if (name) return { ...p, name };
+					const { name: _removed, ...rest } = p;
+					return rest;
+				}),
+			);
+		}
+	}
+
+	removeProject(cwdKey: string): void {
+		for (const [eng, list] of this.projectsByEngine) {
+			this.projectsByEngine.set(
+				eng,
+				list.filter((p) => normalizePathKey(p.path) !== cwdKey),
+			);
+		}
+	}
+
+	hasSessions(engine: EngineId, cwdKey: string): boolean {
+		return this.sessionsByKey.has(`${engine}:${cwdKey}`);
+	}
+
+	hasSessionsForCwd(cwdKey: string): boolean {
+		for (const entry of this.sessionsByKey.values()) if (entry.cwdKey === cwdKey) return true;
+		return false;
+	}
+
+	recordSessions(
+		engine: EngineId,
+		cwdKey: string,
+		cwd: string | undefined,
+		sessions: SessionSummary[],
+		hasMore: boolean | undefined,
+	): void {
+		this.sessionsByKey.set(`${engine}:${cwdKey}`, {
+			engine,
+			cwdKey,
+			...(cwd ? { cwd } : {}),
+			sessions,
+			...(hasMore ? { hasMore: true } : {}),
+		});
+	}
+
+	/** 单条历史会话增量补丁（引擎 `session_patched` 帧）：更新缓存里那一行，没有就补一条。 */
+	patchSession(
+		engine: EngineId,
+		cwdKey: string,
+		patch: { path: string; name?: string; pinned?: boolean; session?: SessionSummary },
+	): void {
+		const key = `${engine}:${cwdKey}`;
+		const existing = this.sessionsByKey.get(key);
+		if (!existing) return;
+		const pathKey = normalizePathKey(patch.path);
+		let found = false;
+		const updated = existing.sessions.map((s) => {
+			if (normalizePathKey(s.path) !== pathKey) return s;
+			found = true;
+			return {
+				...s,
+				...(patch.name !== undefined ? { name: patch.name, displayName: patch.name } : {}),
+				...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
+			};
+		});
+		if (!found && patch.session) updated.unshift({ ...patch.session, engine });
+		this.sessionsByKey.set(key, { ...existing, sessions: updated });
+	}
+
+	/** 删掉一条会话：把它从各引擎缓存的历史列表里摘掉（引擎会给 `owner` 就只看那个引擎）。 */
+	pruneSessionPath(path: string, engine?: EngineId): void {
+		const pathKey = normalizePathKey(path);
+		if (!pathKey) return;
+		for (const [k, entry] of this.sessionsByKey) {
+			if (engine && entry.engine !== engine) continue;
+			const filtered = entry.sessions.filter((s) => normalizePathKey(s.path) !== pathKey);
+			if (filtered.length !== entry.sessions.length) {
+				this.sessionsByKey.set(k, { ...entry, sessions: filtered });
+			}
+		}
+	}
+
+	clearProjectSessions(cwdKey: string): void {
+		for (const [k, entry] of this.sessionsByKey) {
+			if (entry.cwdKey === cwdKey) this.sessionsByKey.set(k, { ...entry, sessions: [], hasMore: false });
+		}
+	}
+
+	/** 合并指定项目下的多引擎历史会话列表（置顶优先，其次最近活动降序）。 */
+	mergedSessions(cwdKey: string, cwd?: string): { sessions: SessionSummary[]; hasMore: boolean; cwd?: string } {
+		const sessions: SessionSummary[] = [];
+		let hasMore = false;
+		let resolvedCwd = cwd;
+		for (const entry of this.sessionsByKey.values()) {
+			if (entry.cwdKey !== cwdKey) continue;
+			if (!resolvedCwd && entry.cwd) resolvedCwd = entry.cwd;
+			if (entry.hasMore) hasMore = true;
+			sessions.push(...entry.sessions);
+		}
+		sessions.sort((a, b) => {
+			if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+			return (b.modified ?? 0) - (a.modified ?? 0);
+		});
+		return { sessions, hasMore, cwd: resolvedCwd };
+	}
+
+	clear(): void {
+		this.conversationsByEngine.clear();
+		this.projectsByEngine.clear();
+		this.sessionsByKey.clear();
+	}
+}
+
+/** 合并实时搜索结果与跨引擎目录检索结果：去重并保留带锚点的结果。 */
+export function mergeSessionSearchResults(
+	liveResults: readonly SessionSearchResult[],
+	indexedResults: readonly SessionSearchResult[],
+	fallbackEngine: EngineId,
+): SessionSearchResult[] {
+	const deduped = new Map<string, SessionSearchResult>();
+	const pushResult = (item: SessionSearchResult) => {
+		const eng = item.engine ?? fallbackEngine;
+		const key = `${eng}:${normalizePathKey(item.path) || item.sessionId || item.path}`;
+		const prev = deduped.get(key);
+		if (!prev || (item.anchors.length > 0 && prev.anchors.length === 0)) {
+			deduped.set(key, { ...item, engine: eng });
+		}
+	};
+	for (const r of liveResults) pushResult(r);
+	for (const r of indexedResults) pushResult(r);
+	return Array.from(deduped.values()).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
 }

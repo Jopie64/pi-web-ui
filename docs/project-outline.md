@@ -46,6 +46,7 @@
 | 终端 UI                         | `web/src/components/TerminalPanel.tsx`、`TermXterm.tsx`                                           |
 | 侧栏排序                        | `web/src/conversation-order.ts`                                                                   |
 | 会话行（一条会话一行）          | `server/session-index.ts`（目录单源）、`server/session-frame.ts`（唯一出帧）、`shared/session.ts` |
+| 跨引擎会话目录                  | `server/session-directory.ts`（无落盘索引；冷启动直读引擎存储 + `SessionFrameView` 帧聚合）       |
 | 会话驻留 / 租约 / 自动淘汰      | `server/residency.ts`、`server/universal/resident-eviction.ts`（席位巡检）                        |
 | 子代理血缘（父子边）            | `server/lineage.ts`                                                                               |
 | i18n                            | `web/src/i18n/catalog.ts`                                                                         |

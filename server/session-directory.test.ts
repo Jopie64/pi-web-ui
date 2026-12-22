@@ -2,7 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { SessionDirectory, type HistoryRootResolver } from "./session-directory.js";
+import {
+	mergeSessionSearchResults,
+	SessionDirectory,
+	SessionFrameView,
+	type HistoryRootResolver,
+} from "./session-directory.js";
+import type { ConversationSummary, ProjectSummary, SessionSearchResult, SessionSummary } from "../shared/protocol.js";
 import { UniversalSessionStore } from "./universal/session-store.js";
 import type { UniversalConversation } from "./universal/universal-types.js";
 
@@ -166,5 +172,125 @@ describe("SessionDirectory（跨引擎冷启动目录，无落盘 index.json）"
 		]);
 		expect(directory.findRunningConversation("uconv-xyz", "claude")?.conv.id).toBe("UConv-XYZ");
 		expect(directory.findRunningConversation("uconv-xyz", "codex")).toBeUndefined();
+	});
+});
+
+describe("SessionFrameView（会话帧聚合：原 merge* + broker 帧缓存）", () => {
+	const convo = (id: string, over: Partial<ConversationSummary> = {}): ConversationSummary => ({
+		id,
+		title: id,
+		cwd: "/repo/app",
+		messageCount: 1,
+		isStreaming: false,
+		isSubagent: false,
+		...over,
+	});
+	const summary = (path: string, over: Partial<SessionSummary> = {}): SessionSummary => ({
+		path,
+		firstMessage: path,
+		messageCount: 1,
+		modified: 1_000,
+		...over,
+	});
+
+	it("conversations：跨引擎合并 + 置顶优先 + elsewhere 汇总 + activeId 跟随当前引擎", () => {
+		const view = new SessionFrameView(["pi", "claude"]);
+		view.recordConversations("pi", {
+			conversations: [convo("a", { modified: 3_000 }), convo("b", { modified: 100, pinned: true })],
+			activeId: "a",
+			elsewhere: [{ id: "x", engine: "pi", cwd: "/repo/app", owner: "other" } as never],
+		});
+		view.recordConversations("claude", {
+			conversations: [convo("c", { modified: 2_000, engine: "claude" })],
+			activeId: "c",
+		});
+		const plain = view.mergedConversations({ activeEngine: "claude", cliOverlay: false });
+		expect(plain.conversations.map((c) => c.id)).toEqual(["b", "a", "c"]);
+		expect(plain.elsewhere).toHaveLength(1);
+		expect(plain.activeId).toBe("c");
+		const overlay = view.mergedConversations({ activeEngine: "claude", cliOverlay: true });
+		expect(overlay.activeId).toBe("a");
+	});
+
+	it("projects：同路径合并且取最近 lastUsed 与已有名称/沙盒；rename / remove 同步各引擎", () => {
+		const view = new SessionFrameView(["pi", "claude"]);
+		const p = (path: string, over: Partial<ProjectSummary> = {}): ProjectSummary => ({
+			path,
+			lastUsed: 1_000,
+			...over,
+		});
+		view.recordProjects("pi", [p("/repo/app", { lastUsed: 5_000, name: "应用" })]);
+		view.recordProjects("claude", [
+			p("/repo/app", {
+				lastUsed: 9_000,
+				sandbox: { id: "s", name: "s", path: "/tmp/s", ephemeral: false, createdAt: 0 },
+			}),
+			p("/repo/b", { lastUsed: 2_000 }),
+		]);
+		const merged = view.mergedProjects();
+		expect(merged.map((x) => x.path)).toEqual(["/repo/app", "/repo/b"]);
+		expect(merged[0]?.lastUsed).toBe(9_000);
+		expect(merged[0]?.name).toBe("应用");
+		expect(merged[0]?.sandbox?.id).toBe("s");
+
+		view.renameProject("/repo/b", "B 项目");
+		expect(view.mergedProjects().find((x) => x.path === "/repo/b")?.name).toBe("B 项目");
+		view.removeProject("/repo/b");
+		expect(view.mergedProjects().map((x) => x.path)).toEqual(["/repo/app"]);
+	});
+
+	it("sessions：按项目合并各引擎列表（置顶优先、最近活动降序、hasMore 取或）", () => {
+		const view = new SessionFrameView(["pi", "claude"]);
+		view.recordSessions("pi", "/repo/app", "/repo/app", [summary("/s/pi-old.jsonl", { modified: 1_000 })], undefined);
+		view.recordSessions(
+			"claude",
+			"/repo/app",
+			"/repo/app",
+			[summary("uconv-1", { modified: 3_000 }), summary("uconv-pin", { modified: 500, pinned: true })],
+			true,
+		);
+		const merged = view.mergedSessions("/repo/app", "/repo/app");
+		expect(merged.sessions.map((s) => s.path)).toEqual(["uconv-pin", "uconv-1", "/s/pi-old.jsonl"]);
+		expect(merged.hasMore).toBe(true);
+		expect(view.hasSessionsForCwd("/repo/app")).toBe(true);
+	});
+
+	it("sessions：session_patched 更新那一行，没有就补一条；prune / clearProjectSessions 生效", () => {
+		const view = new SessionFrameView(["pi", "claude"]);
+		view.recordSessions("pi", "/repo/app", "/repo/app", [summary("/s/a.jsonl", { name: "旧名" })], undefined);
+		view.patchSession("pi", "/repo/app", { path: "/s/a.jsonl", name: "新名", pinned: true });
+		expect(view.mergedSessions("/repo/app").sessions[0]).toMatchObject({ name: "新名", pinned: true });
+
+		view.patchSession("pi", "/repo/app", { path: "/s/b.jsonl", session: summary("/s/b.jsonl", { engine: "pi" }) });
+		expect(view.mergedSessions("/repo/app").sessions.map((s) => s.path)).toContain("/s/b.jsonl");
+
+		view.pruneSessionPath("/s/a.jsonl", "pi");
+		expect(view.mergedSessions("/repo/app").sessions.map((s) => s.path)).toEqual(["/s/b.jsonl"]);
+
+		view.clearProjectSessions("/repo/app");
+		expect(view.mergedSessions("/repo/app").sessions).toEqual([]);
+		expect(view.hasSessionsForCwd("/repo/app")).toBe(true);
+	});
+
+	it("mergeSessionSearchResults：按引擎+路径去重、带锚点的胜出、按最近活动降序", () => {
+		const r = (path: string, over: Partial<SessionSearchResult> = {}): SessionSearchResult => ({
+			path,
+			sessionId: path,
+			firstMessage: path,
+			messageCount: 1,
+			modified: 1_000,
+			anchors: [],
+			...over,
+		});
+		const merged = mergeSessionSearchResults(
+			[
+				r("/s/a.jsonl", { modified: 1_000, anchors: [{ role: "user", timestamp: 1 }] }),
+				r("uconv-1", { engine: "claude" }),
+			],
+			[r("/s/a.jsonl", { modified: 1_000 }), r("uconv-2", { engine: "claude", modified: 5_000 })],
+			"pi",
+		);
+		expect(merged.map((x) => x.path)).toEqual(["uconv-2", "/s/a.jsonl", "uconv-1"]);
+		expect(merged.find((x) => x.path === "/s/a.jsonl")?.anchors).toHaveLength(1);
 	});
 });

@@ -734,9 +734,19 @@ Row 组件 (props: SessionRow)
 
 **验收（已跑）**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（100 文件 / 481 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v73，已 bump）。
 
-**仍未做（P3 剩余 · 第二份真相清理）**
+**仍未做（P3 剩余 · 第二份真相清理）** → **已在 §5.20 完成**
 
-- `UnifiedSessionIndex`（`unified-sessions.ts` + `unified-sessions-bootstrap.ts` + 落盘 `unified-sessions/index.json`）→ 跨引擎 `SessionIndex`：冷启动直接从各引擎 store 列目录（不吃落盘索引）、路由 / 搜索兜底 / 改名置顶传播 / 运行态与未读记账换到新索引 + 运行态账本；
-- 删 `multi-engine-merge.ts` 四个 `merge*`（`mergeConversationsList` / `mergeProjectsList` / `mergeSessionsList` / `mergeSearchResults`）与 `MultiEngineBroker` 的每引擎帧缓存（`sessionsByKey` / `conversationsByEngine` / `projectsByEngine`）；
-- 验收：跨引擎冷启动列目录用例（不再依赖 `index.json`）；
-- （可选）pi 侧驻留清理：`shouldRetainOnDisplace` 为真而长期空闲的对话暂不自动淘汰（通用引擎席位已做）。
+### 5.20 P3 第二份真相清理（已完成 · `UnifiedSessionIndex` / 四个 `merge*` / 每引擎帧缓存）
+
+| 动作     | 落地                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **新增** | `server/session-directory.ts`：`SessionDirectory`（跨引擎会话目录，**无落盘索引**：冷启动直接读通用引擎 `UniversalSessionStore`（mtime 缓存）与 pi 转录扫描，合并/去重/排序归 `SessionIndex`；`listSessions` 按旧 merge 口径置顶优先 + 最近活动降序 + `hasMore`；`searchSessions` 跨引擎元数据检索；`resolveEngine`；`knownEnginesForProject`；运行态 `noteConversations` / `findRunningConversation` 只放内存）+ `SessionFrameView`（每连接按引擎记最近一帧 `conversations` / `projects` / `sessions`，合并投影在会话层算好）+ `mergeSessionSearchResults` |
+| **删除** | `server/unified-sessions.ts`（411 行，含落盘 `unified-sessions/index.json`、每引擎 running 缓存、未读落盘）、`server/unified-sessions-bootstrap.ts`、`server/unified-sessions.test.ts`、`server/multi-engine-merge.ts`（四个 `merge*` 并入 `SessionFrameView` / `mergeSessionSearchResults`）                                                                                                                                                                                                                                                               |
+| **改写** | `MultiEngineBroker`：删 `conversationsByEngine` / `projectsByEngine` / `sessionsByKey` 三个整帧缓存，改持一个 `SessionFrameView`；帧进来只调 `record*` / `patchSession`，出帧只读 `merged*`；删除 / 改名 / 置顶不再更新索引（只写会话存储，下一次读自然看到）；`server/session-lifecycle.ts`、`ws-gateway/{index,hello}.ts`、`server/index.ts` 注入 `sessionDirectory`                                                                                                                                                                                      |
+| **共用** | 通用引擎会话 → 目录条目映射抽成 `universalConversationRecord` / `crossProjectSubagentConversations`（`session_rows` 与跨引擎目录共用一份）；`UniversalSessionStore` 补 `listAllConversations()`（跨项目检索兜底，共用 mtime 缓存）                                                                                                                                                                                                                                                                                                                          |
+| **文档** | `docs/design-philosophy.md` §4 去掉落盘 `unified-sessions/index.json`；`docs/project-outline.md` 补 `session-directory.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+
+**验收（已跑）**
+
+- `server/session-directory.test.ts`（11 例）：跨引擎冷启动列目录（不依赖 `index.json`）/ 置顶排序与 limit+hasMore / 跨引擎检索 / `resolveEngine`（通用 id、pi 路径、pi uuid）/ `knownEnginesForProject` / 运行态大小写不敏感命中 / `SessionFrameView` 的 conversations、projects、sessions 合并与 patch/prune/clear / `mergeSessionSearchResults` 去重与锚点优先。
+- `npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run` + `npm run lint`（0 error）+ `npm run check:protocol`（v73）。
