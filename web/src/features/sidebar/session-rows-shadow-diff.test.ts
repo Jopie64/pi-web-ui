@@ -104,6 +104,24 @@ describe("session-rows-shadow-diff（flag 期间的客户端影子比对）", ()
 		expect(diffSessionRowModels(a, b).join("\n")).toContain("/proj/beta");
 	});
 
+	it("同一行字段不同（pinned / 子代理数）→ 报「字段不同」", () => {
+		const a = [entry({ open: ["c-1"], history: ["u-2"] })];
+		const b = [entry({ open: ["c-1"], history: ["u-2"] })];
+		// 改新侧打开行的 pinned
+		b[0].orderedBlocks[0].kind === "conversation" &&
+			((b[0].orderedBlocks[0] as { rows: { c: { pinned?: boolean } }[] }).rows[0].c.pinned = true);
+		expect(diffSessionRowModels(a, b).join("\n")).toContain("行 c-1 字段不同");
+	});
+
+	it("历史行的子代理数不同 → 报「字段不同」", () => {
+		const a = [entry({ history: ["u-2"] })];
+		const b = [entry({ history: ["u-2"] })];
+		(b[0].orderedBlocks[0].target as { subagentTotalCount?: number }).subagentTotalCount = 3;
+		const diffs = diffSessionRowModels(a, b).join("\n");
+		expect(diffs).toContain("行 u-2 字段不同");
+		expect(diffs).toContain("subagents=3");
+	});
+
 	it("renderedIdentitiesOf：打开行与历史行都认 sessionId（缺省退回主键）", () => {
 		const e = entry({ open: ["c-1"], history: ["u-2"] });
 		expect(renderedIdentitiesOf(e)).toEqual(["c-1", "u-2"]);

@@ -650,3 +650,14 @@ Row 组件 (props: SessionRow)
 **验收**：`npm run typecheck` + 全量 `npx vitest run`（101 文件 / 484 用例）+ `npm run lint` 通过。
 
 **下一步（P2，纯删）**：删 `ownsOpenRow` / `claimed` / `sessionLinkKeysOf` / `subagentKeyPath` / `attachHistorySubagentCounts` / `buildProjectBlocks` 分族 / `shared/conversation-rows.ts` / 过渡桥 / 影子比对 / flag / 旧行组件；`session_rows` 成为唯一行帧，`PROTOCOL_VERSION` 再升一版。
+
+### 5.14 影子比对加行级字段（已完成）
+
+`diffSessionRowModels` 除了「会话集合 + 项目头计数」，现在也比**每行的显示签名**（身份 → `title / pinned / streaming / question / count / subagents / depth`）：
+
+```
+[session-rows] 与旧路径不一致：
+项目 /proj/alpha: 行 u-2 字段不同（旧 title=修登录|pinned=false|count=42|subagents=0 / 新 …|subagents=3）
+```
+
+不比较顺序（`conversationOrder` 是全局单例，两次算模型会互相影响，严格比顺序会误报）。测试 9 例（新增 pinned 不同、子代理数不同两例）。
