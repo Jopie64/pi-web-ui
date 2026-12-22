@@ -72,6 +72,8 @@ describe("pi 影子会话行（P0/P1a）", () => {
 		expect(a.badges).toEqual({ channel: "qq" });
 		expect(a.persisted).toBe(true);
 		expect(a.resident).toBe(false);
+		// 地址是转录文件（不是身份）：给「在文件夹中显示 / 复制路径」这类 UI 用
+		expect(a.address).toBe(`/sessions/2026-12-20_${UUID_A}.jsonl`);
 		expect(b.pinned).toBe(false);
 		// 排序：editedAt 优先（a=900 > b=1000? b 无 editedAt 回落 modified=500）→ a 在前
 		expect(frame.rows.map((r) => r.key.id)).toEqual([UUID_A, UUID_B]);
@@ -157,6 +159,21 @@ describe("pi 影子会话行（P0/P1a）", () => {
 		});
 		const row = rowsOf(sent).rows[0];
 		expect(row.activity).toEqual({ streaming: true, pending: true, question: "" });
+	});
+
+	it("原生 CLI 会话带 nativeCli 徽标", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [
+				entry(UUID_A, {
+					nativeCli: { engine: "claude", command: "claude", args: [] } as unknown as HistoryEntry["nativeCli"],
+				}),
+			],
+			facts: [],
+		});
+		expect(rowsOf(sent).rows[0].badges).toEqual({ nativeCli: true });
 	});
 
 	it("通道已关 → 一帧都不发", () => {

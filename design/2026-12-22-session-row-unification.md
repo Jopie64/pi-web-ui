@@ -251,6 +251,7 @@ export interface SessionRow {
 	modified: number; // 最近活动（展示「多久没动静」）
 	editedAt?: number; // 用户创作时间：排序唯一键（R5）
 	pinned: boolean;
+	address?: string; // 引擎存储里的地址（pi = 转录文件路径）；不是身份，只给要真地址的 UI 用
 	persisted: boolean; // 盘上有转录；false = 纯内存草稿 / 一次性子代理
 	resident: boolean; // 在内存里（服务端淘汰 / 租约用；不下发成「打开」徽标，见 §2.8）
 	activity: {
@@ -576,6 +577,8 @@ Row 组件 (props: SessionRow)
 | `server/core/runtime/app/host-frames.ts`             | `pushSessionsFor` 无条件 `emitPiShadowSessionRows(...)`                                                                                       |
 | `server/env-registry.ts`                             | 删 `KEEL_SESSION_ROWS_SHADOW` 登记（不再是配置面）                                                                                            |
 | `server/universal/session-rows-shadow.test.ts`（新） | 通用引擎影子行 4 例：盘上/内存同一条只出一行 + `resident`、草稿行、`subagentParentId` 血缘与 `childCount`、`activity`（streaming / question） |
+
+**补充（P1b-2 第 1 步后续）**：`SessionRow.address`（pi = 转录文件路径，universal 省略——地址就是 `key.id`）进协议 + `SessionRecord` + `buildSessionRows`；pi 影子行带 `badges.nativeCli`。这是 UI 切换的前置：`SessionSummary.path` 那类「要真地址」的动作用 `address`，身份仍只认 `SessionKey`。
 
 `shadow: true` 仍保留在帧上（= 前端暂不渲染）；下一步 P1b-2 第 2 步把侧栏渲染切到 `sessionRows` 后去掉它。
 

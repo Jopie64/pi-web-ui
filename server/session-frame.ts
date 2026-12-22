@@ -52,6 +52,7 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 			modified: record.modified,
 			...(record.editedAt !== undefined ? { editedAt: record.editedAt } : {}),
 			pinned: Boolean(record.pinned),
+			...(record.address ? { address: record.address } : {}),
 			persisted: record.persisted,
 			resident: input.residency.has(record.key),
 			activity,

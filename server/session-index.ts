@@ -29,6 +29,8 @@ export interface SessionRecord {
 	parent?: SessionKey;
 	depth?: number;
 	badges?: SessionBadges;
+	/** 引擎存储里的地址（pi = 转录文件路径）；**不是**身份，只给要真地址的 UI 用。 */
+	address?: string;
 	/** `false` = 纯内存草稿（空白对话 / 一次性子代理），盘上没有。 */
 	persisted: boolean;
 }

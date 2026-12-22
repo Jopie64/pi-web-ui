@@ -57,6 +57,11 @@ export interface SessionRow {
 	/** 用户创作时间：排序唯一键（`web/src/conversation-order.ts`）；缺省回落 `modified`。 */
 	editedAt?: number;
 	pinned: boolean;
+	/**
+	 * 会话在引擎存储里的地址：pi = 转录文件路径（`.jsonl`）；universal 的地址就是 `key.id`（省略）。
+	 * 给「在文件夹中显示 / 复制路径 / 原生 CLI 终端绑定」这类要真地址的 UI 用；**不是**身份。
+	 */
+	address?: string;
 	/** 盘上有转录；`false` = 纯内存草稿（空白对话 / 一次性子代理）。 */
 	persisted: boolean;
 	/** 在内存里（有驱动 / 有租约）。服务端淘汰与租约用；不下发成「打开」徽标。 */

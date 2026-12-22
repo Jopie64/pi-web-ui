@@ -64,7 +64,15 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 			...(entry.editedAt !== undefined ? { editedAt: entry.editedAt } : {}),
 			...(input.isPinned?.(entry.cwd, entry.sessionFile) ? { pinned: true } : {}),
 			...(parent ? { parent: keyOf(parent), depth: entry.subagentDepth ?? 1 } : {}),
-			...(entry.channel ? { badges: { channel: entry.channel } } : {}),
+			...(entry.channel || entry.nativeCli
+				? {
+						badges: {
+							...(entry.channel ? { channel: entry.channel } : {}),
+							...(entry.nativeCli ? { nativeCli: true } : {}),
+						},
+					}
+				: {}),
+			address: entry.sessionFile,
 			persisted: true,
 		};
 	});
@@ -96,6 +104,7 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 				title: fact.title,
 				messageCount: fact.messageCount,
 				modified: fact.updatedAt ?? 0,
+				...(fact.sessionFile ? { address: fact.sessionFile } : {}),
 				persisted: false,
 			});
 		}
