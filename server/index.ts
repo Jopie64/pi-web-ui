@@ -23,8 +23,7 @@ migrateLegacyEnv();
 import { resolveDefaultDataDir } from "../shared/data-dir.js";
 import { sleep } from "./async-utils.js";
 import { createPendingCheckpointStore } from "./pending-checkpoint-store.js";
-import { UnifiedSessionIndex } from "./unified-sessions.js";
-import { bootstrapUnifiedSessionIndex } from "./unified-sessions-bootstrap.js";
+import { SessionDirectory } from "./session-directory.js";
 import "./patch-remote-catalog.js";
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { registerPromptTemplateRoutes } from "./prompt-templates.js";
@@ -420,8 +419,11 @@ registerModelUsageRoutes(app, { dataDir: DATA_DIR });
 registerCanvasMediaRoutes(app, DATA_DIR);
 
 // Shared state store already initialized above before CWD resolution.
-const unifiedSessionIndex = new UnifiedSessionIndex(DATA_DIR);
-void bootstrapUnifiedSessionIndex(unifiedSessionIndex, { dataDir: DATA_DIR, agentDir: getAgentDir() });
+const sessionDirectory = new SessionDirectory({
+	dataDir: DATA_DIR,
+	agentDir: getAgentDir(),
+	isSessionPinned: (cwd, file) => sharedStateStore.isSessionPinned(cwd, file),
+});
 const backgroundTasks = new BackgroundTaskService({
 	dataDir: DATA_DIR,
 	getSession: (clientId) => service.get(clientId),
@@ -951,7 +953,7 @@ const { heartbeatTimer } = mountWsGateway({
 	SERVICE_INFO,
 	HOST,
 	ALLOW_INSECURE_NO_AUTH,
-	unifiedSessionIndex,
+	sessionDirectory,
 	engineFollowerHooks,
 });
 

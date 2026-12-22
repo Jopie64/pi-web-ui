@@ -13,7 +13,7 @@ import { isQuiesceRejection, QuiesceRejectedError } from "../../core/runtime/con
 import { MultiEngineBroker } from "../../multi-engine.js";
 import type { PluginManager } from "../../plugins.js";
 import type { SchedulerStore } from "../../scheduler-tasks.js";
-import type { UnifiedSessionIndex } from "../../unified-sessions.js";
+import type { SessionDirectory } from "../../session-directory.js";
 import { ATTACH_SLOW_NOTICE_MS } from "./snapshot.js";
 import { validateClientId } from "../../ws-client-id.js";
 
@@ -46,7 +46,7 @@ export interface HelloHandshakeDeps {
 	ensureEngine: (engine: EngineId) => EngineService;
 	resolveClientEngine: (clientId: string) => EngineId;
 	setClientEngine: (clientId: string, engine: EngineId) => void;
-	unifiedSessionIndex: UnifiedSessionIndex;
+	sessionDirectory: SessionDirectory;
 	engineFollowerHooks: Map<string, (engine: EngineId) => void>;
 	pluginMgr: PluginManager;
 	scheduler: SchedulerStore;
@@ -84,7 +84,7 @@ export function handleHelloHandshake(deps: HelloHandshakeDeps): void {
 		ensureEngine,
 		resolveClientEngine,
 		setClientEngine,
-		unifiedSessionIndex,
+		sessionDirectory,
 		engineFollowerHooks,
 		pluginMgr,
 		scheduler,
@@ -148,7 +148,7 @@ export function handleHelloHandshake(deps: HelloHandshakeDeps): void {
 			probeEngine: (engine, force) => probeEngine(engine, force, { skipUpdateCheck: true }),
 			send,
 			sendShared,
-			sessionIndex: unifiedSessionIndex,
+			sessionDirectory,
 			buildReady: (engine) => {
 				setClientEngine(cid, engine);
 				return readyMsg(cid);

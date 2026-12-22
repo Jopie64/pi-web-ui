@@ -2,7 +2,7 @@ import { isNativeCliEngineId } from "./engine-catalog.js";
 import { buildEngineHandoffPrompt, extractHandoffSource } from "./engine-handoff.js";
 import type { DispatchSession, EngineService } from "./engine-service.js";
 import { deleteSessionWithLifecycle } from "./session-lifecycle.js";
-import type { UnifiedSessionIndex } from "./unified-sessions.js";
+import type { SessionDirectory } from "./session-directory.js";
 import {
 	mergeConversationsList,
 	mergeProjectsList,
@@ -70,7 +70,7 @@ export interface MultiEngineBrokerOptions {
 	buildReady: (engine: EngineId) => ServerMessage;
 	onEngineChanged: (engine: EngineId) => void;
 	onAfterActiveAttach?: (engine: EngineId, cs: DispatchSession) => void;
-	sessionIndex?: UnifiedSessionIndex;
+	sessionDirectory?: SessionDirectory;
 }
 
 /**
@@ -215,8 +215,7 @@ export class MultiEngineBroker {
 				activeId: msg.activeId,
 				...(taggedElsewhere.length > 0 ? { elsewhere: taggedElsewhere } : {}),
 			});
-			const isForeground = (this.cliOverlayActive ? "pi" : this.activeEngine) === engine;
-			this.options.sessionIndex?.syncEngineConversations(engine, tagged, msg.activeId, isForeground);
+			this.options.sessionDirectory?.noteConversations(engine, tagged);
 			for (const [id, owner] of this.convEngineMap.entries()) {
 				if (owner === engine) this.convEngineMap.delete(id);
 			}
@@ -253,10 +252,6 @@ export class MultiEngineBroker {
 				return;
 			}
 			const tagged: SessionSummary[] = msg.sessions.map((s) => ({ ...s, engine }));
-			// `hasMore` 说明这一帧是被 `limit` 截过的一页：索引只能 upsert（删了就再也回不来）。
-			this.options.sessionIndex?.syncEngineSessions(engine, rawCwd, tagged, {
-				complete: msg.hasMore !== true,
-			});
 			this.sessionsByKey.set(key, {
 				engine,
 				cwdKey,
@@ -302,12 +297,6 @@ export class MultiEngineBroker {
 				}
 				this.sessionsByKey.set(key, { ...existing, sessions: updated });
 			}
-			if (msg.name !== undefined) {
-				this.options.sessionIndex?.renameSession(msg.path, msg.name, engine);
-			}
-			if (msg.pinned !== undefined) {
-				this.options.sessionIndex?.pinSession(msg.path, msg.pinned, engine);
-			}
 			this.options.send({
 				...msg,
 				...(msg.session ? { session: { ...msg.session, engine } } : {}),
@@ -323,7 +312,7 @@ export class MultiEngineBroker {
 					pending.results.push({ ...item, engine });
 				}
 				if (pending.received.size >= pending.expected.size) {
-					this.flushPendingSearch(msg.reqId);
+					void this.flushPendingSearch(msg.reqId);
 				}
 				return;
 			}
@@ -384,13 +373,15 @@ export class MultiEngineBroker {
 		this.options.send({ type: "projects", projects: merged });
 	}
 
-	private flushPendingSearch(reqId: number): void {
+	private async flushPendingSearch(reqId: number): Promise<void> {
 		const pending = this.pendingSearches.get(reqId);
 		if (!pending) return;
 		this.pendingSearches.delete(reqId);
 		clearTimeout(pending.timer);
 
-		const indexed = this.options.sessionIndex ? this.options.sessionIndex.searchSessions(pending.query) : [];
+		const indexed = this.options.sessionDirectory
+			? await this.options.sessionDirectory.searchSessions(pending.query)
+			: [];
 		const merged = mergeSearchResults(pending.results, indexed, this.activeEngine);
 		for (const item of merged) {
 			if (!item.engine) continue;
@@ -497,7 +488,7 @@ export class MultiEngineBroker {
 			const byId = this.sessionEngineMap.get(sessionId);
 			if (byId) return byId;
 		}
-		const indexed = this.options.sessionIndex?.resolveEngine(path, sessionId);
+		const indexed = this.options.sessionDirectory?.resolveEngine(path, sessionId);
 		if (indexed) return indexed;
 		// 索引只记得「推过 `sessions` 帧的」文件：定时任务后台跑出的新转录从不推帧，索引里就没有它。
 		// 只问索引会把这份转录路由给页面当前停留的引擎（keel 找不着 →「未能找到目标会话」），
@@ -686,20 +677,15 @@ export class MultiEngineBroker {
 						engine: targetEngine,
 						force: true,
 						cs,
-						sessionIndex: this.options.sessionIndex,
+						sessionDirectory: this.options.sessionDirectory,
 					});
 					pruneSessionsCache();
 					return { handled: true };
 				}
-				const running = this.options.sessionIndex?.findRunningConversation(msg.path, owner);
+				const running = this.options.sessionDirectory?.findRunningConversation(msg.path, owner);
 				if (!running?.conv.isStreaming) {
-					this.options.sessionIndex?.removeSession(msg.path, owner);
 					pruneSessionsCache();
 				}
-			} else if (msg.type === "rename_session") {
-				this.options.sessionIndex?.renameSession(msg.path, msg.name, owner);
-			} else if (msg.type === "pin_session") {
-				this.options.sessionIndex?.pinSession(msg.path, msg.pinned, owner);
 			}
 			if (owner && owner !== this.activeEngine) {
 				const cs = await this.ensureAttached(owner);
@@ -710,10 +696,10 @@ export class MultiEngineBroker {
 			if (msg.path) this.requestedProjectPaths.add(msg.path);
 			const activeCs = await this.ensureAttached(this.activeEngine);
 			const targetCwd = msg.path ?? activeCs.cwd;
-			// 持久化索引只当**预热缓存**发（`partial: true`）：它只覆盖「跑过的引擎」，
-			// 而答案只能是随后真扫描得到的那一帧。客户端拿到 `partial` 只拿来填空，不算「已答复」，
+			// 跨引擎目录只当**预热缓存**发（`partial: true`）：它读盘得到当前能看到的历史，
+			// 而答案仍是随后各引擎真扫描得到的那一帧。客户端拿到 `partial` 只拿来填空，不算「已答复」，
 			// 否则一份不全的答案就会终止等待与重试（#1132）。
-			if (this.options.sessionIndex && targetCwd) {
+			if (this.options.sessionDirectory && targetCwd) {
 				const cwdKey = normalizePathKey(targetCwd);
 				let hasCached = false;
 				for (const entry of this.sessionsByKey.values()) {
@@ -723,7 +709,7 @@ export class MultiEngineBroker {
 					}
 				}
 				if (!hasCached) {
-					const indexed = this.options.sessionIndex.listSessions(targetCwd, msg.limit);
+					const indexed = await this.options.sessionDirectory.listSessions(targetCwd, msg.limit);
 					if (indexed.sessions.length > 0) {
 						this.options.send({
 							type: "sessions",
@@ -768,7 +754,7 @@ export class MultiEngineBroker {
 			await this.ensureAttached(this.activeEngine);
 			const searchable = Array.from(this.attached.values()).filter((entry) => entry.cs?.searchSessions);
 			if (searchable.length === 0) {
-				const fallback = this.options.sessionIndex?.searchSessions(msg.query) ?? [];
+				const fallback = (await this.options.sessionDirectory?.searchSessions(msg.query)) ?? [];
 				this.options.send({
 					type: "session_search_results",
 					reqId: msg.reqId,
@@ -780,7 +766,7 @@ export class MultiEngineBroker {
 			}
 			const prev = this.pendingSearches.get(msg.reqId);
 			if (prev) clearTimeout(prev.timer);
-			const timer = setTimeout(() => this.flushPendingSearch(msg.reqId), 3000);
+			const timer = setTimeout(() => void this.flushPendingSearch(msg.reqId), 3000);
 			this.pendingSearches.set(msg.reqId, {
 				reqId: msg.reqId,
 				query: msg.query,
@@ -796,7 +782,7 @@ export class MultiEngineBroker {
 					if (!pending) return;
 					pending.received.add(entry.engine);
 					if (pending.received.size >= pending.expected.size) {
-						this.flushPendingSearch(msg.reqId);
+						void this.flushPendingSearch(msg.reqId);
 					}
 				});
 			}
@@ -825,8 +811,7 @@ export class MultiEngineBroker {
 		}
 		if (msg.type === "delete_project_sessions") {
 			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
-			const knownEngines = this.options.sessionIndex?.getKnownEnginesForProject(msg.path) ?? [];
-			this.options.sessionIndex?.removeProjectSessions(msg.path);
+			const knownEngines = (await this.options.sessionDirectory?.knownEnginesForProject(msg.path)) ?? [];
 			const targetCwdKey = normalizePathKey(msg.path);
 			for (const [k, entry] of this.sessionsByKey) {
 				if (entry.cwdKey === targetCwdKey) {

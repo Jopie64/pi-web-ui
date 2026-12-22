@@ -38,7 +38,7 @@ import type { PluginInstaller } from "../../plugin-installer.js";
 import type { PluginManager } from "../../plugins.js";
 import type { RemoteSshService } from "../../remote-ssh-service.js";
 import type { SchedulerStore } from "../../scheduler-tasks.js";
-import type { UnifiedSessionIndex } from "../../unified-sessions.js";
+import type { SessionDirectory } from "../../session-directory.js";
 import type { UiServiceInfo } from "../../../shared/protocol.js";
 import type { LaunchOrigin } from "../../core/runtime/launch-origin.js";
 
@@ -91,7 +91,7 @@ export interface WsGatewayDeps {
 	SERVICE_INFO: UiServiceInfo | null;
 	HOST: string;
 	ALLOW_INSECURE_NO_AUTH: boolean;
-	unifiedSessionIndex: UnifiedSessionIndex;
+	sessionDirectory: SessionDirectory;
 	engineFollowerHooks: Map<string, (engine: EngineId) => void>;
 }
 import {
@@ -166,7 +166,7 @@ export function mountWsGateway(deps: WsGatewayDeps): { heartbeatTimer: NodeJS.Ti
 		SERVICE_INFO,
 		HOST,
 		ALLOW_INSECURE_NO_AUTH,
-		unifiedSessionIndex,
+		sessionDirectory,
 		engineFollowerHooks,
 		httpServer,
 		deviceLanAccess,
@@ -894,7 +894,7 @@ export function mountWsGateway(deps: WsGatewayDeps): { heartbeatTimer: NodeJS.Ti
 					ensureEngine,
 					resolveClientEngine,
 					setClientEngine,
-					unifiedSessionIndex,
+					sessionDirectory,
 					engineFollowerHooks,
 					pluginMgr,
 					scheduler,

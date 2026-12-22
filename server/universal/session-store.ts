@@ -75,6 +75,30 @@ export class UniversalSessionStore {
 		return list.sort((a, b) => b.updatedAt - a.updatedAt);
 	}
 
+	/** 全部项目桶里的会话（跨项目检索兜底用）：与按项目读共用同一份 mtime 缓存。 */
+	listAllConversations(): UniversalConversation[] {
+		if (!existsSync(this.baseDir)) return [];
+		const out: UniversalConversation[] = [];
+		try {
+			for (const entry of readdirSync(this.baseDir, { withFileTypes: true })) {
+				if (!entry.isDirectory()) continue;
+				const dir = join(this.baseDir, entry.name);
+				let names: string[] = [];
+				try {
+					names = readdirSync(dir);
+				} catch {
+					continue;
+				}
+				for (const file of names) {
+					if (!file.endsWith(".json")) continue;
+					const conv = this.readCached(join(dir, file));
+					if (conv) out.push({ ...conv });
+				}
+			}
+		} catch {}
+		return out;
+	}
+
 	loadConversation(cwd: string, convId: string): UniversalConversation | null {
 		this.importLegacy(cwd);
 		const p = this.convPath(cwd, convId);

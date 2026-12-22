@@ -1,13 +1,9 @@
 /**
- * 通用引擎的**会话行**（P0）：用新的 `SessionIndex` / `ResidencyRegistry` / `LineageIndex` /
- * `SessionFrame` 把同一批会话投影成 `SessionRow[]`，作为 `session_rows`（`shadow: true`）并行发出。
+ * 通用引擎的**会话行**（P0/P3）：用 `SessionIndex` / `ResidencyRegistry` / `SessionFrame`
+ * 把同一批会话投影成 `SessionRow[]`，作为 `session_rows` 帧发出。
  *
- * 设计稿 §5 P0：只加不改 —— 前端不消费这一帧，它的用途是新旧投影比对（`server/session-frame-shadow.test.ts`）
- * 与灰度观测。与旧双帧并行发出。
- *
- * 已知取舍（P0）：
- * - 这个源没有目录指纹（每次重扫盘）；P3 把 mtime 缓存收到 `UniversalSessionStore` 单入口后再补；
- * - 只带 `activity.streaming` / `activity.question`；未读与「另一处」在 P1 接入（`elsewhere` 需要跨端数据）。
+ * 目录条目的映射函数（`universalConversationRecord` / `crossProjectSubagentConversations`）
+ * 同时给跨引擎的 `SessionDirectory` 复用：盘上→目录条目只有这一份口径。
  */
 import type { EngineId } from "../../shared/protocol.js";
 import { type SessionKey, sessionKeyOf } from "../../shared/session.js";
@@ -30,19 +26,24 @@ function firstUserText(conv: UniversalConversation): string {
 	return "";
 }
 
-/** 把通用引擎的一批会话投影成影子行并发出去（`shadow: true`）。 */
-export function emitUniversalShadowSessionRows(host: SessionListHost, engine: EngineId): void {
-	const project = host.cwd();
+/** 一条通用引擎会话 → 目录条目（会话行与跨引擎目录共用这一份映射）。 */
+export function universalConversationRecord(
+	engine: EngineId,
+	project: string,
+	conv: UniversalConversation,
+	persisted: boolean,
+	projectOverride?: string,
+): SessionRecord {
 	const keyOf = (id: string): SessionKey => sessionKeyOf(engine, id);
-
-	const toRecord = (conv: UniversalConversation, persisted: boolean, projectOverride?: string): SessionRecord => ({
+	const editedAt = lastUserMessageAt(conv.messages);
+	return {
 		key: keyOf(conv.id),
 		project: projectOverride ?? conv.cwd ?? project,
 		title: conv.title,
 		firstMessage: firstUserText(conv) || conv.title,
 		messageCount: conv.messages.length,
 		modified: conv.updatedAt,
-		...(lastUserMessageAt(conv.messages) ? { editedAt: lastUserMessageAt(conv.messages) } : {}),
+		...(editedAt ? { editedAt } : {}),
 		pinned: Boolean(conv.pinned),
 		...(conv.subagentParentId ? { parent: keyOf(conv.subagentParentId), depth: 1 } : {}),
 		...(conv.subagentType || conv.subagentError || conv.subagentReadOnly
@@ -55,28 +56,50 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 				}
 			: {}),
 		persisted,
-	});
+	};
+}
 
-	// 一次扫描，两个用途（目录条目 + 血缘分母）：别为了影子帧把项目目录读两遍。
+/**
+ * 跨引擎子代理（父是 pi 会话、cwd 在别的项目）：不在本席位当前 cwd 的列表里，也要带进本项目
+ * （行归到父行所在项目），否则左栏整条消失。只捞「父不在通用引擎里」的（跨引擎）；
+ * 通用引擎原生子会话归它自己项目管。
+ */
+export function crossProjectSubagentConversations(
+	project: string,
+	load: (cwd: string) => UniversalConversation[],
+	listAcrossProjects?: () => UniversalConversation[],
+): UniversalConversation[] {
+	const out: UniversalConversation[] = [];
+	try {
+		const have = new Set(load(project).map((conv) => conv.id));
+		for (const extra of listAcrossProjects?.() ?? []) {
+			if (have.has(extra.id)) continue;
+			if (!extra.isSubagent || !extra.subagentParentId) continue;
+			if (/^(uconv-|subconv-)/.test(String(extra.subagentParentId))) continue;
+			out.push(extra);
+			have.add(extra.id);
+		}
+	} catch {}
+	return out;
+}
+
+/** 把通用引擎的一批会话投影成会话行并发出去。 */
+export function emitUniversalShadowSessionRows(host: SessionListHost, engine: EngineId): void {
+	const project = host.cwd();
+	const keyOf = (id: string): SessionKey => sessionKeyOf(engine, id);
+	const toRecord = (conv: UniversalConversation, persisted: boolean, projectOverride?: string): SessionRecord =>
+		universalConversationRecord(engine, project, conv, persisted, projectOverride);
+
+	// 一次扫描，两个用途（目录条目 + 血缘分母）：别为了会话行把项目目录读两遍。
 	let snapshot: UniversalConversation[] | undefined;
 	const load = (targetCwd: string): UniversalConversation[] =>
 		targetCwd === project ? (snapshot ??= host.listConversations(targetCwd)) : host.listConversations(targetCwd);
 
-	// 跨引擎子代理（父是 pi 会话、cwd 在别的项目）：不在本席位当前 cwd 的列表里，也要带进本项目
-	// （行归到父行所在项目），否则左栏整条消失 —— 与旧 `emitUniversalConversations` 同一口径。
-	// 已知取舍：过渡期它们拿不到 `lineage`（父是 pi 的对话 id，不是本引擎的会话 key）→ flag 下先当顶层行。
-	const crossProjectExtras: UniversalConversation[] = [];
-	try {
-		const have = new Set(load(project).map((conv) => conv.id));
-		for (const extra of host.listSubagentConversationsAcrossProjects?.() ?? []) {
-			if (have.has(extra.id)) continue;
-			if (!extra.isSubagent || !extra.subagentParentId) continue;
-			// 只捞「父不在通用引擎里」的（跨引擎）；通用引擎原生子会话归它自己项目管。
-			if (/^(uconv-|subconv-)/.test(String(extra.subagentParentId))) continue;
-			crossProjectExtras.push(extra);
-			have.add(extra.id);
-		}
-	} catch {}
+	const crossProjectExtras = crossProjectSubagentConversations(
+		project,
+		load,
+		() => host.listSubagentConversationsAcrossProjects?.() ?? [],
+	);
 
 	const source: SessionSource = {
 		engine,
