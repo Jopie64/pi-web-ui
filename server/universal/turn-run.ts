@@ -323,9 +323,6 @@ async function ingestUniversalTurn(host: UniversalTurnRunHost, input: IngestInpu
 	});
 	if (ingest.title !== null) {
 		conv.title = ingest.title;
-		if (host.stateStore) {
-			host.stateStore.saveSessionTitle(turn.cwd, conv.id, ingest.title);
-		}
 		if (ingest.saveConversation) {
 			await host.store.saveConversation(turn.cwd, conv);
 		}

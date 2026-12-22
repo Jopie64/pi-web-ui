@@ -41,7 +41,6 @@ export interface ClientState {
 	defaultProviderKeys?: Record<string, string>;
 	markers?: MarkerSettings;
 	pinnedSessions?: Record<string, string[]>;
-	sessionTitles?: Record<string, Record<string, string>>;
 	conversationOrder?: ConversationOrderState;
 	locale?: string;
 	engine?: EngineId;

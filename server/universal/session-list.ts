@@ -23,7 +23,6 @@ export interface SessionListHost {
 	conversations(): Map<string, UniversalConversation>;
 	listConversations(cwd: string): UniversalConversation[];
 	listSubagentConversationsAcrossProjects?: () => UniversalConversation[];
-	sessionTitle(cwd: string, id: string): string | undefined;
 	isStreaming(conv: UniversalConversation): boolean;
 	activeConversationId(): string;
 	engineActive(): boolean;
@@ -59,12 +58,7 @@ export function sessionConversations(host: SessionListHost, targetCwd: string): 
 	for (const c of memoryConvs) {
 		convMap.set(c.id, c);
 	}
-	for (const c of convMap.values()) {
-		const savedTitle = host.sessionTitle(targetCwd, c.id);
-		if (savedTitle && !host.isDefaultTitle(savedTitle)) {
-			c.title = savedTitle;
-		}
-	}
+	// 标题只认会话存储（会话 JSON 里的 `title`）：不再从 `client-state.json` 的 `sessionTitles` 双写取覆盖值。
 	return Array.from(convMap.values()).sort((a, b) => b.updatedAt - a.updatedAt);
 }
 

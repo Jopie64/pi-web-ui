@@ -1420,41 +1420,6 @@ export class ClientStateStore {
 		return val || undefined;
 	}
 
-	saveSessionTitle(cwd: string, sessionKey: string, title: string): void {
-		const all = this.load();
-		const state = (all[ClientStateStore.GLOBAL_SETTINGS_KEY] ??= { projects: [] });
-		const map = (state.sessionTitles ??= {});
-		const normCwd = normalizePathKey(cwd);
-		const normKey = normalizePathKey(sessionKey);
-		const cwdMap = (map[normCwd] ??= {});
-		cwdMap[normKey] = title.trim();
-		this.save();
-	}
-
-	getSessionTitle(cwd: string, sessionKey: string): string | undefined {
-		const all = this.load();
-		const map = all[ClientStateStore.GLOBAL_SETTINGS_KEY]?.sessionTitles;
-		if (!map) return undefined;
-		const normCwd = normalizePathKey(cwd);
-		const normKey = normalizePathKey(sessionKey);
-		return map[normCwd]?.[normKey] || map[normCwd]?.[sessionKey];
-	}
-
-	deleteSessionTitle(cwd: string, sessionKey: string): void {
-		const all = this.load();
-		const map = all[ClientStateStore.GLOBAL_SETTINGS_KEY]?.sessionTitles;
-		if (!map) return;
-		const normCwd = normalizePathKey(cwd);
-		const normKey = normalizePathKey(sessionKey);
-		if (map[normCwd]) {
-			delete map[normCwd][normKey];
-			delete map[normCwd][sessionKey];
-			if (Object.keys(map[normCwd]).length === 0) delete map[normCwd];
-			if (Object.keys(map).length === 0) delete all[ClientStateStore.GLOBAL_SETTINGS_KEY]!.sessionTitles;
-			this.save();
-		}
-	}
-
 	getConversationOrder(): ConversationOrderState {
 		return parseConversationOrderState(this.load()[ClientStateStore.GLOBAL_SETTINGS_KEY]?.conversationOrder);
 	}

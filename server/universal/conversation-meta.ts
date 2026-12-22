@@ -5,7 +5,6 @@
 import type { ComposerDraftValue } from "../../shared/composer-draft.js";
 import type { QueuedPromptAttachment } from "../../shared/protocol.js";
 import { normalizePathKey } from "../client-state.js";
-import type { ClientStateStore } from "../client-state.js";
 import { normalizeDraftAttachments } from "../core/runtime/composer-drafts.js";
 import type { UniversalSessionStore } from "./session-store.js";
 import type { UniversalConversation } from "./universal-types.js";
@@ -16,7 +15,6 @@ export interface ConversationMetaHost {
 	activeConversation(): UniversalConversation;
 	resolveConversationAcrossProjects(id: string): { conv?: UniversalConversation; cwd?: string };
 	store(): UniversalSessionStore;
-	stateStore(): ClientStateStore | undefined;
 	emitConversations(): void;
 	flushSnapshot(): void;
 	pushSessionsForCwd(cwd: string): Promise<void>;
@@ -35,9 +33,6 @@ export async function renameUniversalConversation(host: ConversationMetaHost, id
 		conv.updatedAt = Date.now();
 		if (!conv.isEphemeral) {
 			await host.store().saveConversation(convCwd, conv);
-		}
-		if (host.stateStore()) {
-			host.stateStore()?.saveSessionTitle(convCwd, id, trimmed);
 		}
 		host.emitConversations();
 		host.flushSnapshot();
@@ -62,9 +57,6 @@ export async function renameUniversalSession(host: ConversationMetaHost, path: s
 		conv.updatedAt = Date.now();
 		if (!conv.isEphemeral) {
 			await host.store().saveConversation(convCwd, conv);
-		}
-		if (host.stateStore()) {
-			host.stateStore()?.saveSessionTitle(convCwd, conv.id, trimmed);
 		}
 		host.emitConversations();
 		host.flushSnapshot();

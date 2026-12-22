@@ -509,7 +509,6 @@ export function composeUniversalSession(
 			origin.conv.title = title;
 			origin.conv.updatedAt = Date.now();
 			if (!origin.conv.isEphemeral) host.store.queueWrite(origin.cwd, origin.conv);
-			host.stateStore?.saveSessionTitle(origin.cwd, convId, title);
 			if (normalizePathKey(host.cwd) === normalizePathKey(origin.cwd)) {
 				host.emitConversations();
 				host.flushSnapshot();
