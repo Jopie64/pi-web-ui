@@ -45,6 +45,14 @@ export const EMPTY_PANEL_TASKS: BackgroundPanelTasks = {
 	pruneFinishedJobs: () => [],
 };
 
+/** 后台任务终态是否唤醒 AI：仅记录=false；整批=任何终态都唤醒（多条同时结束由会话侧合并进同一轮，
+ *  不再拿「还有别的任务在跑」硬拦——一条挂起的长任务会把已完成任务的唤醒无限期锁死）；默认只在失败时唤醒。 */
+export function shouldWakeForJobExit(mode: BgTaskWakeMode | undefined, job: BgTaskSnapshot): boolean {
+	if (mode === "never") return false;
+	if (mode === "batch") return true;
+	return bgJobStatusOf(job) === "failed";
+}
+
 export class BackgroundTaskService implements BackgroundPanelTasks {
 	private readonly views = new Map<string, ClientJobs>();
 	/** 孤儿运行时过户映射：`oldClientId -> newClientId`，避免过户前启动的任务终态找不到会话。 */
@@ -358,36 +366,7 @@ export class BackgroundTaskService implements BackgroundPanelTasks {
 			`Background job ${job.id} finished (${reason}, exit=${job.exitCode ?? "null"}): ${job.command}`,
 		);
 		const mode = this.options.getWakeMode?.(targetId) ?? "failures";
-		const triggerTurn =
-			mode === "never"
-				? false
-				: mode === "batch"
-					? !this.hasRunningJobs(targetId, job)
-					: bgJobStatusOf(job) === "failed";
-		this.noteTranscript(job, jobExitNotice(job, tail, { triggerTurn }));
-	}
-
-	/**
-	 * 该客户端是否还有在跑的后台任务（batch 策略据此判断整批是否收齐）。
-	 * 只数比刚结束的这个 job 更晚或同时启动的——一直挂着的常驻任务（dev server / watcher / http.server）
-	 * 不能把 batch 模式锁死（结束一个一次性任务也该唤醒，而不是永等）。
-	 */
-	private hasRunningJobs(clientId: string, finished?: BgTaskSnapshot): boolean {
-		const view = this.views.get(clientId);
-		if (!view) return false;
-		try {
-			const startedAt = finished && typeof finished.startTime === "number" ? finished.startTime : null;
-			return view
-				.list()
-				.some(
-					(task) =>
-						task.status === "running" &&
-						task.id !== finished?.id &&
-						(startedAt === null || (task.startTime ?? 0) >= startedAt),
-				);
-		} catch {
-			return false;
-		}
+		this.noteTranscript(job, jobExitNotice(job, tail, { triggerTurn: shouldWakeForJobExit(mode, job) }));
 	}
 
 	private notifyProgress(clientId: string, job: BgTaskSnapshot, tail?: string): void {
