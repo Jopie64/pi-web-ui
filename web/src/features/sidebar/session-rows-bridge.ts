@@ -10,6 +10,8 @@
  * P2 删掉旧行组件后，本文件一起删。
  */
 import type { ConversationSummary, SessionRow, SessionSummary } from "../../types";
+import { sessionKeyId } from "../../../../shared/session";
+import type { SidebarSessionSummary } from "./project-tree";
 
 /** 驻留会话的句柄 id：旧客户端的 `activeConversationId` / `switch_conversation` 还认它。 */
 export function handleIdOf(row: SessionRow): string {
@@ -57,11 +59,11 @@ export function conversationFromRow(
 		...(row.badges?.botId ? { botId: row.badges.botId } : {}),
 		...(row.badges?.botName ? { botName: row.badges.botName } : {}),
 		engine: row.key.engine,
-		rowKind: "open",
 	};
 }
 
-export function sessionSummaryFromRow(row: SessionRow): SessionSummary {
+export function sessionSummaryFromRow(row: SessionRow): SidebarSessionSummary {
+	const childCount = row.lineage?.childCount ?? 0;
 	return {
 		path: addressOf(row),
 		sessionId: row.key.id,
@@ -77,7 +79,7 @@ export function sessionSummaryFromRow(row: SessionRow): SessionSummary {
 		...(row.lineage?.parent
 			? { subagentParentSessionId: row.lineage.parent.id, subagentDepth: row.lineage.depth }
 			: {}),
-		...(row.lineage?.childCount ? { subagentChildCount: row.lineage.childCount } : {}),
+		...(childCount ? { subagentChildCount: childCount, subagentTotalCount: childCount } : {}),
 		...(row.badges?.channel ? { channel: row.badges.channel } : {}),
 		...(row.badges?.nativeCli ? { nativeCli: row.badges.nativeCli } : {}),
 	};
@@ -87,7 +89,7 @@ export interface BridgedSessionRows {
 	/** 打开行（全局一份，对应旧 `conversations` 帧）。 */
 	conversations: ConversationSummary[];
 	/** 历史行（按项目归一化键，对应旧 `projectSessions`）。 */
-	projectSessions: Record<string, SessionSummary[]>;
+	projectSessions: Record<string, SidebarSessionSummary[]>;
 }
 
 /** 按项目把 `session_rows` 桥接成旧的两族：一条会话只落在一族里。 */
@@ -102,12 +104,24 @@ export function bridgeSessionRows(
 			if (row.resident) handleBySessionId.set(row.key.id, handleIdOf(row));
 		}
 	}
-	const conversations: ConversationSummary[] = [];
-	const projectSessions: Record<string, SessionSummary[]> = {};
+	// 跨项目唯一：一条会话只落在一个项目里（优先它自己 `project` 指的那个；跨项目子代理由服务端挂到父项目）。
+	const ownerOf = new Map<string, string>();
 	for (const [projectKey, rows] of Object.entries(rowsByProject)) {
 		const key = normalizeProject(projectKey) || projectKey;
-		const history: SessionSummary[] = [];
 		for (const row of rows) {
+			const id = sessionKeyId(row.key);
+			const own = normalizeProject(row.project) || key;
+			const prev = ownerOf.get(id);
+			if (prev === undefined || (prev !== own && own === key)) ownerOf.set(id, key);
+		}
+	}
+	const conversations: ConversationSummary[] = [];
+	const projectSessions: Record<string, SidebarSessionSummary[]> = {};
+	for (const [projectKey, rows] of Object.entries(rowsByProject)) {
+		const key = normalizeProject(projectKey) || projectKey;
+		const history: SidebarSessionSummary[] = [];
+		for (const row of rows) {
+			if (ownerOf.get(sessionKeyId(row.key)) !== key) continue;
 			if (row.resident) conversations.push(conversationFromRow(row, handleBySessionId));
 			else history.push(sessionSummaryFromRow(row));
 		}

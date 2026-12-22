@@ -13,9 +13,8 @@ import type {
 	UiTextBlock,
 } from "../../shared/protocol.js";
 import { normalizePathKey } from "../client-state.js";
-import { conversationRowKind } from "../conversation-rows.js";
 import { lastUserMessageAt } from "../core/runtime/domains/history/edited-at.js";
-import { historyRowsPage, type HistoryRowSource, type HistoryRowsPage, type SentHistoryRows } from "./history-rows.js";
+import { historyRowsPage, type HistoryRowSource, type HistoryRowsPage } from "./history-rows.js";
 import { emitUniversalShadowSessionRows } from "./session-rows-shadow.js";
 import type { UniversalConversation } from "./universal-types.js";
 
@@ -31,7 +30,6 @@ export interface SessionListHost {
 	questions(): Array<{ conversationId: string; id: string; questions: Array<{ question?: string }> }>;
 	lang(): string;
 	sessionCwdById(): Map<string, string>;
-	sentHistory(): SentHistoryRows;
 	sessionListLimits(): Map<string, number>;
 	notifyPluginConversationChanged(activeId: string): void;
 	refreshUiBridge(): void;
@@ -92,11 +90,7 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 		if (c.messages.length > 0) return true;
 		return host.engineActive() && c.id === host.activeConversationId();
 	});
-	// ConversationSummary 是单源协议；会话身份（sessionId=会话 id）必须带上，
-	// 否则客户端无法把「运行中对话」和「历史会话」认成同一条，左栏会重复一遍。
-	// rowKind：只有真的已进 `sendSessionList` 历史行的会话才标 `hasHistoryRow: true`，
-	// 新建空白对话还没有历史行，由 `conversationRowKind` 判为 `open` 在左栏自占一行。
-	const subagentParentIds = new Set(listed.map((c) => c.subagentParentId).filter((id): id is string => Boolean(id)));
+	// ConversationSummary 是单源协议；会话身份（sessionId=会话 id）必须带上。
 	const questionsByConversation = new Map(host.questions().map((question) => [question.conversationId, question]));
 	const editedAtById = new Map(listed.map((c) => [c.id, lastUserMessageAt(c.messages)]));
 	const convs: ConversationSummary[] = listed.map((c) => ({
@@ -120,18 +114,6 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 			: {}),
 		modified: c.updatedAt,
 		...(editedAtById.get(c.id) ? { editedAt: editedAtById.get(c.id) } : {}),
-		rowKind: conversationRowKind({
-			isStreaming: host.isStreaming(c),
-			isSubagent: c.isSubagent,
-			parentId: c.subagentParentId,
-			pinned: c.pinned,
-			isEphemeral: c.isEphemeral,
-			hasQuestion: questionsByConversation.has(c.id),
-			// 「已发出去的」而不是「该发的」：`hasHistoryRow` 的判据不看 `limit`，拿它收口会让
-			// 超出当前页的对话在左栏两行都不出（历史行被截断、运行行又被判为 history）。
-			hasHistoryRow: host.sentHistory().sentFor(normalizePathKey(host.cwd())).has(c.id),
-			forceOpen: subagentParentIds.has(c.id),
-		}),
 		...(c.isEphemeral ? { isEphemeral: true as const } : {}),
 		...(c.subagentParentId ? { parentId: c.subagentParentId } : {}),
 		...(c.subagentReadOnly ? { readOnly: true as const } : {}),
@@ -152,10 +134,7 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 }
 
 export function refreshUniversalSessions(host: SessionListHost, engine: EngineId): void {
-	// 顺序不能反：先算出「这一帧真正会发出去的历史行」并记账，再出 `conversations` 帧。
-	// 反过来就会出现「裁决为 history，但历史行没发」—— 超出当前页的对话两行都不画。
 	const frame = historyRowsFor(host, host.cwd(), sessionConversations(host, host.cwd()));
-	host.sentHistory().note(normalizePathKey(host.cwd()), frame.rows);
 	emitUniversalConversations(host);
 	sendSessionList(host, host.cwd(), frame);
 	// 影子会话行（设计稿 §5 P1b-1）：与旧帧并行常发；`shadow: true` = 前端暂不渲染（新旧投影比对走 `session-frame-shadow.test.ts`）。
@@ -172,7 +151,6 @@ export function setUniversalSessionListLimit(host: SessionListHost, cwd: string,
 export async function pushUniversalSessionsForCwd(host: SessionListHost, targetCwd: string): Promise<void> {
 	try {
 		const frame = historyRowsFor(host, targetCwd, sessionConversations(host, targetCwd));
-		host.sentHistory().note(normalizePathKey(targetCwd), frame.rows);
 		sendSessionList(host, targetCwd, frame);
 	} catch {
 		host.notice(

@@ -66,13 +66,6 @@ export interface ConversationSummary {
 	editedAt?: number;
 	/** 渠道插件 ID（`qq` / `wechat` …）：渠道会话在左栏显示渠道标签。 */
 	channel?: string;
-	/**
-	 * 左栏行归属（引擎裁定，客户端不再猜）：
-	 * - `open`：这个对话在左栏自己占一行（运行中 / 未落盘 / 子代理 / 临时 / 固定 / 原生 CLI）。
-	 * - `history`：已由历史会话行代表，客户端不要再为它出行。
-	 * 缺省 = 旧引擎，客户端退回按 sessionFile 推断的启发式。
-	 */
-	rowKind?: "open" | "history";
 }
 
 export interface ElsewhereRunning {

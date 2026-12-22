@@ -50,15 +50,3 @@ export function historyRowsPage(
 }
 
 /** 每个项目「上一帧真正发出去的历史行」：`rowKind` 只读它（空集 = 这一帧没发）。 */
-export class SentHistoryRows {
-	private readonly byCwd = new Map<string, Set<string>>();
-
-	sentFor(cwdKey: string): ReadonlySet<string> {
-		return this.byCwd.get(cwdKey) ?? EMPTY_SENT;
-	}
-
-	/** 单值替换（不是累加）：旧行没再发出去就必须失效，否则客户端手上没有那一行。 */
-	note(cwdKey: string, rows: readonly SessionSummary[]): void {
-		this.byCwd.set(cwdKey, new Set(rows.map((row) => row.sessionId ?? row.path)));
-	}
-}

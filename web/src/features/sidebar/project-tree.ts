@@ -4,7 +4,6 @@ import { nativeCliRowState } from "../../native-cli";
 import { SessionIdentityIndex, sessionIdentityKeys, sessionLookupKeys } from "../../session-identity";
 import type { ConversationSummary, ElsewhereRunning, ProjectSummary, SessionSummary } from "../../types";
 import { isSessionMatchingProject, normalizeSessionPathKey } from "../../use-chat";
-import { conversationRowKind } from "../../../../shared/conversation-rows";
 import { SESSION_ROWS_DEFAULT } from "./model";
 
 export type RowConv = ConversationSummary & {
@@ -239,12 +238,6 @@ export interface ProjectRowSource {
 	/** 本项目的历史会话：`projectSessions[pNorm]`，活动项目可回落到全局 `sessions`。 */
 	pRawSessions: SidebarSessionSummary[];
 	orderScope: string;
-	/** 磁盘上真的有这条历史行（旧服务端的 `hasHistoryRow` 事实来源）。 */
-	hasDiskRow: (c: RowConv) => boolean;
-	/** 有子行的父身份：父行必须留着（否则子代理行成孤儿）。 */
-	isSubagentParent: (id: string) => boolean;
-	/** 跨项目共享的「已被某一行代表」索引：只防服务端把同一份转录放进两个项目。 */
-	claimed: SessionIdentityIndex<true>;
 	collapsedSubagents: Set<string>;
 }
 
@@ -252,138 +245,6 @@ export interface ProjectRowSets {
 	openRowConvs: RowConv[];
 	pRunningRows: ConvRowItem[];
 	idleSessions: SessionSummary[];
-}
-
-/**
- * 行归属：有引擎的 `rowKind` 就听它的（它知道「真发过哪些历史行」）；
- * 旧服务端没有这个字段时，用**同一个** `conversationRowKind` 规则自己算，唯一需要
- * 客户端补的事实是「这份转录已经由历史行代表」——取「手上有没有这条历史行」。
- * 两条路都只决定 `hasHistoryRow` 这一个输入，归属仍然只有一个函数裁定，并且都 fail-open
- * （宁可多一行，也不让对话凭空消失——历史帧没到 / 失败时不能把行藏起来）。
- * 删除条件：移动端/桌面端与服务器最低支持版本都发过带 `rowKind` 的版本。
- */
-function ownsOpenRow(source: ProjectRowSource, c: RowConv): boolean {
-	if (c.elsewhere) return true;
-	if (c.rowKind !== undefined) return c.rowKind !== "history";
-	return (
-		conversationRowKind({
-			isStreaming: c.isStreaming,
-			completionPending: c.completionPending,
-			hasQuestion: Boolean(c.hasQuestion),
-			isSubagent: c.isSubagent,
-			subagentChild: c.subagentChild,
-			pinned: c.pinned,
-			isEphemeral: c.isEphemeral,
-			nativeCli: c.nativeCli,
-			hasHistoryRow: source.hasDiskRow(c),
-			forceOpen: source.isSubagentParent(c.id),
-		}) !== "history"
-	);
-}
-
-/** 路径 / id 归一化键：家谱匹配同时认大小写不敏感的路径与两种 id 叫法。 */
-function subagentKeyPath(value: unknown): string {
-	return typeof value === "string" ? value.toLowerCase().replace(/\\/g, "/").trim() : "";
-}
-
-type SessionLookupShape = { path?: string; sessionId?: string; id?: string };
-
-function sessionLinkKeysOf(s: SessionLookupShape | undefined): string[] {
-	const keys: string[] = [];
-	if (!s) return keys;
-	if (s.path) {
-		keys.push(`f:${subagentKeyPath(s.path)}`);
-		// 历史行可能只有转录路径（没有 sessionId/id 字段）：从 `<ts>_<uuid>.jsonl` 里取出 uuid 参与匹配，
-		// 跨引擎子对话的 parentId 指向父会话 uuid，才能计入父行徽标。
-		const m = String(s.path).match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i);
-		if (m?.[1]) keys.push(`id:${m[1].toLowerCase()}`);
-	}
-	if (s.sessionId) keys.push(`id:${s.sessionId}`);
-	if (s.id) keys.push(`id:${s.id}`);
-	return keys;
-}
-
-/**
- * 历史行带家谱计数：
- * - 挂在父会话/父对话下的持久子会话（`subagentParentSessionFile/Id`）→ 父会话行的“有孩子”徽标与折叠；
- * - 跨引擎子对话行（运行行里的 child，`parentId` 指向历史会话）→ 也计入父历史行徽标。
- * 还负责给每个父会话行写 `__subN` 等价的 `subagentTotalCount`（历史子会话 + 跨引擎子对话）。
- */
-export function attachHistorySubagentCounts(
-	rows: ConvRowItem[],
-	sessions: SidebarSessionSummary[],
-	collapsedSubagents: Set<string>,
-): SidebarSessionSummary[] {
-	const byKey = new Map<string, number[]>();
-	for (let i = 0; i < sessions.length; i++) {
-		const s = sessions[i];
-		if (!s) continue;
-		const keys: string[] = [];
-		if (s.subagentParentSessionFile) keys.push(`f:${subagentKeyPath(s.subagentParentSessionFile)}`);
-		if (s.subagentParentSessionId) keys.push(`id:${s.subagentParentSessionId}`);
-		for (const k of keys) {
-			const list = byKey.get(k);
-			if (list) list.push(i);
-			else byKey.set(k, [i]);
-		}
-	}
-	const collectDescendants = (keys: string[]): Set<number> => {
-		const seen = new Set<number>();
-		const stack: number[] = [];
-		for (const k of keys) {
-			const list = byKey.get(k);
-			if (list) for (const j of list) stack.push(j);
-		}
-		while (stack.length > 0) {
-			const j = stack.pop()!;
-			if (seen.has(j)) continue;
-			seen.add(j);
-			for (const k of sessionLinkKeysOf(sessions[j])) {
-				const list = byKey.get(k);
-				if (list) for (const j2 of list) stack.push(j2);
-			}
-		}
-		return seen;
-	};
-	for (const row of rows) {
-		const c = row?.c;
-		if (!c) continue;
-		const keys: string[] = [];
-		if (c.id) keys.push(`id:${c.id}`);
-		if (c.sessionId) keys.push(`id:${c.sessionId}`);
-		if (c.sessionFile) keys.push(`f:${subagentKeyPath(c.sessionFile)}`);
-		const seen = collectDescendants(keys);
-		if (seen.size > 0) {
-			row.hasKids = true;
-			row.descendantCount = (row.descendantCount || 0) + seen.size;
-			if (collapsedSubagents?.has?.(c.id)) row.isCollapsed = true;
-		}
-	}
-	const convKid = new Map<string, number>();
-	for (const row of rows) {
-		const c = row?.c;
-		if (!c || !c.parentId || (row.depth || 0) > 0) continue;
-		convKid.set(c.parentId, (convKid.get(c.parentId) || 0) + 1);
-	}
-	for (const session of sessions) {
-		if (!session) continue;
-		const seen = collectDescendants(sessionLinkKeysOf(session));
-		let ck = convKid.get(session.sessionId || "") || convKid.get((session as SessionLookupShape).id || "") || 0;
-		if (!ck) {
-			for (const k of sessionLinkKeysOf(session)) {
-				if (!k.startsWith("id:")) continue;
-				const v = convKid.get(k.slice(3));
-				if (v) {
-					ck = v;
-					break;
-				}
-			}
-		}
-		if (seen.size > 0 || (session.subagentChildCount || 0) > 0 || ck > 0) {
-			session.subagentTotalCount = Math.max(seen.size, session.subagentChildCount || 0) + ck;
-		}
-	}
-	return sessions;
 }
 
 /** 顶层历史行的可见集合：只数一级会话（子代理行跟着父块走，不占分页名额）。 */
@@ -412,6 +273,11 @@ export function visibleHistoryBlocks(
 		}
 	}
 	return blocks.filter((block) => out.has(block));
+}
+
+/** 家谱匹配用的路径归一化（大小写不敏感 + 反斜杠统一）。 */
+function subagentKeyPath(value: unknown): string {
+	return typeof value === "string" ? value.toLowerCase().replace(/\\/g, "/").trim() : "";
 }
 
 /**
@@ -533,13 +399,15 @@ function nestSubagentBlocks(blocks: ProjectTreeBlock[], collapsed?: Set<string>)
 }
 
 /**
- * 一个项目的行集合：谁出运行行、谁出历史行、各自按什么顺序。
- * 只读传入的事实 + 排序单源；唯一写的是 `source.claimed`（跨项目去重账）。
+ * 一个项目的行集合：运行行与历史行各自按排序单源排。
+ *
+ * 行归属不在这里裁定：`session_rows` 桥接时已经决定过（`resident` → 打开行，其余 → 历史行），
+ * 一条会话只落在一族里 —— 所以这里不再有 `ownsOpenRow` / `claimed`。
  */
 export function resolveProjectRows(source: ProjectRowSource): ProjectRowSets {
 	// 排序账本由调用方在「已知这是本项目的权威列表」时 observe（预热/缓存帧不算），这里只排。
 	const orderedConvs = conversationOrder.sort(source.orderScope, source.pConvsAll, (c) => c, false);
-	const openRowConvs = orderedConvs.filter((c) => ownsOpenRow(source, c));
+	const openRowConvs = orderedConvs;
 	const pRunningRows = buildConversationRows(openRowConvs, source.collapsedSubagents);
 
 	// 一次建索引（O(m)）：行渲染只查表，不再逐行对 `sessions` 做 `find()`（那是 O(n·m)，
@@ -553,21 +421,13 @@ export function resolveProjectRows(source: ProjectRowSource): ProjectRowSets {
 		if (matched.parentSessionPath) row.parentSessionPath = matched.parentSessionPath;
 	}
 
-	for (const c of openRowConvs) source.claimed.add(c, true);
-
 	const idleSessions = conversationOrder.sort(
 		source.orderScope,
-		source.pRawSessions.filter((s) => {
-			if (!isSessionMatchingProject(s, source.p.path)) return false;
-			if (source.claimed.has(s)) return false;
-			source.claimed.add(s, true);
-			return true;
-		}),
+		source.pRawSessions.filter((s) => isSessionMatchingProject(s, source.p.path)),
 		(session) => session,
 		false,
 	);
 
-	attachHistorySubagentCounts(pRunningRows, idleSessions, source.collapsedSubagents);
 	return { openRowConvs, pRunningRows, idleSessions };
 }
 
@@ -660,14 +520,11 @@ export function buildProjectTreeModel({
 }): ProjectTreeEntry[] {
 	const curNorm = normalizeSessionPathKey(currentCwd);
 	const convsByProject = new Map<string, RowConv[]>();
-	const parentIds = new Set<string>();
 	for (const group of groupConversations(runningAll, currentCwd, activeConversationId)) {
 		const key = normalizeSessionPathKey(group.cwd);
 		const prev = convsByProject.get(key);
 		convsByProject.set(key, prev ? [...prev, ...group.convs] : group.convs);
 	}
-	for (const c of runningAll) if (c.parentId) parentIds.add(c.parentId);
-	const claimed = new SessionIdentityIndex<true>();
 
 	return effectiveProjects.map((p) => {
 		const pNorm = normalizeSessionPathKey(p.path);
@@ -679,25 +536,12 @@ export function buildProjectTreeModel({
 		// 是 fail-open（无法判定就先留着）——它当成员判据用就是「每个项目都认领同一批会话」，
 		// 再叠上跨项目共享的 `claimed`（遍历顺序即胜者），行就串项目。
 		const pRawSessions = pStateSessions ?? (active ? sessions : []);
-		// 磁盘索引**惰性**建：新引擎的每一行都带 `rowKind`，根本读不到这个事实，
-		// 而它是一次 O(m) 的身份键计算（大项目上千条）——每次渲染都建，热路径就白白多一轮。
-		let diskIndex: SessionIdentityIndex<true> | null = null;
-		const hasDiskRow = (c: RowConv): boolean => {
-			if (!diskIndex) {
-				diskIndex = new SessionIdentityIndex<true>();
-				for (const s of pRawSessions) diskIndex.add(s, true);
-			}
-			return diskIndex.has(c);
-		};
 		const source: ProjectRowSource = {
 			p,
 			pNorm,
 			pConvsAll: convsByProject.get(pNorm) ?? [],
 			pRawSessions,
 			orderScope: conversationOrderScope("all", p.path),
-			hasDiskRow,
-			isSubagentParent: (id) => parentIds.has(id),
-			claimed,
 			collapsedSubagents,
 		};
 		// 初始化时机：拿到「本项目的权威列表」之后（`projectSessions` 还没有这一项，说明这一帧是预热/缓存）。

@@ -30,7 +30,6 @@ describe("session-rows-bridge（flag 后的数据源桥）", () => {
 		expect(conv.id).toBe("c-7");
 		expect(conv.sessionId).toBe("uuid-1");
 		expect(conv.sessionFile).toBe("/s/2026-12-20_uuid-1.jsonl");
-		expect(conv.rowKind).toBe("open");
 		expect(conv.editedAt).toBe(900);
 		expect(conv.isStreaming).toBe(false);
 		expect(conv.isSubagent).toBe(false);

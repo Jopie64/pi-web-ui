@@ -11,7 +11,7 @@
  * 由调用点的 `as unknown as` 桥接，成员名与类上保持一致，方便逐一核对）。
  */
 import { randomUUID } from "node:crypto";
-import { isDefaultConversationTitle } from "../../shared/conversation-rows.js";
+import { isDefaultConversationTitle } from "../../shared/session.js";
 import type { PlanStep, PromptAttachment, UiMessage } from "../../shared/protocol.js";
 import type { ClientStateStore } from "../client-state.js";
 import type { PluginRunEvent } from "../plugins.js";

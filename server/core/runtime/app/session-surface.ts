@@ -81,8 +81,6 @@ export interface SessionSurfaceOptions {
 	onActivated(conversationId: ConversationId): void;
 	/** 打开转录后把「历史根」告给帧层。 */
 	noteSessionFile?(file: string | undefined, cwd?: string): void;
-	/** 该转录是否已通过 `sessions` 帧发给客户端（只有确认客户端有历史行，才把 `rowKind` 交给历史行）。 */
-	hasSentHistoryRow?(sessionFile: string): boolean;
 	/** CLI 对话的实时投影（配置 / 终端 id / 状态）：`conversations` 帧用它把运行中的 CLI 行画对。 */
 	nativeCliOf?(
 		conversationId: ConversationId,
@@ -236,10 +234,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 				// 左栏的「修改时间」= 真实编辑（回合活动 / 改名），**不是**物化时刻：
 				// 拿 `lastActiveAt` 当它，打开一条已关闭的历史会话就会被当成「刚编辑过」而顶到最上面。
 				updatedAt: conv.meta.lastEditedAt,
-				hasHistoryRow:
-					conv.meta.sessionFile !== undefined &&
-					messageCount > 0 &&
-					(options.hasSentHistoryRow ? options.hasSentHistoryRow(conv.meta.sessionFile) : true),
 				...(options.hasQuestionOf?.(conv.id) ? { hasQuestion: true } : {}),
 				// 「临时对话」是**用户草稿**这个概念（左栏临时徽标 + 画顶「不会保存」横幅）。
 				// 派发出去的一次性运行也不落盘，但它不是草稿 → 不给这个标记（`isDraftEphemeral` 单源）。

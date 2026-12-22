@@ -113,6 +113,15 @@ export function sameSessionKey(a: SessionKey | undefined, b: SessionKey | undefi
 	return Boolean(a && b && a.engine === b.engine && a.id.trim().toLowerCase() === b.id.trim().toLowerCase());
 }
 
+/**
+ * 还没被命名过的默认标题（引擎按首条用户消息改写标题之前的样子）。
+ * 单源：左栏「空白对话不出行」的判定（`app/conversation-content.ts`）、universal 席位的行判定都读它。
+ */
+export function isDefaultConversationTitle(title?: string): boolean {
+	const t = (title ?? "").trim();
+	return !t || t === "新对话" || t === "New chat" || t === "New Chat" || t === "对话" || t === "Chat";
+}
+
 /** 行是否有可展示内容（空白草稿 / 一次性子代理只在内存里，但仍是一行）。 */
 export function isBlankSessionRow(row: Pick<SessionRow, "title" | "messageCount" | "persisted">): boolean {
 	const t = row.title.trim();

@@ -3,7 +3,7 @@ import type { ElsewhereRunning, ServerMessage } from "../../../../shared/protoco
 import type { ClientRuntime } from "./client-runtime.js";
 import type { FrameSender } from "./core-engine.js";
 import { isOrphanAdoptionExcludedClientId, isPseudoClientId, isUnattendedClientId } from "../client-id-utils.js";
-import { isDefaultConversationTitle } from "../../../../shared/conversation-rows.js";
+import { isDefaultConversationTitle } from "../../../../shared/session.js";
 import { conversationHasContent } from "./conversation-content.js";
 import { findMostRecentSessionFileFast } from "../session-parser.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";

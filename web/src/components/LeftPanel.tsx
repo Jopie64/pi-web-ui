@@ -29,8 +29,6 @@ import { ProjectPicker } from "./ProjectPicker.js";
 import { sessionLookupKeys } from "../session-identity";
 import { normalizeSessionPathKey } from "../use-chat";
 import { bridgeSessionRows } from "../features/sidebar/session-rows-bridge";
-import { sessionRowsFlagEnabled } from "../features/sidebar/session-rows-flag";
-import { diffSessionRowModels } from "../features/sidebar/session-rows-shadow-diff";
 import { isPinnedRowVisible, isRowUnread, rowInlineEntries, type LeftPanelProps } from "../features/sidebar/model";
 import { useCollapsedSubagents } from "../features/sidebar/hooks/use-collapsed-state";
 import { useHandoffMenu } from "../features/sidebar/hooks/use-handoff-menu";
@@ -154,8 +152,6 @@ export const LeftPanel = memo(function LeftPanel({
 	});
 
 	const projectScrollRef = useRef<HTMLDivElement | null>(null);
-	/** 影子比对的上一次差异签名：只有变了才在控制台打一条（flag 期间用）。 */
-	const shadowDiffRef = useRef<string>("");
 	const everExpandedRef = useRef<Set<string>>(new Set());
 	useScrollFlip(projectScrollRef, ready);
 
@@ -221,14 +217,12 @@ export const LeftPanel = memo(function LeftPanel({
 		},
 	);
 
-	// 会话行数据源（P1b-2 第 2 步，flag 默认关）：开 = 用 `session_rows` 帧（一条会话一行）桥接成旧两族；
-	// 关 = 老的两条帧。切换只换数据源，行组件与模型不动（P2 再换）。
-	const useSessionRowsSource = sessionRowsFlagEnabled();
+	// 侧栏行数据源：`session_rows`（一条会话一行）→ 桥接成行组件吃的旧形状。
+	// 老的两条帧（`conversations` / `sessions`）不再出行（P2 删掉了 `ownsOpenRow` / `claimed` / 并集计数）。
 	const bridgedSessionRows = useMemo(() => {
-		// 服务端还没发过 `session_rows`（老服务端 / 断线首帧）→ 退回旧路径，绝不空栏。
-		if (!useSessionRowsSource || !sessionRows || Object.keys(sessionRows).length === 0) return null;
+		if (!sessionRows) return null;
 		const bridged = bridgeSessionRows(sessionRows, normalizeSessionPathKey);
-		// 过渡期：原生 CLI 行的**实时相位**（`nativeCli` 投影）还在旧 `conversations` 帧里 → flag 期间从那边借。
+		// 过渡期：原生 CLI 行的**实时相位**（`nativeCli` 投影）还在旧 `conversations` 帧里 → 从那边借。
 		const nativeCliById = new Map(conversations.map((c) => [c.id, c.nativeCli]));
 		return {
 			...bridged,
@@ -237,10 +231,10 @@ export const LeftPanel = memo(function LeftPanel({
 				return nativeCli ? { ...c, nativeCli } : c;
 			}),
 		};
-	}, [useSessionRowsSource, sessionRows, conversations]);
-	const treeConversations = bridgedSessionRows ? bridgedSessionRows.conversations : conversations;
-	const treeProjectSessions = bridgedSessionRows ? bridgedSessionRows.projectSessions : projectSessions;
-	const treeSessions = bridgedSessionRows ? [] : sessions;
+	}, [sessionRows, conversations]);
+	const treeConversations = bridgedSessionRows?.conversations ?? [];
+	const treeProjectSessions = bridgedSessionRows?.projectSessions;
+	const treeSessions: SessionSummary[] = [];
 
 	const runningAll: RowConv[] = useMemo(
 		() => buildRunningAll(treeConversations, elsewhere),
@@ -278,22 +272,6 @@ export const LeftPanel = memo(function LeftPanel({
 			projectSessions: treeProjectSessions,
 			sessions: treeSessions,
 		});
-		// flag 期间的开发期影子比对：同一份模型再用旧两帧算一遍，有差异才在控制台报（不刷屏）。
-		if (bridgedSessionRows) {
-			const legacy = buildProjectTreeModel({
-				...base,
-				runningAll: buildRunningAll(conversations, elsewhere),
-				projectSessions,
-				sessions,
-			});
-			const diffs = diffSessionRowModels(legacy, model);
-			const signature = diffs.join("|");
-			if (signature !== shadowDiffRef.current) {
-				shadowDiffRef.current = signature;
-				if (diffs.length > 0) console.warn(`[session-rows] 与旧路径不一致：\n${diffs.join("\n")}`);
-				else console.info("[session-rows] 与旧路径一致");
-			}
-		}
 		return model;
 	}, [
 		effectiveProjects,
@@ -310,11 +288,6 @@ export const LeftPanel = memo(function LeftPanel({
 		projectSessionsHasMore,
 		ready,
 		orderVersion,
-		bridgedSessionRows,
-		conversations,
-		elsewhere,
-		projectSessions,
-		sessions,
 	]);
 	const runningRowEntries = useMemo(
 		() => rowInlineEntries(uiLeftSessions, uiLeftRunning, uiRunningActions),

@@ -661,3 +661,24 @@ Row 组件 (props: SessionRow)
 ```
 
 不比较顺序（`conversationOrder` 是全局单例，两次算模型会互相影响，严格比顺序会误报）。测试 9 例（新增 pinned 不同、子代理数不同两例）。
+
+### 5.15 P2-a 删除（已完成 · 旧行归属链整条拆掉）
+
+用户确认「不用等验收，直接删」。这一轮删掉的是**旧行归属链**（客户端 + 服务端 + 协议字段）：
+
+| 删除                                                                                                                               | 位置                                                                             |
+| ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `ownsOpenRow`                                                                                                                      | `web/src/features/sidebar/project-tree.ts`（行归属改由桥接时的 `resident` 决定） |
+| `claimed` 跨项目去重账                                                                                                             | 同上（改由桥按 `SessionKey` 去重，一条会话只落一个项目）                         |
+| `attachHistorySubagentCounts` 并集计数                                                                                             | 同上（改由 `SessionRow.lineage.childCount` → 桥写 `subagentTotalCount`）         |
+| `sessionLinkKeysOf`                                                                                                                | 同上（身份归一化只留 `session-identity.ts` 一处）                                |
+| `shared/conversation-rows.ts`（`conversationRowKind` / 类型）                                                                      | 整份删除；`isDefaultConversationTitle` 搬到 `shared/session.ts`                  |
+| `server/conversation-rows.ts`（re-export shim）                                                                                    | 删除                                                                             |
+| `ConversationSummary.rowKind`                                                                                                      | 协议字段删除（pi `frame.ts` / universal `session-list.ts` 不再算）               |
+| `SentHistoryRows` + `host.sentHistory()` + `UniversalSession.sentHistory`                                                          | universal 的「已发过哪些历史行」记账整条删除                                     |
+| `HistoryRoots.noteSentHistoryFiles/hasSentHistoryFile` + `ClientRuntime.hasSentHistoryRow` + `ConversationFrameFact.hasHistoryRow` | pi 侧同口径记账整条删除                                                          |
+| `session-rows-flag.ts` / `session-rows-shadow-diff.ts`（+ 测试）/ 桥等价性测试 / `session-frame-shadow.test.ts`                    | 过渡件删除；换成 `server/session-frame-rows.test.ts`（新投影自身的不变量）       |
+
+**净效果**：`session_rows` 成为侧栏**唯一**行数据源；`conversations` / `sessions` 帧退化为「内容 + 运行态」与分页列表；flag 与影子比对消失（没有第二条路径可回滚，回滚只能 revert 提交）。
+
+**验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（99 文件 / 472 用例）+ `npm run lint`（0 error）+ `npm run check:protocol` 通过。

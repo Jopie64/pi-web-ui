@@ -77,7 +77,7 @@ async function ownerCwdOf(sessionFile: string, fallback: string): Promise<string
  *
  * 它与 `setCwd` / 换工作树 / 沙盒共用同一个重绑原语，区别只在「目标从哪来」：
  * 换目录看路径，切会话看转录 header 里的 cwd。`independent` 是客户端的「常驻行」提示，
- * 内核没有对应状态（左栏归属由 `conversation-rows` 的单源裁定），这里明确不参与。
+ * 内核没有对应状态（左栏行由 `session_rows` 的 `SessionRow` 表达），这里明确不参与。
  */
 export function createSessionEntityHandlers(options: SessionEntityOptions): SessionEntityHandlers {
 	const rebindOf = (what: string): ((request: RebindRequest) => Promise<RebindResult>) => {

@@ -7,7 +7,6 @@ import type {
 } from "../../../../../shared/protocol.js";
 import type { ConversationKind } from "../../kernel/conversation/index.js";
 import type { NativeCliConversation } from "../../../../../shared/protocol.js";
-import { conversationRowKind } from "../../../../../shared/conversation-rows.js";
 import { DEFAULT_CONV_TITLE } from "../../agent-formatters.js";
 import type { TransportPort } from "../../contracts/ports.js";
 import { scanHistory, type HistoryEntry } from "./list.js";
@@ -141,8 +140,6 @@ export interface ConversationFrameFact {
 	hasQuestion?: boolean;
 	thinkingLevel?: string;
 	updatedAt?: number;
-	/** 已有历史行代表它（`conversationRowKind` 的判据）：缺省 `false` = 宁可多一行，不让对话凭空消失。 */
-	hasHistoryRow?: boolean;
 	/** 临时对话（不落盘）：一直占「运行的对话」一行，转正后才交给历史行。 */
 	isEphemeral?: boolean;
 	/** 带家谱的持久子会话（`kind: "child"` + `parentId`）：固定占一行（见 `conversationRowKind`）。 */
@@ -187,7 +184,7 @@ function inRunningList(fact: ConversationFrameFact, _state: ConversationFrameSta
 	// 一次性子代理固定占一行（它不会有历史行）；`parentId` 是树边，不靠它出行。
 	if (fact.kind === "subagent") return true;
 	// 带家谱的持久子会话（`child` + `parentId`）也固定占一行：落盘了但仍挂在父对话下面，
-	// 若让它走历史行，父子关系在左栏就丢了（`rowKind` 见 `conversationRowKind`）。
+	// 若让它走历史行，父子关系在左栏就丢了（行归属见 `session_rows` 的 `lineage`）。
 	if (fact.subagentChild === true) return true;
 	// 挂着跨引擎子代理的父对话：也固定占一行（子行在别的引擎的会话表里，父行不能被历史行顶掉）。
 	if (fact.externalSubagentParent === true) return true;
@@ -200,11 +197,7 @@ function inRunningList(fact: ConversationFrameFact, _state: ConversationFrameSta
 }
 
 /** 一条对话 → `ConversationSummary`：控件字段缺了就不写（协议里都是可选的），不编造。 */
-function summaryOfConversation(
-	fact: ConversationFrameFact,
-	state: ConversationFrameState,
-	forceOpen: boolean,
-): ConversationSummary {
+function summaryOfConversation(fact: ConversationFrameFact, state: ConversationFrameState): ConversationSummary {
 	const isSubagent = fact.kind === "subagent";
 	return {
 		id: fact.id,
@@ -216,18 +209,6 @@ function summaryOfConversation(
 		independent: true,
 		...(fact.nativeCli ? { nativeCli: fact.nativeCli } : {}),
 		...(fact.channel ? { channel: fact.channel } : {}),
-		// 行归属单源：客户端不要再按 sessionFile / pinned 猜（猜错就是重复行）。
-		rowKind: conversationRowKind({
-			isStreaming: fact.isStreaming,
-			completionPending: fact.completionPending,
-			hasQuestion: fact.hasQuestion,
-			isSubagent,
-			subagentChild: fact.subagentChild === true,
-			pinned: state.pinned,
-			isEphemeral: fact.isEphemeral === true,
-			hasHistoryRow: fact.hasHistoryRow === true,
-			forceOpen,
-		}),
 		...(fact.isEphemeral ? { isEphemeral: true as const } : {}),
 		...(fact.parentId ? { parentId: fact.parentId } : {}),
 		// 持久子会话标记（客户端拿它把子会话的 × 换成「删除会话」）。
@@ -246,11 +227,10 @@ function summaryOfConversation(
 }
 
 /**
- * `conversations` 帧（左侧「运行的对话」）：在原有 `sessions` 帧边上补**钉住 / listed** 语义，
- * 不另开一份列表形状——行归属仍由 `conversationRowKind` 裁定，`pinned` 来自运行列表内存态。
+ * `conversations` 帧（左侧「运行的对话」）：只描述**内容与运行态**（行由 `session_rows` 出），
+ * `pinned` 来自运行列表内存态。
  *
- * 入选集合 = 老 `shownInRunningList` ∪「已入选对话的父行」（子代理要挂到父行下面，父行即使
- * 没内容也得占一行，那一行用 `forceOpen` 强制 `open`）。
+ * 入选集合 = 老 `shownInRunningList` ∪「已入选对话的父行」（子代理要挂到父行下面）。
  */
 export function buildConversationsFrame(input: ConversationsFrameInput): ServerMessage {
 	const stateOf = (id: string): ConversationFrameState => input.stateOf?.(id) ?? { pinned: false };
@@ -265,7 +245,7 @@ export function buildConversationsFrame(input: ConversationsFrameInput): ServerM
 	for (const fact of input.conversations) {
 		const forced = parents.has(fact.id) || fact.externalSubagentParent === true;
 		if (!forced && !visible.has(fact.id)) continue;
-		conversations.push(summaryOfConversation(fact, stateOf(fact.id), forced));
+		conversations.push(summaryOfConversation(fact, stateOf(fact.id)));
 	}
 	const elsewhere = input.elsewhere ?? [];
 	return {

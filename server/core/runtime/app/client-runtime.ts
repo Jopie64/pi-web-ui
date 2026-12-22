@@ -198,7 +198,6 @@ export class ClientRuntime {
 				this.options.onConversationChanged?.();
 			},
 			noteSessionFile: (file, cwd) => this.noteSessionFile(file, cwd),
-			hasSentHistoryRow: (file) => this.historyRoots.hasSentHistoryFile(file),
 			...(this.options.retainEvidence ? { retainEvidence: (conv) => this.options.retainEvidence?.(conv) ?? {} } : {}),
 			turnInFlight: (conversationId) => this.turnInFlight.has(conversationId),
 			...(this.options.nativeCliState
@@ -268,10 +267,6 @@ export class ClientRuntime {
 	}
 
 	noteSessionFile = (file: string | undefined, cwd?: string): void => this.historyRoots.noteSessionFile(file, cwd);
-	noteSentHistoryFiles = (cwd: string, files: readonly string[]): boolean => {
-		const openFiles = this.registry.list().map((c) => c.meta.sessionFile);
-		return this.historyRoots.noteSentHistoryFiles(cwd, files, openFiles);
-	};
 	/** 历史列表重扫：CLI 转录这种「不是本运行时开出来的会话」也得进列表。 */
 	refreshSessions(): void {
 		if (!this.disposed) void this.frames?.refreshSessions();

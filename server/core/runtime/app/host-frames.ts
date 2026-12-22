@@ -52,19 +52,10 @@ export function buildClientFrames(opts: {
 		});
 		const scanState = runtime.historyState();
 		for (const [file, state] of result.states) scanState.set(file, state);
-		// `skipped` = 读不到目录；`!sent` = 通道关了 / 被更新的扫描顶掉。两种都没帧：
-		// 这里也不能把「已下发」记忆清空 —— 否则 `hasSentHistoryRow` 会把已落盘的对话判回 `open`。
+		// `skipped` = 读不到目录；`!sent` = 通道关了 / 被更新的扫描顶掉。两种都没帧。
 		if (!result.sent) return;
 		runtime.noteSessionFrameDelivered(targetCwd, generation);
-		if (
-			runtime.noteSentHistoryFiles(
-				targetCwd,
-				result.entries.map((entry) => entry.sessionFile),
-			)
-		) {
-			runtime.pushConversations();
-		}
-		// 影子会话行（设计稿 §5 P1b-1）：与旧帧并行常发；`shadow: true` = 前端暂不渲染。
+		// 会话行（设计稿 §5）：一条会话一行，与旧帧并行常发。
 		emitPiShadowSessionRows({
 			transport,
 			cwd: targetCwd,

@@ -1,7 +1,7 @@
 import { captureQuickAskConversation } from "../quick-ask-context.js";
 import { randomUUID } from "node:crypto";
 import {} from "../../shared/data-dir.js";
-import { isDefaultConversationTitle } from "../../shared/conversation-rows.js";
+import { isDefaultConversationTitle } from "../../shared/session.js";
 import type { DispatchSession, TerminalManagerLike } from "../engine-service.js";
 import type {
 	ClientMessage,
@@ -178,7 +178,6 @@ import { isToolBridgeEngineId } from "../tool-bridge-settings.js";
 import { type InternalMcpToolDef } from "./internal-mcp.js";
 import { SlashCommandsService, parseSlash } from "../slash-commands.js";
 import { type DiscoveredSkill } from "../skill-discovery.js";
-import { SentHistoryRows } from "./history-rows.js";
 import type { SchedulerStore } from "../scheduler-tasks.js";
 import type { ClaimStore } from "../claim-store.js";
 import type { ParallelPeerView } from "../claim-files-tool.js";
@@ -883,7 +882,7 @@ export class UniversalSession implements DispatchSession {
 		this.snapshotEmitter.scheduleThrottledSnapshot(forceFull);
 	}
 
-	/** 还没被命名的空白对话（跨页「另一处」行要不要透出，与左栏同一口径：单源在 `conversation-rows`）。 */
+	/** 还没被命名的空白对话（跨页「另一处」行要不要透出，与左栏同一口径：单源在 `shared/session.ts`）。 */
 	static isDefaultTitle(title?: string): boolean {
 		return isDefaultConversationTitle(title);
 	}
@@ -1645,7 +1644,6 @@ export class UniversalSession implements DispatchSession {
 			questions: () => this.askWaiter.list(),
 			lang: () => this.lang,
 			sessionCwdById: () => this.sessionCwdById,
-			sentHistory: () => this.sentHistory,
 			sessionListLimits: () => this.sessionListLimits,
 			notifyPluginConversationChanged: (activeId) => {
 				if (this.lastPluginConversationId === activeId) return;
@@ -1661,7 +1659,6 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	private readonly sessionCwdById = new Map<string, string>();
-	private readonly sentHistory = new SentHistoryRows();
 	private readonly sessionListLimits = new Map<string, number>();
 
 	private sessionConversations(targetCwd: string): UniversalConversation[] {
