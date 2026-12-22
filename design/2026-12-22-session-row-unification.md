@@ -604,3 +604,9 @@ Row 组件 (props: SessionRow)
 **验收**：`npm run typecheck` + 全量 `npx vitest run`（99 文件 / 467 用例）+ `npm run lint` + `npm run check:protocol` 通过；桥单测 6 例（`session-rows-bridge.test.ts`）。
 
 **待人工验收（R1–R7）**：`?session_rows=1` 打开 flag 后起 `npm run dev`，过一遍：打开/历史行、子代理嵌套与计数、排序/置顶、未读/在跑/别处、删除/改名/置顶菜单、分页与搜索；确认一致后再做 P2（删旧模型 + 旧行组件 + `conversation-rows.ts` + 桥）。
+
+### 5.9 P1b-2 第 2 步补强（已完成 · 桥等价性测试 + 修一个真 bug）
+
+- **修 bug**：`session-rows-bridge` 里子会话的 `parentId` 原来直接取 `lineage.parent.id`（**会话 id**），而旧模型的对话父子边认**对话 id（句柄）** → 父会话驻留时子行挂不上父行（`buildConversationRows` 按 `parentId` 归组），计数也数不到。现在桥先建 `会话 id → 句柄 id` 映射再填 `parentId`。
+- **等价性测试**（`web/src/features/sidebar/session-rows-bridge.equivalence.test.ts`，4 例）：同一批会话，旧两帧喂 `buildProjectTreeModel` 与 `session_rows` 经桥喂同一个模型 → 渲染的会话集合相等、每条会话只出一行、子会话挂在驻留父行下（`depth>0`）。
+- **测试工程**：`tsconfig.tests.json` 补 `vite/client` 类型与 `web/src/build-id.d.ts`（web 侧测试首次 import `project-tree` → `use-chat` → CSS / `__BUILD_ID__`）。

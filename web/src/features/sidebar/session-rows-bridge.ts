@@ -24,8 +24,15 @@ export function addressOf(row: SessionRow): string {
 	return row.address ?? row.key.id;
 }
 
-export function conversationFromRow(row: SessionRow): ConversationSummary {
+export function conversationFromRow(
+	row: SessionRow,
+	handleBySessionId: ReadonlyMap<string, string> = new Map(),
+): ConversationSummary {
 	const isChild = Boolean(row.lineage?.parent);
+	// 旧模型里对话的父子边认**对话 id**（句柄）；父会话驻留时把会话 id 换成它的句柄 id，
+	// 否则子行挂不到父行下（`buildConversationRows` 按 `parentId` 归组）、计数也数不到。
+	const parentSessionId = row.lineage?.parent?.id;
+	const parentId = parentSessionId ? (handleBySessionId.get(parentSessionId) ?? parentSessionId) : undefined;
 	return {
 		id: handleIdOf(row),
 		title: row.title,
@@ -35,7 +42,7 @@ export function conversationFromRow(row: SessionRow): ConversationSummary {
 		// 一次性子代理（不落盘 + 有父）：旧模型里它自占一行、按子代理行渲染。
 		isSubagent: !row.persisted && isChild,
 		...(row.activity.pending ? { completionPending: true } : {}),
-		...(isChild ? { parentId: row.lineage?.parent?.id } : {}),
+		...(parentId ? { parentId } : {}),
 		...(row.persisted && isChild ? { subagentChild: true } : {}),
 		...(row.pinned ? { pinned: true } : {}),
 		...(row.address ? { sessionFile: row.address } : {}),
@@ -86,13 +93,20 @@ export function bridgeSessionRows(
 	rowsByProject: Record<string, SessionRow[]>,
 	normalizeProject: (path: string) => string,
 ): BridgedSessionRows {
+	// 会话 id → 驻留句柄 id：父子边要落在对话 id（句柄）上才挂得住。
+	const handleBySessionId = new Map<string, string>();
+	for (const rows of Object.values(rowsByProject)) {
+		for (const row of rows) {
+			if (row.resident) handleBySessionId.set(row.key.id, handleIdOf(row));
+		}
+	}
 	const conversations: ConversationSummary[] = [];
 	const projectSessions: Record<string, SessionSummary[]> = {};
 	for (const [projectKey, rows] of Object.entries(rowsByProject)) {
 		const key = normalizeProject(projectKey) || projectKey;
 		const history: SessionSummary[] = [];
 		for (const row of rows) {
-			if (row.resident) conversations.push(conversationFromRow(row));
+			if (row.resident) conversations.push(conversationFromRow(row, handleBySessionId));
 			else history.push(sessionSummaryFromRow(row));
 		}
 		projectSessions[key] = history;

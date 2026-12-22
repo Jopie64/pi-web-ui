@@ -12,8 +12,8 @@
 		"noEmit": true,
 		"allowJs": true,
 		"resolveJsonModule": true,
-		"types": ["node", "vitest/globals"]
+		"types": ["node", "vitest/globals", "vite/client"]
 	},
-	"include": ["**/*.test.ts", "**/*.test.tsx", "vitest.setup.ts"],
+	"include": ["**/*.test.ts", "**/*.test.tsx", "vitest.setup.ts", "web/src/build-id.d.ts"],
 	"exclude": ["node_modules", "tests-archive", "dist", "release", "artifacts"]
 }

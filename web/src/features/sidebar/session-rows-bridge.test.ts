@@ -74,6 +74,22 @@ describe("session-rows-bridge（flag 后的数据源桥）", () => {
 		expect(s.path).toBe("conv-z");
 	});
 
+	it("父子边落在句柄 id 上：父会话驻留时，子的 parentId 换成父的对话 id（否则挂不上、数不到）", () => {
+		const parent = sessionKeyOf("pi", "uuid-parent");
+		const bridged = bridgeSessionRows(
+			{
+				"/proj/alpha": [
+					row("uuid-parent", { resident: true, handleId: "c-1" }),
+					row("uuid-child", { resident: true, handleId: "c-2", lineage: { parent, depth: 1, childCount: 0 } }),
+				],
+			},
+			normalize,
+		);
+		const child = bridged.conversations.find((c) => c.id === "c-2")!;
+		expect(child.parentId).toBe("c-1");
+		expect(child.subagentChild).toBe(true);
+	});
+
 	it("运行态与提问透传到打开行", () => {
 		const conv = conversationFromRow(
 			row("a", { resident: true, activity: { streaming: true, pending: true, question: "要继续吗？" } }),
