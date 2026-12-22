@@ -690,3 +690,24 @@ Row 组件 (props: SessionRow)
 - 测试：`limit` 截断 2 例（`session-frame-rows.test.ts` + `universal/session-rows.test.ts`）。
 
 **验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（99 文件 / 474 用例）+ `npm run lint`（0 error）+ `npm run check:protocol` 通过。
+
+### 5.17 P2-b 评估（结论：桥保留为「视图适配器」，暂不重写行组件）
+
+浏览器验收（eval）确认 P2-a 之后侧栏在真实数据上正常：`rows=12 / open=2 / history=10 / active=1`，无重复 `data-session-key`，点历史行能切会话。
+
+对「删桥」的评估：
+
+| 项         | 数字                                                                                                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 桥本体     | `session-rows-bridge.ts` 120 行（纯函数 + 10 例单测）                                                                                                             |
+| 要改的引用 | `ConversationRow.tsx` ~120 处 + `HistoryRows.tsx` ~55 处 + `project-tree.ts` / `ProjectsSection.tsx` / `LeftPanel.tsx` / `model.ts` / `conv-groups.ts` 共 ~200 处 |
+| 收益       | 删掉 120 行适配器；组件直接吃 `SessionRow`（少一层间接）                                                                                                          |
+| 风险       | 纯机械改动但覆盖侧栏全部渲染路径，且 `elsewhere` 行（`ElsewhereRunning`）没有 `SessionKey`，还要再造一层转换                                                      |
+
+**结论**：桥就是这个架构里的**视图适配器**（协议 `SessionRow` → 旧组件 props 的唯一映射点），保留它比为了「文件消失」改 200 处更划算。真正值得做的后续是：把 `ConversationRow` / `HistoryRows` 的 props 逐步收窄到它们真正读的字段（而不是整份 `ConversationSummary`），届时桥自然缩小。
+
+如果要继续 P2-b，建议按这个顺序（每步可独立验证）：
+
+1. `HistoryRows` + `idleSessions` → `SessionRow`（较小的一半，先做）
+2. `ConversationRow` + `ConvRowItem` → `SessionRow`（含 `elsewhere` 行转换）
+3. 删 `session-rows-bridge.ts` 与其单测
