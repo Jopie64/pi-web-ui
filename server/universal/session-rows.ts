@@ -150,7 +150,7 @@ export function emitUniversalShadowSessionRows(
 			const question = questionByConversation.get(key.id);
 			return {
 				...(conv && host.isStreaming(conv) ? { streaming: true } : {}),
-				...(question ? { question: question.questions[0]?.question ?? "" } : {}),
+				...(question ? { question: question.questions[0]?.question ?? "", questionId: question.id } : {}),
 			};
 		},
 		displayName: (record) => record.title.trim() || defaultTitle,

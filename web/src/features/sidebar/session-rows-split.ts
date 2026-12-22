@@ -48,6 +48,11 @@ export function splitSessionRows(
 	return { running, idle };
 }
 
+/** 全部项目的行（扁平，按帧顺序）：跨项目查一条会话的事实（横幅 / 通知 / 改名确认）用。 */
+export function allSessionRows(framesByProject: Record<string, SessionRowsFrame> | undefined): SessionRow[] {
+	return framesByProject ? Object.values(framesByProject).flatMap((frame) => frame.rows) : [];
+}
+
 /** 各项目的分页下界（`session_rows.hasMore`）：侧栏「显示更多」只认这一份，不再读旧 `sessions` 帧。 */
 export function sessionRowsHasMoreByProject(
 	framesByProject: Record<string, SessionRowsFrame> | undefined,

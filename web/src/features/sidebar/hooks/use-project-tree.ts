@@ -7,16 +7,16 @@ import {
 	saveProjectOrderManual,
 	useProjectOrderManual,
 } from "../../../project-order-settings";
-import type { ConversationSummary, ElsewhereRunning, ProjectSummary, SessionRowsFrame } from "../../../types";
+import type { ElsewhereRunning, ProjectSummary, SessionRowsFrame } from "../../../types";
 import { isProjectPendingRemoval, normalizeSessionPathKey, readRemovedProjectKeys } from "../../../use-chat";
 import { useSessionListRequests } from "../../../use-session-list-requests";
+import { allSessionRows } from "../session-rows-split";
 import { SESSION_LIST_FIRST_PAGE, SESSION_ROWS_DEFAULT, SESSION_ROWS_STEP } from "../model";
 
 /** 管理左栏项目去重、手动/自动排序、拖拽重排、展开记忆与按项目分页拉取历史会话。 */
 export function useProjectTree({
 	projects,
 	currentCwd,
-	conversations,
 	elsewhere,
 	activeConversationId,
 	removedProjectsVersion,
@@ -29,7 +29,6 @@ export function useProjectTree({
 }: {
 	projects: ProjectSummary[];
 	currentCwd: string;
-	conversations: ConversationSummary[];
 	elsewhere: ElsewhereRunning[];
 	activeConversationId: string;
 	removedProjectsVersion: number;
@@ -59,13 +58,13 @@ export function useProjectTree({
 				list.push({ path: currentCwd, lastUsed: 0 });
 			}
 		}
-		// 只关心「哪些项目出现过」：直接取对话的 cwd，不再为分组绕一圈（分组是侧栏渲染的事）。
-		for (const conv of conversations) {
-			if (!conv.cwd) continue;
-			const normC = normalizeSessionPathKey(conv.cwd);
+		// 只关心「哪些项目出现过」：直接取会话行自带的项目（跨引擎合并后的一份），不再读旧 conversations 帧。
+		for (const row of allSessionRows(sessionRows)) {
+			if (!row.project) continue;
+			const normC = normalizeSessionPathKey(row.project);
 			if (!seen.has(normC) && !removedKeys.has(normC)) {
 				seen.add(normC);
-				list.push({ path: conv.cwd, lastUsed: 0 });
+				list.push({ path: row.project, lastUsed: 0 });
 			}
 		}
 		for (const e of elsewhere) {
@@ -78,7 +77,7 @@ export function useProjectTree({
 		}
 		return list;
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [projects, currentCwd, conversations, elsewhere, activeConversationId, removedProjectsVersion]);
+	}, [projects, currentCwd, sessionRows, elsewhere, activeConversationId, removedProjectsVersion]);
 
 	const projectOrderManual = useProjectOrderManual();
 	const [projectOrderVersion, setProjectOrderVersion] = useState(0);

@@ -648,7 +648,6 @@ export function WorkspaceShell({
 											? null
 											: (chat.state?.sessionFile ?? null)
 									}
-									conversations={chat.conversations}
 									elsewhere={chat.elsewhere}
 									projects={chat.projects}
 									sessionRows={chat.sessionRows}

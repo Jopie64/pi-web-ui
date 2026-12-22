@@ -12,15 +12,10 @@ import { useEngineStatuses } from "../../../app-globals";
 import { useT } from "../../../i18n";
 import { type LpSectionKey, planLeftSections, sashPairs, withDeviceGroupSection } from "../../../left-sections";
 import { applySashDrag } from "../../../panel-sash";
-import type {
-	ConversationSummary,
-	PluginPanelGroup,
-	PluginPanelItem,
-	ProjectSummary,
-	SessionRowsFrame,
-} from "../../../types";
+import type { PluginPanelGroup, PluginPanelItem, ProjectSummary, SessionRowsFrame } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
-import { rowAddress } from "../session-row-view";
+import { rowAddress, rowId } from "../session-row-view";
+import { allSessionRows } from "../session-rows-split";
 import { UiEntryMenuAnchor } from "../../../ui-entry-menu";
 import { useFloatingPanel } from "../../../use-floating-panel";
 import {
@@ -42,7 +37,6 @@ export function useSidebarLayout({
 	onPluginRunningAction,
 	renderPluginSectionBody,
 	sessionRows,
-	conversations,
 	projects,
 	panelSend,
 }: {
@@ -51,9 +45,8 @@ export function useSidebarLayout({
 	uiPluginRunning?: PluginPanelGroup[];
 	onPluginRunningAction?: (group: PluginPanelGroup, item: PluginPanelItem) => void;
 	renderPluginSectionBody?: (entry: UiSlotEntry) => ReactNode;
-	/** 会话行帧（按项目）：历史行改名的确认判据只认它（旧 `sessions` 帧不再参与侧栏）。 */
+	/** 会话行帧（按项目）：会话/历史行改名的确认判据只认它（旧 `sessions` / `conversations` 帧不再参与侧栏）。 */
 	sessionRows?: Record<string, SessionRowsFrame>;
-	conversations: ConversationSummary[];
 	projects: ProjectSummary[];
 	panelSend: (
 		msg:
@@ -140,10 +133,15 @@ export function useSidebarLayout({
 				}
 				return undefined;
 			};
+			const rows = allSessionRows(sessionRows);
 			for (const k of keys) {
-				const conv = conversations.find((c) => c.id === k);
+				const conv = rows.find((row) => rowId(row) === k);
 				const proj = projects.find((p) => `proj:${p.path}` === k);
-				if ((conv && conv.title === prev[k]) || sessionName(k) === prev[k] || (proj && (proj.name ?? "") === prev[k])) {
+				if (
+					(conv && (conv.displayName || conv.title) === prev[k]) ||
+					sessionName(k) === prev[k] ||
+					(proj && (proj.name ?? "") === prev[k])
+				) {
 					delete next[k];
 					changed = true;
 					// 服务端已经确认了：回滚定时器不必再留着（否则它会到点再来一次 setState）。
@@ -153,7 +151,7 @@ export function useSidebarLayout({
 			}
 			return changed ? next : prev;
 		});
-	}, [sessionRows, conversations, projects]);
+	}, [sessionRows, projects]);
 
 	const [collapseProjects] = useCollapsed(LS_COLLAPSE_PROJECTS, false);
 	const [pluginCollapsed, togglePluginCollapsed] = usePluginSectionCollapse();

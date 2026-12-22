@@ -788,3 +788,13 @@ P3 的 idle LRU 之前只在通用引擎席位落地（`server/universal/residen
 - 侧栏侧（`LeftPanel` / `useProjectTree` / `useSidebarLayout` / `useSessionListRequests`）对旧 `sessions` / `projectSessions` / `projectSessionsHasMore` / `projectSessionsPartial` 的读取全部归零；旧帧仍存在于协议与缓存层（下一步迁通知/改名/项目元数据后整帧删除）。
 
 **验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（104 文件 / 512 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v74）。
+
+### 5.24 旧帧退场 · 第 3 步（提问横幅 / 通知 / 交接 / 侧栏项目推导与改名确认切到行帧）
+
+- **协议**：`SessionActivity` 增加 `questionId?: string`（`PROTOCOL_VERSION` 74 → 75，重生成 desktop 期望）；通用引擎 `emitUniversalShadowSessionRows` 的 activity 带上 `questionId`（`question` 原文首题同源）。
+- **`App.tsx`**：待答提问横幅从 `chat.conversations` 改扫描 `sessionRows` 里 `activity.question !== undefined` 的行（`rowId` 作会话 id、`activity.questionId` 作去重键）；native CLI 缓存清理的 live 集合也改由行 `rowId` 集合。
+- **`NotificationPopover`**：通知目标会话存活判定改扫 `sessionRows`（`rowId`）。
+- **侧栏**：`useProjectTree` 的项目出现集合改取行的 `row.project`（不再读 `conversations.cwd`）；`useSidebarLayout` 的对话改名确认改从 `sessionRows` 按 `rowId` 匹配；`useHandoffMenu` 的目标列表由 `LeftPanel` 从行构造（`rowId` + `displayName || title`）；`LeftPanelProps` 删除 `conversations` prop，`WorkspaceShell` 不再传。
+- **剩余旧帧读点**：`use-app-notifications-tts`（完成/后台任务/提问通知）、`use-chat`/`AppModals`/`use-workspace-navigation`/`BarItem` 的 `projects`、`send.ts`/`frames/session.ts` 的 `recordUserPrompt`（排序目标）、`session-cache` 的会话缓存与 `elsewhere`（仍在 `conversations` 帧）。
+
+**验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（104 文件 / 512 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v75）。

@@ -143,7 +143,7 @@ describe("通用引擎影子会话行（P1b-1 常发）", () => {
 			questions: [{ conversationId: "a", id: "q1", questions: [{ question: "要继续吗？" }] }],
 		});
 		emitUniversalShadowSessionRows(host, "codex");
-		expect(rowsOf(sent).rows[0].activity).toEqual({ streaming: true, question: "要继续吗？" });
+		expect(rowsOf(sent).rows[0].activity).toEqual({ streaming: true, question: "要继续吗？", questionId: "q1" });
 	});
 });
 

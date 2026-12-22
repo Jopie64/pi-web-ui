@@ -6,6 +6,8 @@ import type { ViewName } from "./BarItem";
 import type { ChatState } from "../use-chat";
 import { appSend } from "../app-globals";
 import { useT } from "../i18n";
+import { allSessionRows } from "../features/sidebar/session-rows-split";
+import { rowId } from "../features/sidebar/session-row-view";
 import {
 	clearNotifications,
 	deleteNotification,
@@ -84,7 +86,9 @@ export function NotificationPopover({
 					});
 					return;
 				}
-				const alive = target.conversationId ? chat.conversations.some((c) => c.id === target.conversationId) : false;
+				const alive = target.conversationId
+					? allSessionRows(chat.sessionRows).some((row) => rowId(row) === target.conversationId)
+					: false;
 				if (alive && target.conversationId) {
 					appSend({ type: "switch_conversation", id: target.conversationId });
 				} else if (target.sessionFile) {

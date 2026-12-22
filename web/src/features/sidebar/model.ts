@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import type { Translate } from "../../i18n";
 import { parseLpWeights } from "../../left-sections";
 import type {
-	ConversationSummary,
 	ElsewhereRunning,
 	EngineId,
 	NativeCliConfig,
@@ -17,7 +16,6 @@ import type { WorkspaceTransitionState } from "../../use-chat";
 
 export interface LeftPanelProps {
 	sessionFile: string | null;
-	conversations: ConversationSummary[];
 	elsewhere: ElsewhereRunning[];
 	projects: ProjectSummary[];
 	activeConversationId: string;

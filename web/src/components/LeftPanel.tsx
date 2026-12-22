@@ -26,10 +26,9 @@ import { isPluginSectionKey, type LpSectionKey } from "../left-sections";
 import { type ConvRowItem } from "../conv-groups";
 import { useConversationOrderVersion } from "../conversation-order";
 import { ProjectPicker } from "./ProjectPicker.js";
-import { sessionLookupKeys } from "../session-identity";
 import { rowId, rowProbeOf } from "../features/sidebar/session-row-view";
 import { normalizeSessionPathKey } from "../use-chat";
-import { sessionRowsHasMoreByProject, splitSessionRows } from "../features/sidebar/session-rows-split";
+import { allSessionRows, sessionRowsHasMoreByProject, splitSessionRows } from "../features/sidebar/session-rows-split";
 import { isPinnedRowVisible, isRowUnread, rowInlineEntries, type LeftPanelProps } from "../features/sidebar/model";
 import { useCollapsedSubagents } from "../features/sidebar/hooks/use-collapsed-state";
 import { useHandoffMenu } from "../features/sidebar/hooks/use-handoff-menu";
@@ -39,7 +38,6 @@ export type { LeftPanelProps };
 
 export const LeftPanel = memo(function LeftPanel({
 	sessionFile,
-	conversations,
 	elsewhere,
 	projects,
 	activeConversationId,
@@ -132,7 +130,6 @@ export const LeftPanel = memo(function LeftPanel({
 		onPluginRunningAction,
 		renderPluginSectionBody,
 		sessionRows,
-		conversations,
 		projects,
 		panelSend,
 	});
@@ -171,7 +168,6 @@ export const LeftPanel = memo(function LeftPanel({
 	} = useProjectTree({
 		projects,
 		currentCwd,
-		conversations,
 		elsewhere,
 		activeConversationId,
 		removedProjectsVersion,
@@ -184,7 +180,12 @@ export const LeftPanel = memo(function LeftPanel({
 	});
 
 	// 交接给其它引擎：右键菜单只给锚点，菜单本体与确认都在 hooks/use-handoff-menu 里。
-	const handoff = useHandoffMenu({ conversations, panelSend, currentEngine: engine });
+	// 交接目标的标题/身份来自会话行（`session_rows`），不再读旧 `conversations` 帧。
+	const handoffTargets = useMemo(
+		() => allSessionRows(sessionRows).map((row) => ({ id: rowId(row), title: row.displayName || row.title })),
+		[sessionRows],
+	);
+	const handoff = useHandoffMenu({ conversations: handoffTargets, panelSend, currentEngine: engine });
 
 	const finishedSubagentCount = useCallback(
 		(list: Parameters<typeof finishedSubagentCountFor>[0], scopeId?: string) =>

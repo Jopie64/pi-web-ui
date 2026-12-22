@@ -22,8 +22,10 @@ export interface SessionActivity {
 	streaming?: boolean;
 	/** 排队 / 收尾中（`completionPending`）。 */
 	pending?: boolean;
-	/** 待回答的提问（原文首题）。 */
+	/** 待回答的提问（原文首题；不知道原文时为空串）。 */
 	question?: string;
+	/** 待回答提问的 id（`questionId`；不知道就不带，客户端按它去重/忽略横幅）。 */
+	questionId?: string;
 	unread?: boolean;
 	/** 这条会话被另一个客户端 / 席位持有（owner 标识）。 */
 	elsewhere?: string;

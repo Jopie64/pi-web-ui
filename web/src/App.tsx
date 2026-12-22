@@ -31,6 +31,8 @@ import { useWallpaperEffect } from "./wallpaper";
 import { showBanner, dismissBanner, dismissBannersWhere } from "./banner-notice";
 import { registerSessionSwitchSink, composeToComposer, focusComposer } from "./composer-bridge";
 import { useInlineToolContinue } from "./features/messages/use-inline-tool-continue";
+import { allSessionRows } from "./features/sidebar/session-rows-split";
+import { rowId } from "./features/sidebar/session-row-view";
 
 type ViewName = import("./components/BarItem").ViewName;
 export function App() {
@@ -182,7 +184,7 @@ export function App() {
 	}, [isNativeCliConversation, chat.state?.nativeCli, chat.state?.conversationId, chat.state?.cwd]);
 
 	useEffect(() => {
-		const liveConvIds = new Set(chat.conversations.map((c) => c.id));
+		const liveConvIds = new Set(allSessionRows(chat.sessionRows).map((row) => rowId(row)));
 		setCachedNativeClis((prev) => {
 			let changed = false;
 			const next: typeof prev = {};
@@ -195,7 +197,7 @@ export function App() {
 			}
 			return changed ? next : prev;
 		});
-	}, [chat.conversations]);
+	}, [chat.sessionRows]);
 
 	const nativeCliViewRef = useRef(false);
 	nativeCliViewRef.current = view === "chat" && isNativeCliConversation;
@@ -426,9 +428,10 @@ export function App() {
 	const activeConvId = chat.activeConversationId || chat.state?.conversationId || "";
 
 	useEffect(() => {
-		const convsWithQuestion = chat.conversations.filter((c) => c.hasQuestion);
-		const currentQuestionConvIds = new Set(convsWithQuestion.map((c) => c.id));
-		const currentQuestionIds = new Set(convsWithQuestion.map((c) => c.questionId).filter(Boolean) as string[]);
+		// 待答提问横幅只认会话行帧里带的 `activity.question`（不再读旧 `conversations` 帧）。
+		const questionRows = allSessionRows(chat.sessionRows).filter((row) => row.activity.question !== undefined);
+		const currentQuestionConvIds = new Set(questionRows.map((row) => rowId(row)));
+		const currentQuestionIds = new Set(questionRows.map((row) => row.activity.questionId).filter(Boolean) as string[]);
 
 		for (const qid of dismissedQuestionIdsRef.current) {
 			if (!currentQuestionIds.has(qid)) {
@@ -436,28 +439,30 @@ export function App() {
 			}
 		}
 
-		for (const c of convsWithQuestion) {
-			const bannerId = `question-${c.id}`;
-			if (c.id === activeConvId) {
+		for (const row of questionRows) {
+			const convId = rowId(row);
+			const questionId = row.activity.questionId;
+			const bannerId = `question-${convId}`;
+			if (convId === activeConvId) {
 				dismissBanner(bannerId, { silent: true });
 				continue;
 			}
-			if (c.questionId && dismissedQuestionIdsRef.current.has(c.questionId)) {
+			if (questionId && dismissedQuestionIdsRef.current.has(questionId)) {
 				continue;
 			}
 			showBanner({
 				id: bannerId,
 				type: "question",
-				title: c.title || t("chat"),
-				message: c.questionTitle || t("waitingQuestionBadge"),
+				title: row.displayName || row.title || t("chat"),
+				message: row.activity.question || t("waitingQuestionBadge"),
 				persistent: true,
 				dismissible: true,
-				data: { conversationId: c.id, questionId: c.questionId },
+				data: { conversationId: convId, questionId },
 				onClose: () => {
-					if (c.questionId) dismissedQuestionIdsRef.current.add(c.questionId);
+					if (questionId) dismissedQuestionIdsRef.current.add(questionId);
 				},
 				onClick: () => {
-					panelSend({ type: "switch_conversation", id: c.id });
+					panelSend({ type: "switch_conversation", id: convId });
 					dismissBanner(bannerId, { silent: true });
 				},
 			});
@@ -471,7 +476,7 @@ export function App() {
 			},
 			{ silent: true },
 		);
-	}, [chat.conversations, activeConvId, panelSend, t]);
+	}, [chat.sessionRows, activeConvId, panelSend, t]);
 
 	const openManageModels = useCallback(() => setManageModelsOpen(true), []);
 	const {
