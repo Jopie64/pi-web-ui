@@ -46,6 +46,15 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 		...(lastUserMessageAt(conv.messages) ? { editedAt: lastUserMessageAt(conv.messages) } : {}),
 		pinned: Boolean(conv.pinned),
 		...(conv.subagentParentId ? { parent: keyOf(conv.subagentParentId), depth: 1 } : {}),
+		...(conv.subagentType || conv.subagentError || conv.subagentReadOnly
+			? {
+					badges: {
+						...(conv.subagentType ? { agentPreset: conv.subagentType } : {}),
+						...(conv.subagentError ? { error: conv.subagentError } : {}),
+						...(conv.subagentReadOnly ? { readOnly: true } : {}),
+					},
+				}
+			: {}),
 		persisted,
 	});
 

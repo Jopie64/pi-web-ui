@@ -617,3 +617,17 @@ Row 组件 (props: SessionRow)
 - **修 flag 路径会丢行**：通用引擎的影子源原来只扫本项目的 `listConversations`，**漏了跨引擎子代理**（父是 pi 会话、cwd 在别的项目 → 旧 `emitUniversalConversations` 会把它们带进本项目）。现在按旧口径补进本项目（`project` 归到父行所在项目，只捞父不在通用引擎里的）。已知取舍：过渡期它们拿不到 `lineage`（父是 pi 的对话 id，不是本引擎的 `SessionKey`）→ flag 下先当顶层行。
 - **去掉 `shadow` 字段**：`session_rows` 帧不再自称影子（`shared/protocol-server-messages.ts`、`emitSessionFrame`、两个适配器、测试同步）；协议仍是 v72（未发布）。
 - 测试：`server/universal/session-rows-shadow.test.ts` +2 例（跨引擎子代理带进本项目；原生 `uconv-/subconv-` 子会话不重复带）。
+
+### 5.11 P1b-2 第 2 步补强三（已完成 · 徽标保真：子代理预设 / 失败原因 / Bot）
+
+按 `ConversationRow` 实际读的字段对表，补齐 flag 路径会丢的徽标：
+
+| 字段                | 来源                                                         | 去向                                                                     |
+| ------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `agentPreset`       | 通用引擎 `subagentType`                                      | `SessionBadges.agentPreset` → 桥 → `ConversationSummary.agentPreset`     |
+| `error`             | 通用引擎 `subagentError`                                     | `SessionBadges.error` → 桥 → `ConversationSummary.error`                 |
+| `botId` / `botName` | pi 对话事实（`ConversationFrameFact`，草稿行与盘上条目都挂） | `SessionBadges.botId/botName` → 桥 → `ConversationSummary.botId/botName` |
+
+（`readOnly` / `channel` / `nativeCli` 已在 5.8、5.10 补过。）
+
+**验收**：新增 3 例（通用引擎子代理徽标、pi Bot 徽标、桥透传）；`npm run typecheck` + 全量 `npx vitest run`（100 文件 / 478 用例）+ `npm run lint` 通过。

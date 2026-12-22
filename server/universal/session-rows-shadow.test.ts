@@ -107,6 +107,23 @@ describe("通用引擎影子会话行（P1b-1 常发）", () => {
 		expect(rowsOf(sent).rows.map((r) => r.key.id)).not.toContain("subconv-native");
 	});
 
+	it("子代理徽标：agentPreset（subagentType）/ error（subagentError）/ readOnly", () => {
+		const { host, sent } = hostOf({
+			disk: [
+				conv("sub", {
+					isSubagent: true,
+					subagentParentId: "parent",
+					subagentType: "reviewer",
+					subagentError: "boom",
+					subagentReadOnly: true,
+				}),
+			],
+			memory: [],
+		});
+		emitUniversalShadowSessionRows(host, "codex");
+		expect(rowsOf(sent).rows[0].badges).toEqual({ agentPreset: "reviewer", error: "boom", readOnly: true });
+	});
+
 	it("activity：streaming 与提问", () => {
 		const { host, sent } = hostOf({
 			disk: [conv("a")],

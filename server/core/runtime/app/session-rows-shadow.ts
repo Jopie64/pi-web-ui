@@ -57,9 +57,17 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 	const handleBySessionId = new Map<string, string>();
 	for (const fact of input.facts) handleBySessionId.set(piSessionIdOfFact(fact), fact.id);
 
+	const factBySessionId = new Map<string, ConversationFrameFact>();
+	for (const fact of input.facts) factBySessionId.set(piSessionIdOfFact(fact), fact);
+
 	const records: SessionRecord[] = input.entries.map((entry) => {
 		const parent = entryParent(entry);
 		const handleId = handleBySessionId.get(entry.id);
+		const fact = factBySessionId.get(entry.id);
+		const botBadges =
+			fact?.botId || fact?.botName
+				? { ...(fact.botId ? { botId: fact.botId } : {}), ...(fact.botName ? { botName: fact.botName } : {}) }
+				: undefined;
 		return {
 			key: keyOf(entry.id),
 			project: entry.cwd || project,
@@ -69,11 +77,12 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 			...(entry.editedAt !== undefined ? { editedAt: entry.editedAt } : {}),
 			...(input.isPinned?.(entry.cwd, entry.sessionFile) ? { pinned: true } : {}),
 			...(parent ? { parent: keyOf(parent), depth: entry.subagentDepth ?? 1 } : {}),
-			...(entry.channel || entry.nativeCli
+			...(entry.channel || entry.nativeCli || botBadges
 				? {
 						badges: {
 							...(entry.channel ? { channel: entry.channel } : {}),
 							...(entry.nativeCli ? { nativeCli: entry.nativeCli } : {}),
+							...botBadges,
 						},
 					}
 				: {}),
@@ -111,6 +120,14 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 				messageCount: fact.messageCount,
 				modified: fact.updatedAt ?? 0,
 				...(fact.sessionFile ? { address: fact.sessionFile } : {}),
+				...(fact.botId || fact.botName
+					? {
+							badges: {
+								...(fact.botId ? { botId: fact.botId } : {}),
+								...(fact.botName ? { botName: fact.botName } : {}),
+							},
+						}
+					: {}),
 				handleId: fact.id,
 				persisted: false,
 			});

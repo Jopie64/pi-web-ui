@@ -175,6 +175,22 @@ describe("pi 影子会话行（P0/P1a）", () => {
 		expect(rowsOf(sent).rows[0].badges).toEqual({ nativeCli });
 	});
 
+	it("私聊 Bot 会话带 botId / botName 徽标（草稿行与盘上条目都要）", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [entry(UUID_A)],
+			facts: [
+				fact("c-1", { sessionId: UUID_A, botId: "bot-1", botName: "小助手" }),
+				fact("c-9", { title: "新对话", messageCount: 0, botId: "bot-2", botName: "另一个" }),
+			],
+		});
+		const rows = rowsOf(sent).rows;
+		expect(rows.find((r) => r.key.id === UUID_A)!.badges).toEqual({ botId: "bot-1", botName: "小助手" });
+		expect(rows.find((r) => r.key.id === "c-9")!.badges).toEqual({ botId: "bot-2", botName: "另一个" });
+	});
+
 	it("通道已关 → 一帧都不发", () => {
 		const { transport, sent } = transportOf(true);
 		emitPiShadowSessionRows({ transport, cwd: PROJECT, entries: [entry(UUID_A)], facts: [] });

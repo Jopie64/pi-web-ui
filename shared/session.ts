@@ -41,6 +41,13 @@ export interface SessionBadges {
 	/** 原生 CLI 会话的启动配置（旧 `SessionSummary.nativeCli` 同一份）：行要按它画 CLI 相位 / 终端。 */
 	nativeCli?: NativeCliConfig;
 	readOnly?: boolean;
+	/** 子代理的预设名（旧 `ConversationSummary.agentPreset`；通用引擎 = `subagentType`）。 */
+	agentPreset?: string;
+	/** 子代理失败原因（旧 `ConversationSummary.error`）。 */
+	error?: string;
+	/** 私聊会话绑定的 Bot（旧 `ConversationSummary.botId/botName`）。 */
+	botId?: string;
+	botName?: string;
 	forkFrom?: SessionKey;
 	handoffFrom?: SessionKey;
 }

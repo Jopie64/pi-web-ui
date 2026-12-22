@@ -96,6 +96,20 @@ describe("session-rows-bridge（flag 后的数据源桥）", () => {
 		expect(s.nativeCli).toEqual(nativeCli);
 	});
 
+	it("子代理 / Bot 徽标透传到打开行（agentPreset / error / botId / botName）", () => {
+		const conv = conversationFromRow(
+			row("sub", {
+				resident: true,
+				badges: { agentPreset: "reviewer", error: "boom", botId: "bot-1", botName: "小助手", readOnly: true },
+			}),
+		);
+		expect(conv.agentPreset).toBe("reviewer");
+		expect(conv.error).toBe("boom");
+		expect(conv.botId).toBe("bot-1");
+		expect(conv.botName).toBe("小助手");
+		expect(conv.readOnly).toBe(true);
+	});
+
 	it("运行态与提问透传到打开行", () => {
 		const conv = conversationFromRow(
 			row("a", { resident: true, activity: { streaming: true, pending: true, question: "要继续吗？" } }),
