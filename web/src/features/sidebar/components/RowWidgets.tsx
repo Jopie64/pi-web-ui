@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, MouseEvent as ReactMouseEvent, ReactNode } f
 import type { JSX } from "react";
 import { FiCheck } from "react-icons/fi";
 import { useT, type Translate } from "../../../i18n";
-import type { ConversationSummary } from "../../../types";
+import type { SessionRowView } from "../session-row-view";
 import { formatModified } from "../model";
 import type { RowStatusKind } from "../row-status";
 import { HalfRingSpinner } from "../../../components/HalfRingSpinner";
@@ -220,8 +220,8 @@ export function EngineGlyph({
  * 完成证据角标：只标「没核对通过」的三种裁决，`pass` 不占位（免噪声）。
  * 详情（哪些文件/命令没对上）在完成通知与 get_result 里，这里只负责别让未验证看起来像已验证。
  */
-export function subagentVerdictBadge(c: ConversationSummary, t: Translate) {
-	const verdict = c.subagentVerdict;
+export function subagentVerdictBadge(v: SessionRowView, t: Translate) {
+	const verdict = v.subagentVerdict;
 	if (!verdict || verdict === "pass") return null;
 	const meta =
 		verdict === "blocked"
@@ -306,14 +306,11 @@ export function RowStatusIndicator({
  * 交接来源徽标：这条对话是"接续自另一个引擎"的。
  * 出处来自 `ConversationSummary.handoffFrom`（服务端投影），悬停显示来源引擎与对话 id。
  */
-export function handoffBadge(c: ConversationSummary, t: Translate): JSX.Element | null {
-	const from = c.handoffFrom;
+export function handoffBadge(v: SessionRowView, t: Translate): JSX.Element | null {
+	const from = v.handoffFrom;
 	if (!from) return null;
 	return (
-		<span
-			className="category-badge-pill handoff"
-			title={t("handoffFromTip", { engine: from.engine, id: from.conversationId })}
-		>
+		<span className="category-badge-pill handoff" title={t("handoffFromTip", { engine: from.engine, id: from.id })}>
 			{t("handoffBadge", { engine: from.engine })}
 		</span>
 	);

@@ -1,54 +1,56 @@
 import { normalizeSessionPathKey } from "./path-key";
-import type { ConversationSummary } from "./types";
+import type { SessionRow } from "./types";
+import { rowId, rowParentId } from "./features/sidebar/session-row-view";
 
 interface ConvGroup {
 	cwd: string;
 	isCurrent: boolean;
-	convs: ConversationSummary[];
+	convs: SessionRow[];
 }
 
 export function groupConversations(
-	list: ConversationSummary[],
+	list: SessionRow[],
 	currentCwd: string,
 	activeConversationId: string,
 ): ConvGroup[] {
-	const byId = new Map(list.map((c) => [c.id, c]));
+	const byId = new Map(list.map((c) => [rowId(c), c]));
 	const resolvedCwds = new Map<string, string>();
-	const groupCwdOf = (c: ConversationSummary): string => {
-		const path: ConversationSummary[] = [];
+	const groupCwdOf = (c: SessionRow): string => {
+		const path: SessionRow[] = [];
 		const positions = new Map<string, number>();
 		let current = c;
 		let groupCwd: string;
 		for (;;) {
-			const cached = resolvedCwds.get(current.id);
+			const cached = resolvedCwds.get(rowId(current));
 			if (cached !== undefined) {
 				groupCwd = cached;
 				break;
 			}
-			const cycleStart = positions.get(current.id);
+			const cycleStart = positions.get(rowId(current));
 			if (cycleStart !== undefined) {
 				const cycle = path.slice(cycleStart);
-				const anchor = cycle.reduce((a, b) => (a.id < b.id ? a : b));
-				groupCwd = anchor.cwd;
+				const anchor = cycle.reduce((a, b) => (rowId(a) < rowId(b) ? a : b));
+				groupCwd = anchor.project;
 				break;
 			}
-			positions.set(current.id, path.length);
+			positions.set(rowId(current), path.length);
 			path.push(current);
-			const parent = current.parentId ? byId.get(current.parentId) : undefined;
+			const parentId = rowParentId(current);
+			const parent = parentId ? byId.get(parentId) : undefined;
 			if (!parent) {
-				groupCwd = current.cwd;
+				groupCwd = current.project;
 				break;
 			}
 			current = parent;
 		}
-		for (const ancestor of path) resolvedCwds.set(ancestor.id, groupCwd);
+		for (const ancestor of path) resolvedCwds.set(rowId(ancestor), groupCwd);
 		return groupCwd;
 	};
-	const activeConv = list.find((c) => c.id === activeConversationId);
+	const activeConv = list.find((c) => rowId(c) === activeConversationId);
 	const effectiveCwd = activeConv ? groupCwdOf(activeConv) : currentCwd;
 	const effectiveKey = normalizeSessionPathKey(effectiveCwd);
 
-	const byCwd = new Map<string, { cwd: string; convs: ConversationSummary[] }>();
+	const byCwd = new Map<string, { cwd: string; convs: SessionRow[] }>();
 	for (const c of list) {
 		const groupCwd = groupCwdOf(c);
 		const key = normalizeSessionPathKey(groupCwd) || groupCwd;
@@ -69,7 +71,7 @@ export function groupConversations(
 }
 
 export interface ConvRowItem {
-	c: ConversationSummary;
+	c: SessionRow;
 	depth: number;
 	/**
 	 * 同一份转录的历史行带来的两个事实（`buildProjectTreeModel` 用项目身份索引一次性填好）：
@@ -87,33 +89,34 @@ export interface ConvRowItem {
 }
 
 export function buildConversationRows(
-	convs: ConversationSummary[],
+	convs: SessionRow[],
 	collapsedParentIds: Set<string> = new Set(),
 ): ConvRowItem[] {
-	const byId = new Map(convs.map((x) => [x.id, x]));
-	const kids = new Map<string, ConversationSummary[]>();
-	const roots: ConversationSummary[] = [];
+	const byId = new Map(convs.map((x) => [rowId(x), x]));
+	const kids = new Map<string, SessionRow[]>();
+	const roots: SessionRow[] = [];
 
 	for (const x of convs) {
-		if (x.parentId && byId.has(x.parentId)) {
-			const arr = kids.get(x.parentId) ?? [];
+		const pid = rowParentId(x);
+		if (pid && byId.has(pid)) {
+			const arr = kids.get(pid) ?? [];
 			arr.push(x);
-			kids.set(x.parentId, arr);
+			kids.set(pid, arr);
 		} else {
 			roots.push(x);
 		}
 	}
 
-	const getDescendants = (id: string): ConversationSummary[] => {
-		const res: ConversationSummary[] = [];
+	const getDescendants = (id: string): SessionRow[] => {
+		const res: SessionRow[] = [];
 		const queue = [...(kids.get(id) ?? [])];
 		const visited = new Set<string>();
 		while (queue.length > 0) {
 			const item = queue.shift()!;
-			if (visited.has(item.id)) continue;
-			visited.add(item.id);
+			if (visited.has(rowId(item))) continue;
+			visited.add(rowId(item));
 			res.push(item);
-			const sub = kids.get(item.id);
+			const sub = kids.get(rowId(item));
 			if (sub) queue.push(...sub);
 		}
 		return res;
@@ -123,13 +126,14 @@ export function buildConversationRows(
 	const seen = new Set<string>();
 	const hidden = new Set<string>();
 
-	const append = (c: ConversationSummary, depth: number) => {
-		if (seen.has(c.id) || hidden.has(c.id)) return;
-		seen.add(c.id);
+	const append = (c: SessionRow, depth: number) => {
+		const id = rowId(c);
+		if (seen.has(id) || hidden.has(id)) return;
+		seen.add(id);
 
-		const myKids = kids.get(c.id) ?? [];
+		const myKids = kids.get(id) ?? [];
 		const hasKids = myKids.length > 0;
-		const isCollapsed = hasKids && collapsedParentIds.has(c.id);
+		const isCollapsed = hasKids && collapsedParentIds.has(id);
 
 		let descendantCount = 0;
 		let hasStreaming = false;
@@ -137,15 +141,15 @@ export function buildConversationRows(
 		let hasQuestion = false;
 
 		if (hasKids) {
-			const descendants = getDescendants(c.id);
+			const descendants = getDescendants(id);
 			descendantCount = descendants.length;
-			hasStreaming = descendants.some((d) => d.isStreaming);
-			hasError = descendants.some((d) => Boolean(d.error));
-			hasQuestion = descendants.some((d) => Boolean(d.hasQuestion));
+			hasStreaming = descendants.some((d) => d.activity.streaming === true);
+			hasError = descendants.some((d) => Boolean(d.badges?.error));
+			hasQuestion = descendants.some((d) => d.activity.question !== undefined);
 
 			if (isCollapsed) {
 				for (const d of descendants) {
-					hidden.add(d.id);
+					hidden.add(rowId(d));
 				}
 			}
 		}

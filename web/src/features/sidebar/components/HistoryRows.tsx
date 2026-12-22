@@ -3,22 +3,23 @@ import { FiEdit2 } from "react-icons/fi";
 import { HostIcon } from "../../../host-icon";
 import { useT } from "../../../i18n";
 import { nativeCliRowState } from "../../../native-cli";
-import type { EngineId, SessionSummary } from "../../../types";
+import type { EngineId, SessionRow } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
 import { clearConversationUnread } from "../../../unread-conversations";
 import { normalizeSessionPathKey } from "../../../use-chat";
 import { categorizeTitle, channelBadgeLabel, type SessionMenuTarget } from "../model";
+import { rowId, rowView } from "../session-row-view";
 import type { HistoryRunningInfo } from "../project-tree";
 import { rowErrorTitle, rowIsActive, rowStatusOf, type RowActivityFacts, type RowStatusKind } from "../row-status";
 import { EngineGlyph, RowMain, RowStatusIndicator, SubagentTreeBadge } from "./RowWidgets";
 
 export interface HistorySessionRowProps {
-	session: SessionSummary;
+	session: SessionRow;
 	currentFile: string | null;
 	sharedConversationOwner?: string;
 	activeConversationId: string;
 	transition?: { kind: string; target: string } | null;
-	getHistoryRunningInfo: (s: SessionSummary) => HistoryRunningInfo | undefined;
+	getHistoryRunningInfo: (s: SessionRow) => HistoryRunningInfo | undefined;
 	checkUnread: (keys: { id?: string; sessionId?: string; sessionFile?: string; path?: string }) => boolean;
 	renameOverrides: Record<string, string>;
 	renaming: string | null;
@@ -70,37 +71,41 @@ export function HistorySessionRow({
 	collapsedSubagents,
 }: HistorySessionRowProps) {
 	const t = useT();
-	const displayTitle = s.displayName || s.name || s.firstMessage?.trim();
+	// 行事实的读取口径单源（`session-row-view`）。
+	const v = rowView(s);
+	const displayTitle = v.displayName || v.firstMessage?.trim();
 	const defaultTitle = displayTitle && displayTitle.length > 0 ? displayTitle : t("emptyChat");
 
 	const normCur = normalizeSessionPathKey(currentFile);
-	const normPath = normalizeSessionPathKey(s.path);
+	const normPath = normalizeSessionPathKey(v.address);
 	const runInfo = getHistoryRunningInfo(s);
+	const runConv = runInfo?.conv;
+	const rv = runConv ? rowView(runConv) : undefined;
+	const cliLive = rv?.nativeCli;
+	const runId = runConv ? rowId(runConv) : undefined;
 	const active = Boolean(
-		(!sharedConversationOwner && activeConversationId && runInfo?.conv?.id === activeConversationId) ||
-		(normCur &&
-			normCur === normPath &&
-			(!runInfo?.conv?.id || !activeConversationId || runInfo.conv.id === activeConversationId)),
+		(!sharedConversationOwner && activeConversationId && runId === activeConversationId) ||
+		(normCur && normCur === normPath && (!runId || !activeConversationId || runId === activeConversationId)),
 	);
 	const switching = transition?.kind === "session" && normalizeSessionPathKey(transition.target) === normPath;
 	const isStreaming = Boolean(runInfo?.isStreaming);
 	const hasQuestion = Boolean(runInfo?.hasQuestion);
 	const hasError = Boolean(runInfo?.hasError || runInfo?.error);
-	const isCli = Boolean(s.nativeCli || runInfo?.conv?.nativeCli);
-	const channelKey = s.channel ?? runInfo?.conv?.channel;
+	const isCli = Boolean(v.nativeCli || v.nativeCliConfig || cliLive);
+	const channelKey = v.channel ?? rv?.channel;
 	const channelLabel = channelKey ? channelBadgeLabel(channelKey, t) : "";
-	const cliPhase = runInfo?.conv?.nativeCli?.status?.phase;
-	const cliState = isCli ? nativeCliRowState(runInfo?.conv?.nativeCli, runInfo?.conv?.error) : undefined;
+	const cliPhase = cliLive?.status?.phase;
+	const cliState = isCli ? nativeCliRowState(cliLive, runInfo?.error) : undefined;
 	const isCliRunning = cliState === "busy";
 	const isCliWaiting = cliState === "waiting";
 	const isCliExited = cliState === "ended";
 	// 事实先采集，优先级由 `row-status` 单源裁定（与运行/跨端行共用同一张表）。
 	const rowFacts: RowActivityFacts = {
 		switching,
-		streaming: Boolean(runInfo?.isStreaming || runInfo?.conv?.isStreaming),
+		streaming: Boolean(runInfo?.isStreaming),
 		completionPending: Boolean(runInfo?.completionPending),
 		question: Boolean(hasQuestion || isCliWaiting),
-		error: runInfo?.error || runInfo?.conv?.nativeCli?.status?.error || hasError || cliPhase === "error",
+		error: runInfo?.error || cliLive?.status?.error || hasError || cliPhase === "error",
 		cliRunning: isCliRunning,
 	};
 	const isActuallyRunning = rowIsActive(rowFacts);
@@ -108,26 +113,26 @@ export function HistorySessionRow({
 		!active &&
 		!isActuallyRunning &&
 		checkUnread({
-			id: runInfo?.conv?.id,
-			sessionId: s.sessionId,
-			sessionFile: s.path,
-			path: s.path,
+			id: runConv ? rowId(runConv) : undefined,
+			sessionId: v.sessionId,
+			sessionFile: v.address,
+			path: v.address,
 		});
 
-	const rawTitle = renameOverrides[s.path] ?? defaultTitle;
+	const rawTitle = renameOverrides[v.address] ?? defaultTitle;
 	const { cleanTitle, categoryTag } = categorizeTitle(
 		rawTitle,
 		{
-			fork: Boolean(s.parentSessionPath || runInfo?.conv?.forkFrom || runInfo?.conv?.forked),
-			scheduler: Boolean(runInfo?.conv?.elsewhere && runInfo.conv.owner?.startsWith("scheduler:")),
-			tui: s.source === "tui",
+			fork: Boolean(rv?.forkFrom),
+			scheduler: Boolean(runConv?.elsewhere && runConv.owner?.startsWith("scheduler:")),
+			tui: false,
 		},
 		t,
 	);
 
-	const sessionKey = normPath || normalizeSessionPathKey(s.sessionId) || s.path;
-	const botId = runInfo?.conv?.botId;
-	const botName = runInfo?.conv?.botName;
+	const sessionKey = normPath || normalizeSessionPathKey(v.sessionId) || v.address;
+	const botId = rv?.botId;
+	const botName = rv?.botName;
 	// 状态角标**只由 `row-status` 排一次优先级**；渲染统一走 `RowStatusIndicator`。
 	const statusKind: RowStatusKind | undefined = rowStatusOf({ ...rowFacts, unread: isUnread });
 	const statusTitle =
@@ -139,48 +144,44 @@ export function HistorySessionRow({
 				? (rowErrorTitle(rowFacts) ?? t("nativeCliSession.error"))
 				: undefined;
 
-	const subagentTotal = (s as SessionSummary & { subagentTotalCount?: number }).subagentTotalCount ?? 0;
+	const subagentTotal = v.childCount;
 	return (
 		<div
-			className={`lp-row${s.subagentDepth && s.subagentDepth > 0 ? " lp-sub" : ""}`}
-			style={
-				s.subagentDepth && s.subagentDepth > 0
-					? ({ "--depth": Math.min(s.subagentDepth, 4) } as CSSProperties)
-					: undefined
-			}
+			className={`lp-row${v.depth && v.depth > 0 ? " lp-sub" : ""}`}
+			style={v.depth && v.depth > 0 ? ({ "--depth": Math.min(v.depth, 4) } as CSSProperties) : undefined}
 			data-session-key={sessionKey}
 			data-row-kind="history"
-			onMouseLeave={() => setConfirmDel((k) => (k === `sess:${s.path}` ? null : k))}
-			onContextMenu={(e) => openSessionMenu(e, { id: s.path, kind: "history", label: rawTitle, pinned: s.pinned })}
+			onMouseLeave={() => setConfirmDel((k) => (k === `sess:${v.address}` ? null : k))}
+			onContextMenu={(e) => openSessionMenu(e, { id: v.address, kind: "history", label: rawTitle, pinned: v.pinned })}
 		>
 			<RowMain
-				editing={renaming === s.path}
+				editing={renaming === v.address}
 				className={`session-item lp-tree-session-item ${active ? "active" : ""} ${switching ? "switching" : ""}${isActuallyRunning ? " is-running" : ""}${isUnread ? " is-unread" : ""}`}
-				title={s.path}
+				title={v.address}
 				disabled={switching}
 				aria-current={active ? "true" : undefined}
 				data-lp-nav=""
 				onClick={() => {
 					// 只挡「正在改这一行」，不是「任意一行在改名就全网不响应」：
 					// 以前拿全局 `renaming` 当模式位，改一个名字期间所有历史行都点不动（死点击）。
-					if (renaming === s.path || switching) return;
-					clearConversationUnread(s.path);
-					if (s.sessionId) clearConversationUnread(s.sessionId);
-					if (runInfo?.conv?.id) clearConversationUnread(runInfo.conv.id);
-					if (runInfo?.conv?.id && !runInfo.conv.elsewhere) {
+					if (renaming === v.address || switching) return;
+					clearConversationUnread(v.address);
+					if (v.sessionId) clearConversationUnread(v.sessionId);
+					if (runId) clearConversationUnread(runId);
+					if (runId && !runConv?.elsewhere) {
 						if (!active)
 							panelSend({
 								type: "switch_conversation",
-								id: runInfo.conv.id,
-								...(runInfo.conv.engine ? { engine: runInfo.conv.engine } : {}),
+								id: runId,
+								...(runConv?.key.engine ? { engine: runConv?.key.engine } : {}),
 							});
 						return;
 					}
 					if (!active)
 						panelSend({
 							type: "switch_session",
-							path: s.path,
-							...(s.engine ? { engine: s.engine } : {}),
+							path: v.address,
+							...(v.engine ? { engine: v.engine } : {}),
 						});
 				}}
 			>
@@ -189,7 +190,7 @@ export function HistorySessionRow({
 						{active && <span className="conv-current-badge">{t("current")}</span>}
 						{isCli ? (
 							<EngineGlyph
-								engine={s.nativeCli?.preset ?? runInfo?.conv?.nativeCli?.config?.preset ?? s.engine}
+								engine={v.nativeCliConfig?.preset ?? cliLive?.config?.preset ?? v.engine}
 								className={`native-cli-conversation-icon${isCliRunning ? " is-running" : isCliWaiting ? " is-waiting" : isCliExited ? " is-exited" : ""}`}
 								title={
 									cliPhase
@@ -199,9 +200,9 @@ export function HistorySessionRow({
 								ariaLabel={t("nativeCli")}
 							/>
 						) : (
-							<EngineGlyph engine={s.engine} />
+							<EngineGlyph engine={v.engine} />
 						)}
-						{renaming === s.path ? (
+						{renaming === v.address ? (
 							<input
 								autoFocus
 								className="session-rename-input"
@@ -212,12 +213,12 @@ export function HistorySessionRow({
 								onKeyDown={(e) => {
 									e.stopPropagation();
 									if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-										commitRename(s.path, { type: "rename_session", path: s.path }, s.path, rawTitle);
+										commitRename(v.address, { type: "rename_session", path: v.address }, v.address, rawTitle);
 									} else if (e.key === "Escape") {
 										cancelRename();
 									}
 								}}
-								onBlur={() => commitRename(s.path, { type: "rename_session", path: s.path }, s.path, rawTitle)}
+								onBlur={() => commitRename(v.address, { type: "rename_session", path: v.address }, v.address, rawTitle)}
 							/>
 						) : (
 							<span className="conv-title-text" title={rawTitle}>
@@ -234,21 +235,21 @@ export function HistorySessionRow({
 							{subagentTotal > 0 && (
 								<SubagentTreeBadge
 									count={subagentTotal}
-									isCollapsed={collapsedSubagents.has(s.path)}
-									onToggle={() => toggleSubagents(s.path)}
+									isCollapsed={collapsedSubagents.has(v.address)}
+									onToggle={() => toggleSubagents(v.address)}
 								/>
 							)}
-							<RowStatusIndicator kind={statusKind} time={s.modified} title={statusTitle} />
+							<RowStatusIndicator kind={statusKind} time={v.modified} title={statusTitle} />
 						</span>
 					</div>
-					{(s.pinned || runInfo?.conv?.isEphemeral || categoryTag || Boolean(botId)) && (
+					{(v.pinned || rv?.isEphemeral || categoryTag || Boolean(botId)) && (
 						<div className="conv-tags-row">
-							{s.pinned && (
+							{v.pinned && (
 								<span className="pin-badge" title={t("pinnedConversation")}>
 									<HostIcon name="pin" />
 								</span>
 							)}
-							{runInfo?.conv?.isEphemeral && (
+							{rv?.isEphemeral && (
 								<span className="ephemeral-badge" title={t("newChatEphemeralTip")}>
 									{t("newChatEphemeral")}
 								</span>
@@ -273,7 +274,7 @@ export function HistorySessionRow({
 					)}
 				</div>
 			</RowMain>
-			{confirmDel !== `sess:${s.path}` && (
+			{confirmDel !== `sess:${v.address}` && (
 				<button
 					type="button"
 					className="lp-del lp-rename"
@@ -281,8 +282,8 @@ export function HistorySessionRow({
 					onClick={(e) => {
 						e.stopPropagation();
 						setConfirmDel(null);
-						setRenameDraft(s.name ?? "");
-						setRenaming(s.path);
+						setRenameDraft(v.title);
+						setRenaming(v.address);
 					}}
 				>
 					<FiEdit2 />
@@ -290,11 +291,11 @@ export function HistorySessionRow({
 			)}
 			{/* 删除只在「真的没人在跑」时给：`completionPending`（排队/收尾）也算在跑。 */}
 			{!(isStreaming || rowFacts.completionPending) &&
-				delButton(`sess:${s.path}`, t("deleteSession"), t("deleteSessionConfirm"), () => {
+				delButton(`sess:${v.address}`, t("deleteSession"), t("deleteSessionConfirm"), () => {
 					panelSend({
 						type: "delete_session",
-						path: s.path,
-						...(s.engine ? { engine: s.engine } : {}),
+						path: v.address,
+						...(v.engine ? { engine: v.engine } : {}),
 					});
 				})}
 			{renderInlineEntries(historyRowEntries, "lp-slot-sessions")}

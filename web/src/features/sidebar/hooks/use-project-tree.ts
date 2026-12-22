@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { groupConversations } from "../../../conv-groups";
 import {
 	loadProjectOrder,
 	loadProjectOrderManual,
@@ -63,12 +62,13 @@ export function useProjectTree({
 				list.push({ path: currentCwd, lastUsed: 0 });
 			}
 		}
-		for (const group of groupConversations(conversations, currentCwd, activeConversationId)) {
-			if (!group.cwd) continue;
-			const normC = normalizeSessionPathKey(group.cwd);
+		// 只关心「哪些项目出现过」：直接取对话的 cwd，不再为分组绕一圈（分组是侧栏渲染的事）。
+		for (const conv of conversations) {
+			if (!conv.cwd) continue;
+			const normC = normalizeSessionPathKey(conv.cwd);
 			if (!seen.has(normC) && !removedKeys.has(normC)) {
 				seen.add(normC);
-				list.push({ path: group.cwd, lastUsed: 0 });
+				list.push({ path: conv.cwd, lastUsed: 0 });
 			}
 		}
 		for (const e of elsewhere) {

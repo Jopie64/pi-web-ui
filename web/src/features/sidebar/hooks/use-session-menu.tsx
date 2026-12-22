@@ -6,7 +6,8 @@ import { contextMenuItems, openContextMenu, type ContextMenuRequest } from "../.
 import { useT } from "../../../i18n";
 import { openQuickAsk, type QuickAskReferenceSource } from "../../../quick-ask";
 import { buildSessionDeepLink, extractSessionIdFromPath } from "../../../session-url";
-import type { ConversationSummary, ElsewhereRunning, SessionSummary } from "../../../types";
+import type { ConversationSummary, ElsewhereRunning, SessionRow, SessionSummary } from "../../../types";
+import { rowAddress, rowId, rowIsSubagent, rowIsSubagentChild, rowParentId } from "../session-row-view";
 import type { UiSlotEntry } from "../../../ui-slots";
 import { UiEntryMenuAnchor } from "../../../ui-entry-menu";
 import { isEditableTarget, type SessionMenuTarget } from "../model";
@@ -30,10 +31,10 @@ export function useSessionMenu({
 }: {
 	uiContextSession?: UiSlotEntry[];
 	quickAskReferenceMenus: boolean;
-	conversations: ConversationSummary[];
-	sessions: SessionSummary[];
+	conversations: SessionRow[];
+	sessions: SessionRow[];
 	elsewhere: ElsewhereRunning[];
-	finishedSubagentCount: (list: ConversationSummary[], scopeId?: string) => number;
+	finishedSubagentCount: (list: SessionRow[], scopeId?: string) => number;
 	conversationRefCapability: boolean;
 	panelSend: (
 		msg:
@@ -109,52 +110,52 @@ export function useSessionMenu({
 						: { ...entry, hidden: true };
 				if (entry.id === "host:conv-pin") {
 					if (target.kind === "history") {
-						const isPinned = target.pinned ?? sessions.find((s) => s.path === target.id)?.pinned;
+						const isPinned = target.pinned ?? sessions.find((s) => rowId(s) === target.id)?.pinned;
 						return isPinned ? { ...entry, label: t("unpinConversation") } : entry;
 					}
 					if (!scopeId) return { ...entry, hidden: true };
-					const pinTarget = conversations.find((c) => c.id === scopeId);
-					if (!pinTarget || pinTarget.isSubagent) return { ...entry, hidden: true };
+					const pinTarget = conversations.find((c) => rowId(c) === scopeId);
+					if (!pinTarget || rowIsSubagent(pinTarget)) return { ...entry, hidden: true };
 					return pinTarget.pinned ? { ...entry, label: t("unpinConversation") } : entry;
 				}
 				if (entry.id === "host:conv-detach") {
 					let canDetach = false;
 					if (target.kind === "history" && target.id) {
-						const sess = sessions.find((s) => s.path === target.id);
-						canDetach = Boolean(sess && (sess.subagentParentSessionId || sess.subagentParentSessionFile));
+						const sess = sessions.find((s) => rowId(s) === target.id);
+						canDetach = Boolean(sess && rowParentId(sess));
 					} else if (target.kind === "running" && scopeId) {
-						const conv = conversations.find((c) => c.id === scopeId);
+						const conv = conversations.find((c) => rowId(c) === scopeId);
 						canDetach = Boolean(
 							conv &&
-							conv.parentId &&
-							(conv.subagentChild === true || (conv.isSubagent && Boolean(conv.engine) && conv.engine !== "pi")),
+							rowParentId(conv) &&
+							(rowIsSubagentChild(conv) || (rowIsSubagent(conv) && conv.key.engine !== "pi")),
 						);
 					}
 					return canDetach ? entry : { ...entry, hidden: true };
 				}
 				if (entry.id === "host:conv-persist") {
 					if (!scopeId) return { ...entry, hidden: true };
-					const targetConv = conversations.find((c) => c.id === scopeId);
-					const canPersist = Boolean(targetConv && (targetConv.isSubagent || !targetConv.sessionFile));
+					const targetConv = conversations.find((c) => rowId(c) === scopeId);
+					const canPersist = Boolean(targetConv && (rowIsSubagent(targetConv) || !targetConv.persisted));
 					if (!canPersist) return { ...entry, hidden: true };
-					return targetConv?.isEphemeral ? { ...entry, label: t("saveEphemeral") } : entry;
+					return targetConv && !targetConv.persisted ? { ...entry, label: t("saveEphemeral") } : entry;
 				}
 				if (entry.id === "host:conv-copy-id") return takeId ? entry : { ...entry, hidden: true };
 				if (entry.id === "host:conv-copy-path") {
 					if (target.kind === "history") return entry;
 					if (!scopeId) return { ...entry, hidden: true };
-					const hasFile = conversations.some((c) => c.id === scopeId && c.sessionFile);
+					const hasFile = conversations.some((c) => rowId(c) === scopeId && Boolean(c.address));
 					return hasFile ? entry : { ...entry, when: [...(entry.when ?? []), "disabled"] };
 				}
 				if (entry.id === "host:conv-copy-link") {
 					if (target.kind === "history") {
-						const sess = sessions.find((s) => s.path === target.id);
-						const sid = sess?.sessionId || extractSessionIdFromPath(target.id);
+						const sess = sessions.find((s) => rowAddress(s) === target.id);
+						const sid = sess?.key.id || extractSessionIdFromPath(target.id);
 						return sid ? entry : { ...entry, hidden: true };
 					}
 					if (!scopeId) return { ...entry, hidden: true };
-					const conv = conversations.find((c) => c.id === scopeId);
-					const sid = conv?.sessionId || extractSessionIdFromPath(conv?.sessionFile);
+					const conv = conversations.find((c) => rowId(c) === scopeId);
+					const sid = conv?.key.id || extractSessionIdFromPath(conv?.address);
 					return sid ? entry : { ...entry, when: [...(entry.when ?? []), "disabled"] };
 				}
 				if (entry.id === "host:conv-export-download") {
@@ -241,12 +242,13 @@ export function useSessionMenu({
 			}
 			if (entry.id === "host:conv-pin") {
 				if (target.kind === "history") {
-					const pinned = sessionMenuRef.current?.target.pinned ?? sessions.find((s) => s.path === target.id)?.pinned;
+					const pinned =
+						sessionMenuRef.current?.target.pinned ?? sessions.find((s) => rowAddress(s) === target.id)?.pinned;
 					panelSend({ type: "pin_session", path: target.id, pinned: !pinned });
 					return;
 				}
 				if (scopeId) {
-					const cur = conversations.find((c) => c.id === scopeId);
+					const cur = conversations.find((c) => rowId(c) === scopeId);
 					panelSend({ type: "pin_conversation", id: scopeId, pinned: !cur?.pinned });
 				}
 				return;
@@ -257,12 +259,12 @@ export function useSessionMenu({
 						panelSend({ type: "detach_subagent", path: target.id });
 					}
 				} else if (scopeId) {
-					const conv = conversations.find((c) => c.id === scopeId);
+					const conv = conversations.find((c) => rowId(c) === scopeId);
 					if (window.confirm(t("detachSubagentConfirm"))) {
 						panelSend({
 							type: "detach_subagent",
 							id: scopeId,
-							...(conv?.engine ? { engine: conv.engine } : {}),
+							...(conv?.key.engine ? { engine: conv.key.engine } : {}),
 						});
 					}
 				}
@@ -276,17 +278,17 @@ export function useSessionMenu({
 				const text =
 					target.kind === "history"
 						? target.id
-						: (scopeId && conversations.find((c) => c.id === scopeId)?.sessionFile) || undefined;
+						: (scopeId && conversations.find((c) => rowId(c) === scopeId)?.address) || undefined;
 				if (text) void copyText(text);
 				return;
 			}
 			if (entry.id === "host:conv-copy-link") {
 				const sid =
 					target.kind === "history"
-						? sessions.find((s) => s.path === target.id)?.sessionId || extractSessionIdFromPath(target.id)
+						? sessions.find((s) => rowAddress(s) === target.id)?.key.id || extractSessionIdFromPath(target.id)
 						: scopeId
-							? conversations.find((c) => c.id === scopeId)?.sessionId ||
-								extractSessionIdFromPath(conversations.find((c) => c.id === scopeId)?.sessionFile)
+							? conversations.find((c) => rowId(c) === scopeId)?.key.id ||
+								extractSessionIdFromPath(conversations.find((c) => rowId(c) === scopeId)?.address)
 							: null;
 				if (sid) {
 					const url = buildSessionDeepLink(window.location.href, { sessionId: sid });
@@ -296,12 +298,12 @@ export function useSessionMenu({
 			}
 			if (entry.id === "host:conv-export-download") {
 				const id = sessionMenuRef.current?.target.kind === "running" ? sessionMenuRef.current.target.id : "";
-				const conv = conversations.find((item) => item.id === id);
+				const conv = conversations.find((item) => rowId(item) === id);
 				if (conv) {
 					const lang = typeof document !== "undefined" && document.documentElement.lang === "en" ? "en" : "zh";
 					const query = new URLSearchParams({
-						engine: conv.engine ?? "",
-						cwd: conv.cwd ?? "",
+						engine: conv.key.engine ?? "",
+						cwd: conv.project ?? "",
 						id,
 						format: "md",
 						lang,
@@ -319,15 +321,15 @@ export function useSessionMenu({
 			}
 			if (entry.id === "host:conv-export-md") {
 				const id = sessionMenuRef.current?.target.kind === "running" ? sessionMenuRef.current.target.id : "";
-				const conv = conversations.find((item) => item.id === id);
+				const conv = conversations.find((item) => rowId(item) === id);
 				if (conv) {
 					void (async () => {
 						try {
 							const lang = typeof document !== "undefined" && document.documentElement.lang === "en" ? "en" : "zh";
 							const query = new URLSearchParams({
 								// universal 的摘要不带 engine：回落到当前会话的引擎，否则服务端会当缺参数拒掉。
-								engine: conv.engine ?? sessionEngine ?? "",
-								cwd: conv.cwd ?? "",
+								engine: conv.key.engine ?? sessionEngine ?? "",
+								cwd: conv.project ?? "",
 								id,
 								format: "md",
 								lang,
@@ -382,12 +384,12 @@ export function useSessionMenu({
 			if (entry.id === "host:conv-rename") {
 				setConfirmDel(null);
 				if (scopeId) {
-					const conv = conversations.find((c) => c.id === scopeId);
+					const conv = conversations.find((c) => rowId(c) === scopeId);
 					setRenameDraft(conv?.title ?? target.label ?? "");
 					setRenaming(`conv:${scopeId}`);
 				} else if (target.kind === "history" && target.id) {
-					const sess = sessions.find((s) => s.path === target.id);
-					setRenameDraft(sess?.name ?? target.label ?? "");
+					const sess = sessions.find((s) => rowAddress(s) === target.id);
+					setRenameDraft(sess?.title ?? target.label ?? "");
 					setRenaming(target.id);
 				}
 				return;

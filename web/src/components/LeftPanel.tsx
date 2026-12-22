@@ -19,7 +19,7 @@ import {
 	type RowConv,
 } from "../features/sidebar/project-tree";
 import { DeviceGroupSection } from "./DeviceGroupSection";
-import type { SessionSummary } from "../types";
+import type { SessionRow, SessionSummary } from "../types";
 import { useAppField, useEngineCapabilities } from "../app-globals";
 import { useUnreadConversationKeys } from "../unread-conversations";
 import { isPluginSectionKey, type LpSectionKey } from "../left-sections";
@@ -27,8 +27,9 @@ import { type ConvRowItem } from "../conv-groups";
 import { useConversationOrderVersion } from "../conversation-order";
 import { ProjectPicker } from "./ProjectPicker.js";
 import { sessionLookupKeys } from "../session-identity";
+import { rowId, rowProbeOf } from "../features/sidebar/session-row-view";
 import { normalizeSessionPathKey } from "../use-chat";
-import { bridgeSessionRows } from "../features/sidebar/session-rows-bridge";
+import { splitSessionRows } from "../features/sidebar/session-rows-split";
 import { isPinnedRowVisible, isRowUnread, rowInlineEntries, type LeftPanelProps } from "../features/sidebar/model";
 import { useCollapsedSubagents } from "../features/sidebar/hooks/use-collapsed-state";
 import { useHandoffMenu } from "../features/sidebar/hooks/use-handoff-menu";
@@ -198,12 +199,26 @@ export const LeftPanel = memo(function LeftPanel({
 		[activeConversationId],
 	);
 
+	// 侧栏行数据源：`session_rows`（一条会话一行）→ 按驻留分成运行行 / 历史行两族。输出仍是 SessionRow。
+	const splitRows = useMemo(
+		() => (sessionRows ? splitSessionRows(sessionRows, normalizeSessionPathKey) : null),
+		[sessionRows],
+	);
+	const runningRows: SessionRow[] = splitRows?.running ?? [];
+	const idleRowsByProject = splitRows?.idle;
+	const idleRows: SessionRow[] = useMemo(
+		() => (idleRowsByProject ? Object.values(idleRowsByProject).flat() : []),
+		[idleRowsByProject],
+	);
+
+	const runningAll: RowConv[] = useMemo(() => buildRunningAll(runningRows, elsewhere), [runningRows, elsewhere]);
+
 	const { forceArmedRef, sessionMenuAvailable, showSessionMenu, renderInlineEntries, openSessionMenu } = useSessionMenu(
 		{
 			uiContextSession,
 			quickAskReferenceMenus,
-			conversations,
-			sessions,
+			conversations: runningRows,
+			sessions: idleRows,
 			elsewhere,
 			finishedSubagentCount,
 			conversationRefCapability: capabilities.conversationRef,
@@ -217,30 +232,10 @@ export const LeftPanel = memo(function LeftPanel({
 		},
 	);
 
-	// 侧栏行数据源：`session_rows`（一条会话一行）→ 桥接成行组件吃的旧形状。
-	// 老的两条帧（`conversations` / `sessions`）不再出行（P2 删掉了 `ownsOpenRow` / `claimed` / 并集计数）。
-	const bridgedSessionRows = useMemo(
-		() => (sessionRows ? bridgeSessionRows(sessionRows, normalizeSessionPathKey) : null),
-		[sessionRows],
-	);
-	const treeConversations = bridgedSessionRows?.conversations ?? [];
-	const treeProjectSessions = bridgedSessionRows?.projectSessions;
-	const treeSessions: SessionSummary[] = [];
-
-	const runningAll: RowConv[] = useMemo(
-		() => buildRunningAll(treeConversations, elsewhere),
-		[treeConversations, elsewhere],
-	);
-
 	const runningInfoBySession = useMemo(() => buildRunningInfoBySession(runningAll), [runningAll]);
 
 	const getHistoryRunningInfo = useCallback(
-		(s: SessionSummary): HistoryRunningInfo | undefined => {
-			if (s.path.startsWith("conv:") && runningInfoBySession.has({ id: s.path })) {
-				return runningInfoBySession.get({ id: s.path });
-			}
-			return runningInfoBySession.get(s, sessionLookupKeys(s));
-		},
+		(s: SessionRow): HistoryRunningInfo | undefined => runningInfoBySession.get(rowProbeOf(s)),
 		[runningInfoBySession],
 	);
 
@@ -260,8 +255,8 @@ export const LeftPanel = memo(function LeftPanel({
 		const model = buildProjectTreeModel({
 			...base,
 			runningAll,
-			projectSessions: treeProjectSessions,
-			sessions: treeSessions,
+			projectSessions: idleRowsByProject,
+			sessions: [],
 		});
 		return model;
 	}, [
@@ -269,8 +264,7 @@ export const LeftPanel = memo(function LeftPanel({
 		currentCwd,
 		runningAll,
 		expandedProjects,
-		treeProjectSessions,
-		treeSessions,
+		idleRowsByProject,
 		loadingProjects,
 		activeConversationId,
 		collapsedSubagents,
@@ -345,16 +339,16 @@ export const LeftPanel = memo(function LeftPanel({
 		collapsedSubagents,
 	};
 
-	const renderHistorySessionRow = (s: SessionSummary, _projectPath?: string) => (
-		<HistorySessionRow key={s.path} session={s} {...historyRowSharedProps} />
+	const renderHistorySessionRow = (s: SessionRow, _projectPath?: string) => (
+		<HistorySessionRow key={rowId(s)} session={s} {...historyRowSharedProps} />
 	);
 
 	const renderSingleConvRow = (item: ConvRowItem, projectPath?: string) => (
 		<ConversationRow
-			key={item.c.id}
+			key={rowId(item.c)}
 			item={item}
 			projectPath={projectPath}
-			conversations={conversations}
+			conversations={runningRows}
 			sharedConversationOwner={sharedConversationOwner}
 			activeConversationId={activeConversationId}
 			checkUnread={checkUnread}
@@ -437,7 +431,7 @@ export const LeftPanel = memo(function LeftPanel({
 				transition={transition}
 				projectTreeModel={projectTreeModel}
 				renameOverrides={renameOverrides}
-				displayName={displayName}
+				displayName={(s) => displayName(s as unknown as SessionSummary)}
 				everExpandedRef={everExpandedRef}
 				dropHint={dropHint}
 				setDropHint={setDropHint}

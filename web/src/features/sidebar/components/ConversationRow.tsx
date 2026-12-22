@@ -4,12 +4,13 @@ import type { ConvRowItem } from "../../../conv-groups";
 import { HostIcon } from "../../../host-icon";
 import { useT } from "../../../i18n";
 import { nativeCliRowState } from "../../../native-cli";
-import type { ConversationSummary, EngineId, SessionSummary } from "../../../types";
+import type { EngineId, SessionRow } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
 import { clearConversationUnread } from "../../../unread-conversations";
 import { normalizeSessionPathKey } from "../../../use-chat";
 import { categorizeTitle, channelBadgeLabel, type SessionMenuTarget } from "../model";
 import type { RowConv } from "../project-tree";
+import { rowParentId, rowView } from "../session-row-view";
 import { rowErrorTitle, rowIsActive, rowStatusOf, type RowActivityFacts, type RowStatusKind } from "../row-status";
 import {
 	EngineGlyph,
@@ -23,7 +24,7 @@ import {
 export interface ConversationRowProps {
 	item: ConvRowItem;
 	projectPath?: string;
-	conversations: ConversationSummary[];
+	conversations: SessionRow[];
 	sharedConversationOwner?: string;
 	activeConversationId: string;
 	checkUnread: (keys: { id?: string; sessionId?: string; sessionFile?: string; path?: string }) => boolean;
@@ -63,9 +64,9 @@ export interface ConversationRowProps {
 	setRenameDraft: Dispatch<SetStateAction<string>>;
 	commitRename: (key: string, msg: { type: "rename_conversation"; id: string }, id: string, prevTitle: string) => void;
 	cancelRename: () => void;
-	finishedSubagentCount: (list: ConversationSummary[], parentId: string) => number;
-	countRunningSubagentDescendants: (list: ConversationSummary[], scopeId?: string) => number;
-	countScopeSubagents: (list: ConversationSummary[], scopeId?: string) => number;
+	finishedSubagentCount: (list: SessionRow[], parentId: string) => number;
+	countRunningSubagentDescendants: (list: SessionRow[], scopeId?: string) => number;
+	countScopeSubagents: (list: SessionRow[], scopeId?: string) => number;
 	renderInlineEntries: (entries: UiSlotEntry[] | undefined, cls: string) => ReactNode;
 	runningRowEntries: UiSlotEntry[];
 }
@@ -114,8 +115,10 @@ export function ConversationRow({
 	runningRowEntries,
 }: ConversationRowProps) {
 	const t = useT();
-	const convSessionKey = normalizeSessionPathKey(c.sessionFile || c.sessionId || c.id);
-	const cliActivity = c.nativeCli?.status?.lastActivityAt ?? c.nativeCli?.status?.updatedAt;
+	// 行事实的读取口径单源（`session-row-view`）：组件只说「事实」，不管它在协议的哪个嵌套字段里。
+	const v = rowView(c);
+	const convSessionKey = normalizeSessionPathKey(v.address || v.sessionId || v.id);
+	const cliActivity = v.nativeCli?.status?.lastActivityAt ?? v.nativeCli?.status?.updatedAt;
 	const convTime = Math.max(c.modified ?? 0, matchedModified ?? 0, cliActivity ?? 0) || undefined;
 
 	if ((c as RowConv).elsewhere) {
@@ -126,47 +129,47 @@ export function ConversationRow({
 		const isScheduler = Boolean(typeof elseOwner === "string" && elseOwner.startsWith("scheduler:"));
 		const isPlugin = Boolean(typeof elseOwner === "string" && elseOwner.startsWith("plugin:"));
 		const pluginId = isPlugin ? (String(elseOwner).split(":")[1] ?? "") : "";
-		const channelKey = c.channel ?? pluginId;
+		const channelKey = v.channel ?? pluginId;
 		const channelLabel = channelKey ? channelBadgeLabel(channelKey, t) : "";
-		const engineGlyph = c.engine ?? (channelKey || isPlugin ? "pi" : undefined);
+		const engineGlyph = v.engine ?? (channelKey || isPlugin ? "pi" : undefined);
 		const isShared = (c as RowConv).independent === false;
-		const isSubagentRow = Boolean(c.isSubagent);
+		const isSubagentRow = Boolean(v.isSubagent);
 		// 子代理行点开看它所属的父对话（共享视图）；对话状态仍在宿主运行态里。
-		const subagentParentId = isSubagentRow ? ((c as RowConv).parentId ?? undefined) : undefined;
+		const subagentParentId = isSubagentRow ? (rowParentId(c) ?? undefined) : undefined;
 		const sharedConvId = (subagentParentId ?? elseConvId) as string | undefined;
 		// 任何端都可以附着到别处托管的对话上（共享视图：可直接看、可直接继续聊，不迁移所有权）。
 		const canClick = Boolean(elseOwner && (isScheduler ? elseConvId : sharedConvId));
 		const active = sharedConversationOwner === elseOwner && activeConversationId === elseConvId;
 		// 事实先采集，优先级由 `row-status` 单源裁定（这一族与运行/历史行共用同一张表）。
 		const elseFacts: RowActivityFacts = {
-			streaming: Boolean(c.isStreaming || hasStreaming),
-			completionPending: Boolean(c.completionPending),
-			question: Boolean(c.hasQuestion),
-			error: c.error,
+			streaming: Boolean(v.isStreaming || hasStreaming),
+			completionPending: Boolean(v.completionPending),
+			question: Boolean(v.hasQuestion),
+			error: v.error,
 		};
 		const isActuallyRunning = rowIsActive(elseFacts);
 		const isUnread =
 			!active &&
 			!isActuallyRunning &&
 			checkUnread({
-				id: c.id,
-				sessionId: c.sessionId,
-				sessionFile: c.sessionFile,
+				id: v.id,
+				sessionId: v.sessionId,
+				sessionFile: v.address,
 			});
 		const confirming = false;
 		const tooltip = isSubagentRow
-			? `${t("subagentBadge")}\n${c.cwd}`
+			? `${t("subagentBadge")}\n${v.project}`
 			: isShared
-				? c.cwd
+				? v.project
 				: isScheduler
-					? `${t("schedulerViewTip")}\n${c.cwd}`
+					? `${t("schedulerViewTip")}\n${v.project}`
 					: isPlugin
-						? `${t("channelConversationViewTip")}\n${c.cwd}`
-						: `${t(isOffline ? "elsewhereOfflineTip" : "sharedConversationViewTip")}\n${c.cwd}`;
+						? `${t("channelConversationViewTip")}\n${v.project}`
+						: `${t(isOffline ? "elsewhereOfflineTip" : "sharedConversationViewTip")}\n${v.project}`;
 
 		const { cleanTitle, categoryTag } = categorizeTitle(
 			c.title,
-			{ fork: Boolean(c.forkFrom || c.forked), scheduler: isScheduler },
+			{ fork: Boolean(v.forkFrom || false), scheduler: isScheduler },
 			t,
 		);
 		// 跨端行的状态判据（与其余两族共用 `row-status` 的优先级表）：渲染统一走 `RowStatusIndicator`。
@@ -185,12 +188,12 @@ export function ConversationRow({
 				data-row-kind="conversation"
 				style={depth > 0 ? ({ "--depth": Math.min(depth, 4) } as CSSProperties) : undefined}
 				onMouseLeave={() => {
-					setConfirmTakeover((k) => (k === c.id ? null : k));
-					setConfirmDel((k) => (k === `else:${c.id}` ? null : k));
+					setConfirmTakeover((k) => (k === v.id ? null : k));
+					setConfirmDel((k) => (k === `else:${v.id}` ? null : k));
 				}}
 				onContextMenu={(e) =>
 					openSessionMenu(e, {
-						id: elseConvId ?? c.id,
+						id: elseConvId ?? v.id,
 						kind: "elsewhere",
 						label: c.title,
 						...(elseOwner ? { owner: elseOwner } : {}),
@@ -245,7 +248,7 @@ export function ConversationRow({
 								hasStreaming={hasStreaming}
 								hasQuestion={hasQuestion}
 								hasError={hasError}
-								onToggle={() => toggleSubagents(c.id)}
+								onToggle={() => toggleSubagents(v.id)}
 							/>
 						)}
 						{c.pinned && (
@@ -253,7 +256,7 @@ export function ConversationRow({
 								<HostIcon name="pin" />
 							</span>
 						)}
-						{c.isEphemeral && (
+						{v.isEphemeral && (
 							<span className="ephemeral-badge" title={t("newChatEphemeralTip")}>
 								{t("newChatEphemeral")}
 							</span>
@@ -268,8 +271,8 @@ export function ConversationRow({
 								{categoryTag.label}
 							</span>
 						)}
-						{c.engine && c.engine !== "pi" && (
-							<span className="category-badge-pill engine">{c.engine.toUpperCase()}</span>
+						{v.engine && v.engine !== "pi" && (
+							<span className="category-badge-pill engine">{v.engine.toUpperCase()}</span>
 						)}
 
 						{isScheduler ? (
@@ -292,21 +295,21 @@ export function ConversationRow({
 							</span>
 						)}
 
-						{c.botId && (
-							<span className="category-badge-pill bot" title={t("botChatWith", { name: c.botName ?? c.botId })}>
+						{v.botId && (
+							<span className="category-badge-pill bot" title={t("botChatWith", { name: v.botName ?? v.botId })}>
 								<HostIcon name="bot" />
-								<span className="category-badge-pill-text">{c.botName ?? t("lpBadgeBot")}</span>
+								<span className="category-badge-pill-text">{v.botName ?? t("lpBadgeBot")}</span>
 							</span>
 						)}
 
-						{c.agentPreset && c.agentPreset !== "standard" && (
-							<span className="category-badge-pill subagent" title={c.agentPreset}>
-								{presetNames?.[c.agentPreset] ?? c.agentPreset}
+						{v.agentPreset && v.agentPreset !== "standard" && (
+							<span className="category-badge-pill subagent" title={v.agentPreset}>
+								{presetNames?.[v.agentPreset] ?? v.agentPreset}
 							</span>
 						)}
 
-						{handoffBadge(c, t)}
-						{subagentVerdictBadge(c, t)}
+						{handoffBadge(v, t)}
+						{subagentVerdictBadge(v, t)}
 
 						<RowStatusIndicator
 							kind={elseStatusKind}
@@ -328,7 +331,7 @@ export function ConversationRow({
 						/>
 					</span>
 				</button>
-				{sessionMenuAvailable && confirmDel !== `else:${c.id}` && (
+				{sessionMenuAvailable && confirmDel !== `else:${v.id}` && (
 					<button
 						type="button"
 						className="lp-del lp-elsewhere-act"
@@ -339,7 +342,7 @@ export function ConversationRow({
 							forceArmedRef.current = null;
 							const r = e.currentTarget.getBoundingClientRect();
 							showSessionMenu(r.left, r.bottom + 4, {
-								id: elseConvId ?? c.id,
+								id: elseConvId ?? v.id,
 								kind: "elsewhere",
 								label: c.title,
 								...(elseOwner ? { owner: elseOwner } : {}),
@@ -351,13 +354,13 @@ export function ConversationRow({
 					</button>
 				)}
 				{delButton(
-					`else:${c.id}`,
+					`else:${v.id}`,
 					t("dismissConversation"),
 					t("dismissConversationConfirm"),
 					() =>
 						panelSend({
 							type: "dismiss_conversation",
-							id: (elseConvId ?? c.id) as string,
+							id: (elseConvId ?? v.id) as string,
 							force: true,
 							...(elseOwner ? { owner: elseOwner } : {}),
 						}),
@@ -367,19 +370,19 @@ export function ConversationRow({
 		);
 	}
 
-	const active = !sharedConversationOwner && activeConversationId === c.id;
-	const isCli = Boolean(c.nativeCli);
-	const cliPhase = c.nativeCli?.status?.phase;
-	const cliState = isCli ? nativeCliRowState(c.nativeCli, c.error) : undefined;
+	const active = !sharedConversationOwner && activeConversationId === v.id;
+	const isCli = Boolean(v.nativeCli);
+	const cliPhase = v.nativeCli?.status?.phase;
+	const cliState = isCli ? nativeCliRowState(v.nativeCli, v.error) : undefined;
 	const isCliRunning = cliState === "busy";
 	const isCliWaiting = cliState === "waiting";
 	const isCliExited = cliState === "ended";
 	// 事实先采集，优先级由 `row-status` 单源裁定。
 	const rowFacts: RowActivityFacts = {
-		streaming: Boolean(c.isStreaming || hasStreaming),
-		completionPending: Boolean(c.completionPending),
-		question: Boolean(hasQuestion || c.hasQuestion || isCliWaiting),
-		error: c.error || c.nativeCli?.status?.error || cliPhase === "error",
+		streaming: Boolean(v.isStreaming || hasStreaming),
+		completionPending: Boolean(v.completionPending),
+		question: Boolean(hasQuestion || v.hasQuestion || isCliWaiting),
+		error: v.error || v.nativeCli?.status?.error || cliPhase === "error",
 		cliRunning: isCliRunning,
 	};
 	const isActuallyRunning = rowIsActive(rowFacts);
@@ -387,17 +390,17 @@ export function ConversationRow({
 		!active &&
 		!isActuallyRunning &&
 		checkUnread({
-			id: c.id,
-			sessionId: c.sessionId,
-			sessionFile: c.sessionFile,
+			id: v.id,
+			sessionId: v.sessionId,
+			sessionFile: v.address,
 		});
-	const convKey = `conv:${c.id}`;
+	const convKey = `conv:${v.id}`;
 	const isArmed = confirmDel === convKey;
 
 	const { cleanTitle, categoryTag } = categorizeTitle(
-		renameOverrides[c.id] ?? c.title,
+		renameOverrides[v.id] ?? c.title,
 		{
-			fork: Boolean(c.forkFrom || c.forked || parentSessionPath),
+			fork: Boolean(v.forkFrom || false || parentSessionPath),
 			scheduler: Boolean((c as RowConv).elsewhere && (c as RowConv).owner?.startsWith("scheduler:")),
 		},
 		t,
@@ -420,34 +423,34 @@ export function ConversationRow({
 			data-row-kind="conversation"
 			style={depth > 0 ? ({ "--depth": Math.min(depth, 4) } as CSSProperties) : undefined}
 			onMouseLeave={() => setConfirmDel((k) => (k === convKey ? null : k))}
-			onContextMenu={(e) => openSessionMenu(e, { id: c.id, kind: "running", label: c.title })}
+			onContextMenu={(e) => openSessionMenu(e, { id: v.id, kind: "running", label: c.title })}
 		>
 			<RowMain
-				editing={renaming === `conv:${c.id}`}
+				editing={renaming === `conv:${v.id}`}
 				className={`session-item lp-tree-session-item ${active ? "active" : ""}${isActuallyRunning ? " is-running" : ""}${isUnread ? " is-unread" : ""}`}
-				title={`${c.title}${projectPath ? "" : ` — ${c.cwd}`}`}
+				title={`${c.title}${projectPath ? "" : ` — ${v.project}`}`}
 				aria-current={active ? "true" : undefined}
 				data-lp-nav=""
 				onClick={() => {
 					// 正在改这一行的名字时不接受「点行 = 切会话」（另一族行 `HistoryRows` 同口径）；
 					// 其它行照常响应，否则改一个名字就把整棵左栏的点击冻住。
-					if (renaming === `conv:${c.id}`) return;
-					clearConversationUnread(c.id);
-					if (c.sessionId) clearConversationUnread(c.sessionId);
-					if (c.sessionFile) clearConversationUnread(c.sessionFile);
+					if (renaming === `conv:${v.id}`) return;
+					clearConversationUnread(v.id);
+					if (v.sessionId) clearConversationUnread(v.sessionId);
+					if (v.address) clearConversationUnread(v.address);
 					if (!active)
 						panelSend({
 							type: "switch_conversation",
-							id: c.id,
-							...(c.engine ? { engine: c.engine } : {}),
+							id: v.id,
+							...(v.engine ? { engine: v.engine } : {}),
 						});
 				}}
 			>
 				<div className="conv-main-col">
 					<div className="conv-title-row">
-						{c.nativeCli ? (
+						{v.nativeCli ? (
 							<EngineGlyph
-								engine={c.nativeCli.config?.preset ?? c.engine}
+								engine={v.nativeCli.config?.preset ?? v.engine}
 								className={`native-cli-conversation-icon${isCliRunning ? " is-running" : isCliWaiting ? " is-waiting" : isCliExited ? " is-exited" : ""}`}
 								title={
 									cliPhase
@@ -457,10 +460,10 @@ export function ConversationRow({
 								ariaLabel={t("nativeCli")}
 							/>
 						) : (
-							<EngineGlyph engine={c.engine} />
+							<EngineGlyph engine={v.engine} />
 						)}
 						{active && <span className="conv-current-badge">{t("current")}</span>}
-						{renaming === `conv:${c.id}` ? (
+						{renaming === `conv:${v.id}` ? (
 							<input
 								autoFocus
 								className="session-rename-input"
@@ -471,22 +474,22 @@ export function ConversationRow({
 								onKeyDown={(e) => {
 									e.stopPropagation();
 									if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-										commitRename(`conv:${c.id}`, { type: "rename_conversation", id: c.id }, c.id, c.title);
+										commitRename(`conv:${v.id}`, { type: "rename_conversation", id: v.id }, v.id, c.title);
 									} else if (e.key === "Escape") {
 										cancelRename();
 									}
 								}}
-								onBlur={() => commitRename(`conv:${c.id}`, { type: "rename_conversation", id: c.id }, c.id, c.title)}
+								onBlur={() => commitRename(`conv:${v.id}`, { type: "rename_conversation", id: v.id }, v.id, c.title)}
 							/>
 						) : (
 							<span className="conv-title-text" title={c.title}>
 								{cleanTitle}
 							</span>
 						)}
-						{c.nativeCli && <span className="lp-cli-badge">CLI</span>}
-						{!c.nativeCli && c.channel && (
+						{v.nativeCli && <span className="lp-cli-badge">CLI</span>}
+						{!v.nativeCli && v.channel && (
 							<span className="lp-cli-badge" title={t("channelConversationViewTip")}>
-								{channelBadgeLabel(c.channel, t)}
+								{channelBadgeLabel(v.channel, t)}
 							</span>
 						)}
 
@@ -498,20 +501,20 @@ export function ConversationRow({
 									hasStreaming={hasStreaming}
 									hasQuestion={hasQuestion}
 									hasError={hasError}
-									onToggle={() => toggleSubagents(c.id)}
+									onToggle={() => toggleSubagents(v.id)}
 								/>
 							)}
 							<RowStatusIndicator kind={statusKind} time={convTime} title={statusTitle} />
 						</span>
 					</div>
 					{(() => {
-						const verdict = subagentVerdictBadge(c, t);
+						const verdict = subagentVerdictBadge(v, t);
 						const hasTags =
 							c.pinned ||
-							c.isEphemeral ||
+							v.isEphemeral ||
 							categoryTag ||
-							Boolean(c.botId) ||
-							(c.agentPreset && c.agentPreset !== "standard") ||
+							Boolean(v.botId) ||
+							(v.agentPreset && v.agentPreset !== "standard") ||
 							Boolean(verdict);
 						if (!hasTags) return null;
 						return (
@@ -521,7 +524,7 @@ export function ConversationRow({
 										<HostIcon name="pin" />
 									</span>
 								)}
-								{c.isEphemeral && (
+								{v.isEphemeral && (
 									<span className="ephemeral-badge" title={t("newChatEphemeralTip")}>
 										{t("newChatEphemeral")}
 									</span>
@@ -536,15 +539,15 @@ export function ConversationRow({
 										{categoryTag.label}
 									</span>
 								)}
-								{c.botId && (
-									<span className="category-badge-pill bot" title={t("botChatWith", { name: c.botName ?? c.botId })}>
+								{v.botId && (
+									<span className="category-badge-pill bot" title={t("botChatWith", { name: v.botName ?? v.botId })}>
 										<HostIcon name="bot" />
-										<span className="category-badge-pill-text">{c.botName ?? t("lpBadgeBot")}</span>
+										<span className="category-badge-pill-text">{v.botName ?? t("lpBadgeBot")}</span>
 									</span>
 								)}
-								{c.agentPreset && c.agentPreset !== "standard" && (
-									<span className="category-badge-pill subagent" title={c.agentPreset}>
-										{presetNames?.[c.agentPreset] ?? c.agentPreset}
+								{v.agentPreset && v.agentPreset !== "standard" && (
+									<span className="category-badge-pill subagent" title={v.agentPreset}>
+										{presetNames?.[v.agentPreset] ?? v.agentPreset}
 									</span>
 								)}
 								{verdict}
@@ -568,7 +571,7 @@ export function ConversationRow({
 					<FiEdit2 />
 				</button>
 			)}
-			{c.isSubagent && c.readOnly && c.isStreaming && !isArmed && (
+			{v.isSubagent && v.readOnly && v.isStreaming && !isArmed && (
 				<button
 					type="button"
 					className="lp-del lp-stop"
@@ -576,7 +579,7 @@ export function ConversationRow({
 					onClick={(e) => {
 						e.stopPropagation();
 						setConfirmDel(null);
-						panelSend({ type: "stop_subagent", id: c.id });
+						panelSend({ type: "stop_subagent", id: v.id });
 					}}
 				>
 					<FiSquare />
@@ -585,11 +588,11 @@ export function ConversationRow({
 			{(() => {
 				const key = convKey;
 				const armed = isArmed;
-				const nFinished = finishedSubagentCount(conversations, c.id);
-				const nRunning = countRunningSubagentDescendants(conversations, c.id);
-				const nAll = countScopeSubagents(conversations, c.id);
+				const nFinished = finishedSubagentCount(conversations, v.id);
+				const nRunning = countRunningSubagentDescendants(conversations, v.id);
+				const nAll = countScopeSubagents(conversations, v.id);
 				// 子代理会话不该被「移出运行列表」（它本来就不在运行列表里）：× 是直接删除转录。
-				if (c.subagentChild && nAll === 0 && !c.isStreaming) {
+				if (v.subagentChild && nAll === 0 && !v.isStreaming) {
 					return delButton(
 						key,
 						t("deleteSession"),
@@ -597,19 +600,19 @@ export function ConversationRow({
 						() =>
 							panelSend({
 								type: "delete_session",
-								path: c.sessionFile ?? "",
-								...(c.engine ? { engine: c.engine } : {}),
+								path: v.address ?? "",
+								...(v.engine ? { engine: v.engine } : {}),
 							}),
 						<FiTrash2 />,
 					);
 				}
-				if (nAll === 0 && !c.isStreaming) {
-					if (c.hasUserTerminals) {
+				if (nAll === 0 && !v.isStreaming) {
+					if (false) {
 						return delButton(
 							key,
 							t("dismissConversation"),
 							t("dismissTerminalsConfirm"),
-							() => panelSend({ type: "dismiss_conversation", id: c.id, force: true }),
+							() => panelSend({ type: "dismiss_conversation", id: v.id, force: true }),
 							<FiX />,
 						);
 					}
@@ -617,9 +620,9 @@ export function ConversationRow({
 						key,
 						t("dismissConversation"),
 						t("dismissConversationConfirm"),
-						() => panelSend({ type: "dismiss_conversation", id: c.id }),
+						() => panelSend({ type: "dismiss_conversation", id: v.id }),
 						<FiX />,
-						!c.nativeCli,
+						!v.nativeCli,
 					);
 				}
 				if (nAll === 0) {
@@ -627,7 +630,7 @@ export function ConversationRow({
 						key,
 						t("dismissConversation"),
 						t("dismissStreamingConfirm"),
-						() => panelSend({ type: "dismiss_conversation", id: c.id, force: true }),
+						() => panelSend({ type: "dismiss_conversation", id: v.id, force: true }),
 						<FiX />,
 					);
 				}
@@ -655,7 +658,7 @@ export function ConversationRow({
 							onClick={(e) => {
 								e.stopPropagation();
 								setConfirmDel(null);
-								panelSend({ type: "dismiss_conversation", id: c.id, force: true });
+								panelSend({ type: "dismiss_conversation", id: v.id, force: true });
 							}}
 						>
 							{t("dismissForceAll")}
@@ -673,7 +676,7 @@ export function ConversationRow({
 							onClick={(e) => {
 								e.stopPropagation();
 								setConfirmDel(null);
-								panelSend({ type: "dismiss_conversation", id: c.id, withFinishedSubagents: true });
+								panelSend({ type: "dismiss_conversation", id: v.id, withFinishedSubagents: true });
 							}}
 						>
 							<FiCheck />

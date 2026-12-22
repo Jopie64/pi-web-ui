@@ -42,7 +42,7 @@ import { filterProjectTreeViews } from "../project-tree";
 import type { ConvRowItem } from "../../../conv-groups";
 import { useT } from "../../../i18n";
 import { loadProjectClickSwitch } from "../../../project-click-settings";
-import type { EngineId, NativeCliConfig, ProjectSummary, SavedCustomCli, SessionSummary } from "../../../types";
+import type { EngineId, NativeCliConfig, ProjectSummary, SavedCustomCli, SessionRow } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
 import { useUiEntryMenu } from "../../../ui-entry-menu";
 import {
@@ -123,7 +123,7 @@ export interface ProjectsSectionProps {
 	transition?: Pick<WorkspaceTransitionState, "kind" | "target" | "progress"> | null;
 	projectTreeModel: ProjectTreeEntry[];
 	renameOverrides: Record<string, string>;
-	displayName: (s: SessionSummary) => string;
+	displayName: (s: SessionRow) => string;
 	everExpandedRef: MutableRefObject<Set<string>>;
 	dropHint: { path: string; after: boolean } | null;
 	setDropHint: Dispatch<SetStateAction<{ path: string; after: boolean } | null>>;
@@ -144,7 +144,7 @@ export interface ProjectsSectionProps {
 	setRemovedProjectsVersion: Dispatch<SetStateAction<number>>;
 	uiLeftProject?: UiSlotEntry[];
 	renderSingleConvRow: (item: ConvRowItem, projectPath?: string) => ReactNode;
-	renderHistorySessionRow: (s: SessionSummary, projectPath?: string) => ReactNode;
+	renderHistorySessionRow: (s: SessionRow, projectPath?: string) => ReactNode;
 	failedProjects: ReadonlySet<string>;
 	ready: boolean;
 	status: "connecting" | "open" | "closed";
@@ -659,9 +659,7 @@ export function ProjectsSection({
 								const hasRunning = actuallyRunningCount > 0;
 								const hasHistory = idleSessions.length > 0;
 								// 一级历史会话数（子代理历史行跟着父块显示，不占分页名额、也不计进「显示更多」的剩余数）。
-								const rootHistoryCount = idleSessions.filter(
-									(s) => !s.subagentParentSessionId && !s.subagentParentSessionFile,
-								).length;
+								const rootHistoryCount = idleSessions.filter((s) => !s.lineage?.parent).length;
 								const hasUnread = unreadCount > 0;
 
 								if (!isCollapsed && !q) {

@@ -50,6 +50,8 @@ export interface SessionBadges {
 	/** 私聊会话绑定的 Bot（旧 `ConversationSummary.botId/botName`）。 */
 	botId?: string;
 	botName?: string;
+	/** 子代理完成证据的裁决（旧 `ConversationSummary.subagentVerdict`；`pass` 不占位）。 */
+	subagentVerdict?: "pass" | "partial" | "unverified" | "blocked";
 	forkFrom?: SessionKey;
 	handoffFrom?: SessionKey;
 }

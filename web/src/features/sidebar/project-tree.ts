@@ -2,19 +2,24 @@ import { buildConversationRows, groupConversations, type ConvRowItem } from "../
 import { conversationOrder, conversationOrderScope } from "../../conversation-order";
 import { nativeCliRowState } from "../../native-cli";
 import { SessionIdentityIndex, sessionIdentityKeys, sessionLookupKeys } from "../../session-identity";
-import type { ConversationSummary, ElsewhereRunning, ProjectSummary, SessionSummary } from "../../types";
+import type { ElsewhereRunning, ProjectSummary, SessionRow } from "../../types";
 import { isSessionMatchingProject, normalizeSessionPathKey } from "../../use-chat";
 import { SESSION_ROWS_DEFAULT } from "./model";
+import { rowAddress, rowId, rowIsSubagent, rowParentId, rowProbeOf as rowProbe } from "./session-row-view";
 
-export type RowConv = ConversationSummary & {
+export type RowConv = SessionRow & {
 	elsewhere?: boolean;
 	owner?: string;
 	convId?: string;
-	hasQuestion?: boolean;
 	pseudo?: boolean;
 	independent?: boolean;
 	ownerOffline?: boolean;
 };
+
+/** 行属于哪个项目：直接比 `row.project`（行自带，不再靠旁表 / 首元素启发式）。 */
+function sameProject(a: string, b: string): boolean {
+	return normalizeSessionPathKey(a) === normalizeSessionPathKey(b);
+}
 
 export interface HistoryRunningInfo {
 	conv: RowConv;
@@ -27,14 +32,10 @@ export interface HistoryRunningInfo {
 }
 
 export type ProjectBlockDraft =
-	| { kind: "conversation"; target: ConversationSummary; rows: ConvRowItem[] }
-	| { kind: "session"; target: SessionSummary };
+	{ kind: "conversation"; target: SessionRow; rows: ConvRowItem[] } | { kind: "session"; target: SessionRow };
 
 /** 已排好序、带稳定 key 的块（`key` 来自排序单源，React 列表与动画都认它）。 */
 export type ProjectTreeBlock = ProjectBlockDraft & { key: number };
-
-/** 左栏内部会话行：附带 `attachHistorySubagentCounts` 算出的家谱后代总数（不给服务端 / 协议）。 */
-export type SidebarSessionSummary = SessionSummary & { subagentTotalCount?: number };
 
 export interface ProjectTreeEntry {
 	serverHasMore: boolean;
@@ -44,7 +45,7 @@ export interface ProjectTreeEntry {
 	isCollapsed: boolean;
 	isLoadingSessions: boolean;
 	pRunningRows: ConvRowItem[];
-	idleSessions: SidebarSessionSummary[];
+	idleSessions: SessionRow[];
 	orderedBlocks: ProjectTreeBlock[];
 	maxVisible: number;
 	hasMore: boolean;
@@ -56,59 +57,64 @@ type UnreadProbe = { id?: string; sessionId?: string; sessionFile?: string; path
 type CheckUnread = (keys: UnreadProbe) => boolean;
 
 function isSubagentInScope(
-	byId: Map<string, ConversationSummary>,
-	c: ConversationSummary,
+	byId: Map<string, SessionRow>,
+	c: SessionRow,
 	scopeId: string,
 	includeSelf: boolean,
 ): boolean {
-	if (c.id === scopeId) return includeSelf && (byId.get(scopeId)?.isSubagent ?? false);
-	let cur: ConversationSummary | undefined = c;
+	const selfId = rowId(c);
+	if (selfId === scopeId) return includeSelf && rowIsSubagent(byId.get(scopeId) ?? c);
+	let cur: SessionRow | undefined = c;
 	const seen = new Set<string>();
-	while (cur?.parentId) {
-		if (cur.parentId === scopeId) return true;
-		if (seen.has(cur.parentId)) return false;
-		seen.add(cur.parentId);
-		cur = byId.get(cur.parentId);
+	for (;;) {
+		const pid = rowParentId(cur);
+		if (!pid) return false;
+		if (pid === scopeId) return true;
+		if (seen.has(pid)) return false;
+		seen.add(pid);
+		cur = byId.get(pid);
 		if (!cur) return false;
 	}
-	return false;
 }
 
-export function finishedSubagentCountFor(
-	list: ConversationSummary[],
-	activeConversationId: string,
-	scopeId?: string,
-): number {
-	if (!scopeId) return list.filter((c) => c.isSubagent && !c.isStreaming && c.id !== activeConversationId).length;
-	const byId = new Map(list.map((c) => [c.id, c]));
+export function finishedSubagentCountFor(list: SessionRow[], activeConversationId: string, scopeId?: string): number {
+	if (!scopeId) {
+		return list.filter((c) => rowIsSubagent(c) && !c.activity.streaming && rowId(c) !== activeConversationId).length;
+	}
+	const byId = new Map(list.map((c) => [rowId(c), c]));
 	return list.filter(
-		(c) => c.isSubagent && !c.isStreaming && c.id !== activeConversationId && isSubagentInScope(byId, c, scopeId, true),
+		(c) =>
+			rowIsSubagent(c) &&
+			!c.activity.streaming &&
+			rowId(c) !== activeConversationId &&
+			isSubagentInScope(byId, c, scopeId, true),
 	).length;
 }
 
-export function countScopeSubagents(list: ConversationSummary[], scopeId?: string): number {
-	if (!scopeId) return list.filter((c) => c.isSubagent).length;
-	const byId = new Map(list.map((c) => [c.id, c]));
-	return list.filter((c) => c.isSubagent && isSubagentInScope(byId, c, scopeId, true)).length;
+export function countScopeSubagents(list: SessionRow[], scopeId?: string): number {
+	if (!scopeId) return list.filter((c) => rowIsSubagent(c)).length;
+	const byId = new Map(list.map((c) => [rowId(c), c]));
+	return list.filter((c) => rowIsSubagent(c) && isSubagentInScope(byId, c, scopeId, true)).length;
 }
 
-export function countRunningSubagentDescendants(list: ConversationSummary[], scopeId?: string): number {
+export function countRunningSubagentDescendants(list: SessionRow[], scopeId?: string): number {
 	if (!scopeId) return 0;
-	const byId = new Map(list.map((c) => [c.id, c]));
-	return list.filter((c) => c.isSubagent && c.isStreaming && isSubagentInScope(byId, c, scopeId, false)).length;
+	const byId = new Map(list.map((c) => [rowId(c), c]));
+	return list.filter(
+		(c) => rowIsSubagent(c) && c.activity.streaming === true && isSubagentInScope(byId, c, scopeId, false),
+	).length;
 }
 
-export function buildRunningAll(conversations: ConversationSummary[], elsewhere: ElsewhereRunning[]): RowConv[] {
+export function buildRunningAll(rows: SessionRow[], elsewhere: ElsewhereRunning[]): RowConv[] {
 	// 跨端去重只认**跨端也成立**的键（`file:` / 从规范文件名推导的 `sid:`）：`conv:` 是持有方
-	// 内部编号，不同客户端会撞号，拿它去重会误吞别人的行。归一化走 `session-identity` 单源：
-	// 以前用原始字符串比 `sessionFile`，大小写/反斜杠不同就重复一行。
+	// 内部编号，不同客户端会撞号，拿它去重会误吞别人的行。归一化走 `session-identity` 单源。
 	const localIdentities = new Set<string>();
 	const localCwdTitles = new Set<string>();
-	for (const c of conversations) {
-		for (const key of sessionIdentityKeys(c)) {
+	for (const c of rows) {
+		for (const key of sessionIdentityKeys(rowProbe(c))) {
 			if (key.startsWith("file:") || key.startsWith("sid:")) localIdentities.add(key);
 		}
-		localCwdTitles.add(`${normalizeSessionPathKey(c.cwd)}\0${c.title}`);
+		localCwdTitles.add(`${normalizeSessionPathKey(c.project)}\0${c.title}`);
 	}
 
 	const filteredElsewhere: RowConv[] = [];
@@ -132,55 +138,65 @@ export function buildRunningAll(conversations: ConversationSummary[], elsewhere:
 
 		const fileKey = w.sessionFile ? normalizeSessionPathKey(w.sessionFile) : undefined;
 		const cwdKey = normalizeSessionPathKey(w.cwd);
-		const rowId =
+		const rowKey =
 			w.convId && w.owner
 				? `elsewhere:${w.owner}:${w.convId}`
 				: fileKey
 					? `elsewhere:${w.owner}:${cwdKey}:${fileKey}`
 					: `elsewhere:${cwdKey}:${w.title}${w.owner ? `:${w.owner}` : ""}`;
-		const parentRowId = w.isSubagent && w.owner && w.parentId ? `elsewhere:${w.owner}:${w.parentId}` : undefined;
+		const parentRowKey = w.isSubagent && w.owner && w.parentId ? `elsewhere:${w.owner}:${w.parentId}` : undefined;
+		const engine = w.engine ?? "pi";
 
 		filteredElsewhere.push({
-			id: rowId,
-			...(w.engine ? { engine: w.engine } : {}),
-			...(w.channel ? { channel: w.channel } : {}),
+			key: { engine, id: rowKey },
+			// 句柄 id = 合成行 id：`rowId()` 取它，父子边与去重都认这个键。
+			handleId: rowKey,
+			project: w.cwd,
 			title: w.title,
-			cwd: w.cwd,
+			displayName: w.title,
+			firstMessage: "",
 			messageCount: 0,
-			isStreaming: w.isStreaming,
-			isSubagent: Boolean(w.isSubagent),
-			...(parentRowId ? { parentId: parentRowId } : {}),
+			modified: 0,
+			pinned: false,
+			persisted: Boolean(w.sessionFile),
+			resident: false,
+			activity: {
+				...(w.isStreaming ? { streaming: true } : {}),
+				...(w.hasQuestion ? { question: w.questionTitle ?? "" } : {}),
+				...(w.owner ? { elsewhere: w.owner } : {}),
+			},
+			...(w.sessionFile ? { address: w.sessionFile } : {}),
+			...(w.channel ? { badges: { channel: w.channel } } : {}),
+			...(parentRowKey ? { lineage: { parent: { engine, id: parentRowKey }, depth: 1, childCount: 0 } } : {}),
 			elsewhere: true as const,
 			pseudo: Boolean(w.pseudo),
 			independent: w.independent,
-			...(w.forked ? { forked: true as const } : {}),
 			ownerOffline: Boolean(w.ownerOffline),
-			sessionFile: w.sessionFile,
 			...(w.owner && w.convId ? { owner: w.owner, convId: w.convId } : {}),
-			...(w.hasQuestion ? { hasQuestion: true as const } : {}),
 		});
 	}
 
-	const presentRowIds = new Set<string>(conversations.map((c) => c.id));
-	for (const c of filteredElsewhere) presentRowIds.add(c.id);
-	const keptElsewhere = filteredElsewhere.filter(
-		(c) => !c.isSubagent || Boolean(c.parentId && presentRowIds.has(c.parentId)),
-	);
+	const presentRowIds = new Set<string>(rows.map((c) => rowId(c)));
+	for (const c of filteredElsewhere) presentRowIds.add(rowId(c));
+	const keptElsewhere = filteredElsewhere.filter((c) => {
+		if (!rowIsSubagent(c)) return true;
+		const pid = rowParentId(c);
+		return Boolean(pid && presentRowIds.has(pid));
+	});
 
-	return [...conversations, ...keptElsewhere];
+	return [...rows, ...keptElsewhere];
 }
 
 export function buildRunningInfoBySession(runningAll: RowConv[]): SessionIdentityIndex<HistoryRunningInfo> {
 	const byId = new Map<string, RowConv>();
 	const kids = new Map<string, RowConv[]>();
+	for (const c of runningAll) byId.set(rowId(c), c);
 	for (const c of runningAll) {
-		byId.set(c.id, c);
-	}
-	for (const c of runningAll) {
-		if (c.parentId && byId.has(c.parentId)) {
-			const arr = kids.get(c.parentId) ?? [];
+		const pid = rowParentId(c);
+		if (pid && byId.has(pid)) {
+			const arr = kids.get(pid) ?? [];
 			arr.push(c);
-			kids.set(c.parentId, arr);
+			kids.set(pid, arr);
 		}
 	}
 
@@ -190,10 +206,11 @@ export function buildRunningInfoBySession(runningAll: RowConv[]): SessionIdentit
 		const visited = new Set<string>();
 		while (queue.length > 0) {
 			const item = queue.shift()!;
-			if (visited.has(item.id)) continue;
-			visited.add(item.id);
+			const itemId = rowId(item);
+			if (visited.has(itemId)) continue;
+			visited.add(itemId);
 			res.push(item);
-			const sub = kids.get(item.id);
+			const sub = kids.get(itemId);
 			if (sub) queue.push(...sub);
 		}
 		return res;
@@ -202,18 +219,17 @@ export function buildRunningInfoBySession(runningAll: RowConv[]): SessionIdentit
 	const index = new SessionIdentityIndex<HistoryRunningInfo>();
 
 	for (const c of runningAll) {
-		const descendants = getDescendants(c.id);
-		// 输出与「排队/收尾」是两种事实，必须分开给：折进 `isStreaming` 后，同一份会话在
-		// 运行行（`running`）与历史行（`streaming`）会显示不同的角标（行状态判定单源见 `row-status.ts`）。
-		const hasStreaming = descendants.some((d) => d.isStreaming);
-		const hasPending = descendants.some((d) => d.completionPending);
-		const hasQuestion = descendants.some((d) => Boolean(d.hasQuestion));
-		const hasError = descendants.some((d) => Boolean(d.error));
+		const descendants = getDescendants(rowId(c));
+		// 输出与「排队/收尾」是两种事实，必须分开给（行状态判定单源见 `row-status.ts`）。
+		const hasStreaming = descendants.some((d) => d.activity.streaming === true);
+		const hasPending = descendants.some((d) => d.activity.pending === true);
+		const hasQuestion = descendants.some((d) => d.activity.question !== undefined);
+		const hasError = descendants.some((d) => Boolean(d.badges?.error));
 
-		const isStreaming = Boolean(c.isStreaming || hasStreaming);
-		const completionPending = Boolean(c.completionPending || hasPending);
-		const question = Boolean(c.hasQuestion || hasQuestion);
-		const err = Boolean(c.error || hasError);
+		const isStreaming = Boolean(c.activity.streaming || hasStreaming);
+		const completionPending = Boolean(c.activity.pending || hasPending);
+		const question = Boolean(c.activity.question !== undefined || hasQuestion);
+		const err = Boolean(c.badges?.error || hasError);
 
 		const info: HistoryRunningInfo = {
 			conv: c,
@@ -221,10 +237,9 @@ export function buildRunningInfoBySession(runningAll: RowConv[]): SessionIdentit
 			completionPending,
 			hasQuestion: question,
 			hasError: err,
-			error: c.errorInfo?.summary ?? c.error,
+			error: c.badges?.error,
 		};
-
-		index.add(c, info, sessionLookupKeys(c));
+		index.add(rowProbe(c), info, sessionLookupKeys(rowProbe(c)));
 	}
 
 	return index;
@@ -236,7 +251,7 @@ export interface ProjectRowSource {
 	/** 本项目从 `conversations` 通道拿到的那一批（已按 cwd 分组）。 */
 	pConvsAll: RowConv[];
 	/** 本项目的历史会话：`projectSessions[pNorm]`，活动项目可回落到全局 `sessions`。 */
-	pRawSessions: SidebarSessionSummary[];
+	pRawSessions: SessionRow[];
 	orderScope: string;
 	collapsedSubagents: Set<string>;
 }
@@ -244,13 +259,13 @@ export interface ProjectRowSource {
 export interface ProjectRowSets {
 	openRowConvs: RowConv[];
 	pRunningRows: ConvRowItem[];
-	idleSessions: SessionSummary[];
+	idleSessions: SessionRow[];
 }
 
 /** 顶层历史行的可见集合：只数一级会话（子代理行跟着父块走，不占分页名额）。 */
 export function visibleHistoryBlocks(
 	blocks: ProjectTreeBlock[],
-	topVisible: ReadonlySet<SessionSummary>,
+	topVisible: ReadonlySet<SessionRow>,
 ): ProjectTreeBlock[] {
 	const out = new Set<ProjectTreeBlock>();
 	let attached = true;
@@ -261,7 +276,7 @@ export function visibleHistoryBlocks(
 			continue;
 		}
 		const t = block.target;
-		if (t.subagentParentSessionId || t.subagentParentSessionFile) {
+		if (t.lineage?.parent) {
 			if (attached) out.add(block);
 			continue;
 		}
@@ -275,14 +290,11 @@ export function visibleHistoryBlocks(
 	return blocks.filter((block) => out.has(block));
 }
 
-/** 家谱匹配用的路径归一化（大小写不敏感 + 反斜杠统一）。 */
-function subagentKeyPath(value: unknown): string {
-	return typeof value === "string" ? value.toLowerCase().replace(/\\/g, "/").trim() : "";
-}
-
 /**
  * 家谱嵌套：历史子会话块 / 跨引擎子对话块 挂到父块后面（父块若在折叠集合里则整组隐藏）。
  * 侧栏是扁平块列表，嵌套关系靠顺序 + 行缩进深度表达；父块保留时整族一起出现。
+ *
+ * 身份直接从 `SessionRow` 的 `key` / `address` / `lineage` 取：不再有 `f:` / `id:` 字符串键归一化。
  */
 function nestSubagentBlocks(blocks: ProjectTreeBlock[], collapsed?: Set<string>): ProjectTreeBlock[] {
 	const index = new Map<string, number[]>();
@@ -291,61 +303,37 @@ function nestSubagentBlocks(blocks: ProjectTreeBlock[], collapsed?: Set<string>)
 		if (list) list.push(idx);
 		else index.set(key, [idx]);
 	};
+	const keysOf = (row: SessionRow): string[] => {
+		const keys = [row.key.id, rowId(row)];
+		if (row.address) keys.push(row.address);
+		return keys;
+	};
 	for (let i = 0; i < blocks.length; i++) {
 		const b = blocks[i];
 		const keys = new Set<string>();
 		if (b.kind === "conversation") {
 			for (const row of b.rows || []) {
-				const c = row?.c;
-				if (!c) continue;
-				if (c.id) keys.add(`id:${c.id}`);
-				if (c.sessionId) keys.add(`id:${c.sessionId}`);
-				if (c.sessionFile) keys.add(`f:${subagentKeyPath(c.sessionFile)}`);
+				if (!row) continue;
+				for (const k of keysOf(row.c)) keys.add(k);
 			}
 		} else {
-			const t = b.target as SidebarSessionSummary & { id?: string };
-			if (t.path) keys.add(`f:${subagentKeyPath(t.path)}`);
-			if (t.sessionId) keys.add(`id:${t.sessionId}`);
-			if (t.id) keys.add(`id:${t.id}`);
-			// 历史行只有 path：从 <ts>_<uuid>.jsonl 里取出会话 uuid，跨引擎子对话的 parentId 才认得上。
-			const pm = t.path
-				? String(t.path).match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i)
-				: null;
-			if (pm) keys.add(`id:${pm[1].toLowerCase()}`);
+			for (const k of keysOf(b.target)) keys.add(k);
 		}
 		for (const k of keys) add(k, i);
 	}
 	const parent = new Array<number>(blocks.length).fill(-1);
 	for (let i = 0; i < blocks.length; i++) {
 		const b = blocks[i];
-		if (b.kind !== "session") {
-			if (b.kind !== "conversation") continue;
-			const row = (b.rows || [])[0];
-			if (!row) continue;
-			const c = row.c as ConversationSummary & { subagentParentSessionId?: string };
-			const pid = c.parentId || c.subagentParentSessionId;
-			if (!pid) continue;
-			const candidates = index.get(`id:${pid}`);
-			if (!candidates) continue;
-			const p = candidates.find((j) => j !== i && blocks[j] && blocks[j].kind === "session");
-			if (p !== undefined) {
-				parent[i] = p;
-				if (!row.depth) row.depth = 1 + ((blocks[p].target as SidebarSessionSummary).subagentDepth || 0);
-			}
-			continue;
-		}
-		const t = b.target;
-		const keys: string[] = [];
-		if (t.subagentParentSessionFile) keys.push(`f:${subagentKeyPath(t.subagentParentSessionFile)}`);
-		if (t.subagentParentSessionId) keys.push(`id:${t.subagentParentSessionId}`);
-		for (const k of keys) {
-			const list = index.get(k);
-			if (!list) continue;
-			const p = list.find((j) => j !== i);
-			if (p !== undefined) {
-				parent[i] = p;
-				break;
-			}
+		const pid =
+			b.kind === "conversation" ? (b.rows?.[0] ? rowParentId(b.rows[0].c) : undefined) : b.target.lineage?.parent?.id;
+		if (!pid) continue;
+		const candidates = index.get(pid);
+		if (!candidates) continue;
+		const p = candidates.find((j) => j !== i);
+		if (p === undefined) continue;
+		parent[i] = p;
+		if (b.kind === "conversation" && b.rows[0] && !b.rows[0].depth) {
+			b.rows[0].depth = 1 + (blocks[p].target.lineage?.depth ?? 0);
 		}
 	}
 	// 断开环：父链绕回自己就把这条的父边丢掉。
@@ -385,11 +373,7 @@ function nestSubagentBlocks(blocks: ProjectTreeBlock[], collapsed?: Set<string>)
 		out.push(b);
 		const kids = children.get(i);
 		if (!kids) return;
-		const isCollapsed = collapsed?.has?.(
-			b.kind === "conversation"
-				? ((b.target as ConversationSummary & { id?: string })?.id ?? "")
-				: ((b.target as SessionSummary & { path?: string })?.path ?? ""),
-		);
+		const isCollapsed = collapsed?.has?.(b.kind === "conversation" ? rowId(b.target) : b.target.key.id);
 		if (isCollapsed) for (const child of kids) mark(child);
 		else for (const child of kids) emit(child);
 	};
@@ -412,18 +396,17 @@ export function resolveProjectRows(source: ProjectRowSource): ProjectRowSets {
 
 	// 一次建索引（O(m)）：行渲染只查表，不再逐行对 `sessions` 做 `find()`（那是 O(n·m)，
 	// 而且会另写一套身份比较）。口径与左栏去重同一份（`session-identity`）。
-	const sessionByIdentity = new SessionIdentityIndex<SessionSummary>();
-	for (const session of source.pRawSessions) sessionByIdentity.add(session, session);
+	const sessionByIdentity = new SessionIdentityIndex<SessionRow>();
+	for (const session of source.pRawSessions) sessionByIdentity.add(rowProbe(session), session);
 	for (const row of pRunningRows) {
-		const matched = sessionByIdentity.get(row.c);
+		const matched = sessionByIdentity.get(rowProbe(row.c));
 		if (!matched) continue;
 		row.matchedModified = matched.modified;
-		if (matched.parentSessionPath) row.parentSessionPath = matched.parentSessionPath;
 	}
 
 	const idleSessions = conversationOrder.sort(
 		source.orderScope,
-		source.pRawSessions.filter((s) => isSessionMatchingProject(s, source.p.path)),
+		source.pRawSessions.filter((s) => sameProject(s.project, source.p.path)),
 		(session) => session,
 		false,
 	);
@@ -434,7 +417,7 @@ export function resolveProjectRows(source: ProjectRowSource): ProjectRowSets {
 /** 行 → 块：子代理行跟着父块（深度 > 0 且上一块是对话块），随后按时间单源排序并取稳定 key。 */
 export function buildProjectBlocks(
 	rows: ConvRowItem[],
-	idleSessions: SessionSummary[],
+	idleSessions: SessionRow[],
 	orderScope: string,
 	collapsedSubagents?: Set<string>,
 ): ProjectTreeBlock[] {
@@ -458,29 +441,25 @@ export function countProjectActivity(input: {
 	rows: ConvRowItem[];
 	pConvsAll: RowConv[];
 	openRowConvs: RowConv[];
-	idleSessions: SessionSummary[];
+	idleSessions: SessionRow[];
 	checkUnread: CheckUnread;
 }): { actuallyRunning: number; unread: number } {
-	// 运行态对话可能统一归在历史行里（`rowKind: "history"`），因此「在跑」计数直接看项目内全部运行态会话。
+	// 「在跑」= 运行态（streaming / 提问 / 排队 / CLI busy），直接读行的 `activity` 与徽标。
 	const isConvRunning = (c: RowConv) =>
-		c.isStreaming ||
-		c.hasQuestion ||
-		c.completionPending ||
-		Boolean(c.nativeCli && nativeCliRowState(c.nativeCli, c.error) === "busy");
+		c.activity.streaming === true ||
+		c.activity.question !== undefined ||
+		c.activity.pending === true ||
+		Boolean(c.badges?.nativeCliLive && nativeCliRowState(c.badges.nativeCliLive, c.badges.error) === "busy");
 	const actuallyRunning = input.pConvsAll.filter(isConvRunning).length;
 	const activeRunningKeys = new SessionIdentityIndex<true>();
 	for (const c of input.pConvsAll) {
-		if (c.isStreaming || c.completionPending) activeRunningKeys.add(c, true);
+		if (c.activity.streaming || c.activity.pending) activeRunningKeys.add(rowProbe(c), true);
 	}
 	const unreadRunning = input.openRowConvs.filter(
-		(c) =>
-			!c.isStreaming &&
-			!c.completionPending &&
-			input.checkUnread({ id: c.id, sessionId: c.sessionId, sessionFile: c.sessionFile }),
+		(c) => !c.activity.streaming && !c.activity.pending && input.checkUnread(rowProbe(c)),
 	).length;
 	const unreadHistory = input.idleSessions.filter(
-		(s) =>
-			!activeRunningKeys.has(s) && input.checkUnread({ sessionId: s.sessionId, sessionFile: s.path, path: s.path }),
+		(s) => !activeRunningKeys.has(rowProbe(s)) && input.checkUnread(rowProbe(s)),
 	).length;
 	return { actuallyRunning, unread: unreadRunning + unreadHistory };
 }
@@ -508,8 +487,8 @@ export function buildProjectTreeModel({
 	currentCwd: string;
 	runningAll: RowConv[];
 	expandedProjects: Set<string>;
-	projectSessions?: Record<string, SessionSummary[]>;
-	sessions: SessionSummary[];
+	projectSessions?: Record<string, SessionRow[]>;
+	sessions: SessionRow[];
 	loadingProjects: ReadonlySet<string>;
 	activeConversationId: string;
 	collapsedSubagents: Set<string>;
@@ -573,10 +552,7 @@ export function buildProjectTreeModel({
 			idleSessions,
 			orderedBlocks: buildProjectBlocks(pRunningRows, idleSessions, source.orderScope, collapsedSubagents),
 			maxVisible,
-			hasMore:
-				!isCollapsed &&
-				(idleSessions.filter((s) => !s.subagentParentSessionId && !s.subagentParentSessionFile).length > maxVisible ||
-					serverHasMore),
+			hasMore: !isCollapsed && (idleSessions.filter((s) => !s.lineage?.parent).length > maxVisible || serverHasMore),
 			actuallyRunningCount: actuallyRunning,
 			unreadCount: unread,
 		};
@@ -590,7 +566,7 @@ export interface ProjectTreeFilterInput {
 	parseProjectEnv: (path: string, name: string) => { isRemote: boolean; label: string };
 	projectDisplayName: (p: ProjectSummary) => string;
 	renameOverrides: Record<string, string>;
-	displayName: (s: SessionSummary) => string;
+	displayName: (s: SessionRow) => string;
 }
 
 /** 根据环境与关键字过滤项目树并应用一级历史分页配额（纯函数，与组件渲染解耦）。 */
@@ -609,10 +585,8 @@ export function filterProjectTreeViews({
 		const envInfo = parseProjectEnv(m.p.path, rawName);
 		if (envFilter === "local" && envInfo.isRemote) return null;
 		if (envFilter === "remote" && !envInfo.isRemote) return null;
-		const visibleIdle = new Set<SessionSummary>([
-			...m.idleSessions
-				.filter((s) => !s.subagentParentSessionId && !s.subagentParentSessionFile)
-				.slice(0, m.maxVisible),
+		const visibleIdle = new Set<SessionRow>([
+			...m.idleSessions.filter((s) => !s.lineage?.parent).slice(0, m.maxVisible),
 			...m.idleSessions.filter((s) => s.pinned),
 		]);
 		const visibleModel: ProjectTreeEntry = {
@@ -626,14 +600,16 @@ export function filterProjectTreeViews({
 			return visibleModel;
 		}
 		const runRows = m.pRunningRows.filter((r) => (r.c.title ?? "").toLowerCase().includes(q));
-		const idle = m.idleSessions.filter((s) => (renameOverrides[s.path] ?? displayName(s)).toLowerCase().includes(q));
+		const idle = m.idleSessions.filter((s) =>
+			(renameOverrides[rowAddress(s)] ?? displayName(s)).toLowerCase().includes(q),
+		);
 		if (runRows.length === 0 && idle.length === 0) return null;
-		const matchingIds = new Set(runRows.map((row) => row.c.id));
+		const matchingIds = new Set(runRows.map((row) => rowId(row.c)));
 		const matchingIdle = new Set(idle.slice(0, 50));
 		const orderedBlocks = m.orderedBlocks
 			.map((block) => {
 				if (block.kind === "session") return matchingIdle.has(block.target) ? block : null;
-				const rows = block.rows.filter((row) => matchingIds.has(row.c.id));
+				const rows = block.rows.filter((row) => matchingIds.has(rowId(row.c)));
 				return rows.length > 0 ? { ...block, rows } : null;
 			})
 			.filter((block) => block !== null);
