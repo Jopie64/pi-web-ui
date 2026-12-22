@@ -1,9 +1,20 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
+import { join, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { writeJsonAtomic, writeJsonAtomicSync } from "../atomic-file.js";
 import { normalizePathKey } from "../client-state.js";
 import type { UniversalConversation } from "./universal-types.js";
+
+interface CachedConversationFile {
+	mtimeMs: number;
+	size: number;
+	conv: UniversalConversation;
+}
+
+/** 深度拷贝一份会话：`listConversations` 返回的是缓存快照的外壳（`messages` 共享只读），进内存的活跃对话必须独立一份。 */
+export function cloneUniversalConversation(conv: UniversalConversation): UniversalConversation {
+	return structuredClone(conv);
+}
 
 export class UniversalSessionStore {
 	private readonly baseDir: string;
@@ -13,6 +24,13 @@ export class UniversalSessionStore {
 	 * 排队顺序只能由一处持有，不能交给各调用点各自 `void writeJsonAtomic()`。
 	 */
 	private readonly writeChains = new Map<string, Promise<void>>();
+	/**
+	 * 读盘缓存：`file → { mtimeMs, size, conv }`。会话 JSON 一个文件一条会话，
+	 * `listConversations` / `loadConversation` / 跨项目查 id 都从这里读（读盘收成一个入口）：
+	 * mtime 与 size 都没变就**不重新解析**（P0 验收：解析文件数 = 0）。
+	 * 返回给调用方的是一层外壳拷贝（`{ ...conv }`），缓存里的对象不被调用方改写。
+	 */
+	private readonly fileCache = new Map<string, CachedConversationFile>();
 
 	constructor(
 		dataDir: string,
@@ -44,30 +62,25 @@ export class UniversalSessionStore {
 		this.importLegacy(cwd);
 		const dir = this.cwdDir(cwd);
 		if (!existsSync(dir)) return [];
+		const present = new Set<string>();
 		const list: UniversalConversation[] = [];
 		for (const file of readdirSync(dir)) {
 			if (!file.endsWith(".json")) continue;
-			try {
-				const full = join(dir, file);
-				const data = JSON.parse(readFileSync(full, "utf-8")) as UniversalConversation;
-				if (data && data.engine === this.engine && data.id && Array.isArray(data.messages)) {
-					list.push(data);
-				}
-			} catch {}
+			const full = join(dir, file);
+			present.add(full);
+			const conv = this.readCached(full);
+			if (conv) list.push({ ...conv });
 		}
+		this.pruneDirCache(dir, present);
 		return list.sort((a, b) => b.updatedAt - a.updatedAt);
 	}
 
 	loadConversation(cwd: string, convId: string): UniversalConversation | null {
 		this.importLegacy(cwd);
 		const p = this.convPath(cwd, convId);
-		if (!existsSync(p)) return null;
-		try {
-			const data = JSON.parse(readFileSync(p, "utf-8")) as UniversalConversation;
-			return data.engine === this.engine && data.id === convId && Array.isArray(data.messages) ? data : null;
-		} catch {
-			return null;
-		}
+		const conv = this.readCached(p);
+		if (!conv || conv.id !== convId) return null;
+		return cloneUniversalConversation(conv);
 	}
 
 	/** 跨项目目录按会话 ID 兜底查找：当当前已切到新项目、用户点击旧项目会话时使用。 */
@@ -79,13 +92,10 @@ export class UniversalSessionStore {
 			for (const entry of readdirSync(this.baseDir, { withFileTypes: true })) {
 				if (!entry.isDirectory()) continue;
 				const p = join(this.baseDir, entry.name, fileName);
-				if (!existsSync(p)) continue;
-				try {
-					const data = JSON.parse(readFileSync(p, "utf-8")) as UniversalConversation;
-					if (data.engine === this.engine && data.id === convId && Array.isArray(data.messages)) {
-						return { cwd: data.cwd, conv: data };
-					}
-				} catch {}
+				const conv = this.readCached(p);
+				if (conv && conv.id === convId) {
+					return { cwd: conv.cwd, conv: { ...conv } };
+				}
 			}
 		} catch {}
 		return null;
@@ -111,10 +121,8 @@ export class UniversalSessionStore {
 				}
 				for (const f of names) {
 					if (!f.startsWith("subconv-") || !f.endsWith(".json")) continue;
-					try {
-						const d = JSON.parse(readFileSync(join(dir, f), "utf-8")) as UniversalConversation;
-						if (d && d.engine === this.engine && d.id && d.isSubagent && d.subagentParentId) out.push(d);
-					} catch {}
+					const d = this.readCached(join(dir, f));
+					if (d && d.id && d.isSubagent && d.subagentParentId) out.push({ ...d });
 				}
 			}
 		} catch {}
@@ -125,7 +133,11 @@ export class UniversalSessionStore {
 	 * 调用方必须 `await`，或在无法 await 的同步回调里用 `queueWrite`。
 	 */
 	saveConversation(cwd: string, conv: UniversalConversation): Promise<void> {
-		return this.enqueueWrite(this.convPath(cwd, conv.id), { ...conv, cwd: conv.cwd ?? cwd, engine: this.engine });
+		const file = this.convPath(cwd, conv.id);
+		const data = { ...conv, cwd: conv.cwd ?? cwd, engine: this.engine };
+		return this.enqueueWrite(file, data).then(() => {
+			this.rememberSaved(file, data);
+		});
 	}
 
 	/**
@@ -195,7 +207,9 @@ export class UniversalSessionStore {
 	 * 所以这里保留本文件唯一的同步原子写（一次性的老数据搬迁，不是请求热路径）。
 	 */
 	private saveConversationSync(cwd: string, conv: UniversalConversation): void {
-		writeJsonAtomicSync(this.convPath(cwd, conv.id), { ...conv, engine: this.engine });
+		const file = this.convPath(cwd, conv.id);
+		writeJsonAtomicSync(file, { ...conv, engine: this.engine });
+		this.fileCache.delete(file);
 	}
 
 	async deleteConversation(cwd: string, convId: string): Promise<void> {
@@ -207,6 +221,7 @@ export class UniversalSessionStore {
 				unlinkSync(p);
 			} catch {}
 		}
+		this.fileCache.delete(p);
 	}
 
 	async renameConversation(cwd: string, convId: string, title: string): Promise<void> {
@@ -226,6 +241,52 @@ export class UniversalSessionStore {
 		if (conv) {
 			conv.pinned = pinned;
 			await this.saveConversation(cwd, conv);
+		}
+	}
+
+	/** 读盘单入口（带 mtime+size 缓存）：只在这里 `JSON.parse` 会话文件。 */
+	private readCached(file: string): UniversalConversation | null {
+		let mtimeMs: number;
+		let size: number;
+		try {
+			const st = statSync(file);
+			mtimeMs = st.mtimeMs;
+			size = st.size;
+		} catch {
+			this.fileCache.delete(file);
+			return null;
+		}
+		const hit = this.fileCache.get(file);
+		if (hit && hit.mtimeMs === mtimeMs && hit.size === size) return hit.conv;
+		try {
+			const data = JSON.parse(readFileSync(file, "utf-8")) as UniversalConversation;
+			if (!data || data.engine !== this.engine || !data.id || !Array.isArray(data.messages)) {
+				this.fileCache.delete(file);
+				return null;
+			}
+			this.fileCache.set(file, { mtimeMs, size, conv: data });
+			return data;
+		} catch {
+			this.fileCache.delete(file);
+			return null;
+		}
+	}
+
+	/** 自己刚写完的文件：落盘后按新 stat 更新缓存，省掉紧跟着的 `listConversations` 再解析一遍。 */
+	private rememberSaved(file: string, data: UniversalConversation): void {
+		try {
+			const st = statSync(file);
+			this.fileCache.set(file, { mtimeMs: st.mtimeMs, size: st.size, conv: structuredClone(data) });
+		} catch {
+			this.fileCache.delete(file);
+		}
+	}
+
+	/** 目录里已经不在的条目从缓存里摘掉（删文件 / 改名后不留下幽灵）。 */
+	private pruneDirCache(dir: string, present: ReadonlySet<string>): void {
+		const prefix = dir.endsWith(sep) ? dir : `${dir}${sep}`;
+		for (const key of this.fileCache.keys()) {
+			if (key.startsWith(prefix) && !present.has(key)) this.fileCache.delete(key);
 		}
 	}
 }

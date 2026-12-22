@@ -8,7 +8,7 @@ import { assertEngineWorkspaceSupported } from "../sandbox-engines.js";
 import type { SandboxManager } from "../sandbox-service.js";
 import { getWorktreeContext, removeWorktree } from "../worktree-service.js";
 import type { BaseAgentDriver } from "./driver-base.js";
-import type { UniversalSessionStore } from "./session-store.js";
+import { cloneUniversalConversation, type UniversalSessionStore } from "./session-store.js";
 import type { UniversalConversation, UniversalConversationStats } from "./universal-types.js";
 
 export interface WorkspaceOpsHost {
@@ -73,7 +73,7 @@ export function resolveUniversalConversation(
 		if (inKnown) return { conv: inKnown, cwd: knownCwd };
 	}
 	const found = host.store.findConversationById(id);
-	if (found) return { conv: found.conv, cwd: found.cwd ?? knownCwd };
+	if (found) return { conv: cloneUniversalConversation(found.conv), cwd: found.cwd ?? knownCwd };
 	return {};
 }
 
@@ -129,15 +129,16 @@ export async function setUniversalCwd(host: WorkspaceOpsHost, path: string): Pro
 
 		const existing = host.store.listConversations(path);
 		if (existing.length > 0) {
+			// 存储返回的是缓存快照（外壳拷贝）；进内存的活跃对话必须各自独立一份。
 			for (const conv of existing) {
-				if (!conv.cwd) conv.cwd = path;
-				if (!host.conversations.has(conv.id)) {
-					host.conversations.set(conv.id, conv);
-				}
+				if (host.conversations.has(conv.id)) continue;
+				const owned = cloneUniversalConversation(conv);
+				if (!owned.cwd) owned.cwd = path;
+				host.conversations.set(owned.id, owned);
 			}
 			const free = pickInitialUniversalConversation(existing, host.isHeldElsewhere);
 			if (free) {
-				host.activateConversation(host.conversations.get(free.id) ?? free);
+				host.activateConversation(host.conversations.get(free.id) ?? cloneUniversalConversation(free));
 			} else {
 				host.activateConversation(host.createEmptyConversation("新对话"));
 			}

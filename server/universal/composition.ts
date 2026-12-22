@@ -41,7 +41,7 @@ import { createSubagentRuntime, type SubagentRuntime } from "./subagent-runtime.
 import { probeClaudeCode } from "./drivers/claude-catalog.js";
 import { hasClaudeAcpAdapter } from "./drivers/claude-acp-driver.js";
 import { probeCodex } from "./drivers/codex-catalog.js";
-import type { UniversalSessionStore } from "./session-store.js";
+import { cloneUniversalConversation, type UniversalSessionStore } from "./session-store.js";
 import type { UniversalConversation, UniversalConversationStats } from "./universal-types.js";
 import { type ClientStateStore, normalizePathKey } from "../client-state.js";
 
@@ -617,13 +617,16 @@ export function composeUniversalSession(
 export function bootstrapUniversalSession(opts: UniversalSessionOptions, host: UniversalSessionCompositionHost): void {
 	const existing = host.store.listConversations(host.cwd);
 	if (existing.length > 0) {
-		for (const conv of existing) {
-			host.conversations.set(conv.id, conv);
-		}
+		// 存储返回的是缓存快照（外壳拷贝）；进内存的活跃对话必须各自独立一份，否则写入会污染缓存。
+		const loaded = existing.map((conv) => {
+			const owned = cloneUniversalConversation(conv);
+			host.conversations.set(owned.id, owned);
+			return owned;
+		});
 		// 开局别默默落进别的页面正在用的那条（universal 席位的会话历史是共享的，最新那条常常正被别人
 		// 写着：直接落上去就是两个 writer）。有没人用的就落它，全被占着就开一条空对话——
 		// 「另一处」行里能看到被占的那条，需要时再接手。
-		const free = pickInitialUniversalConversation(existing, opts.isHeldElsewhere);
+		const free = pickInitialUniversalConversation(loaded, opts.isHeldElsewhere);
 		if (free) {
 			host.conversationDrivers.set(free.id, host.driver);
 			host.activateConversation(free);
