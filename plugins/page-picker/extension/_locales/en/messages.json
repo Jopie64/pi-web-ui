@@ -78,7 +78,7 @@
 		"message": "When off, all page actions from the model are rejected immediately"
 	},
 	"options_allowEvalToggle": {
-		"message": "Allow arbitrary JS execution (eval, off by default)"
+		"message": "Allow arbitrary JS execution (eval, on by default)"
 	},
 	"options_allowEvalToggleDesc": {
 		"message": "Turning this on hands the page to model-written scripts: can modify data, submit forms, send requests"
@@ -618,7 +618,7 @@
 		}
 	},
 	"ai_evalDisabled": {
-		"message": "\"Execute arbitrary JS on page\" is off by default — go to extension options \"AI Page Control\" to turn it on before using eval"
+		"message": "\"Execute arbitrary JS on page\" is on by default — uncheck it in extension options \"AI Page Control\" to disable eval"
 	},
 	"ai_shotDisabled": {
 		"message": "\"Allow screenshots\" is turned off in extension settings — go to the options page to turn it on (when off, the model can only read DOM via read)"

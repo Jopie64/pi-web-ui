@@ -24,7 +24,7 @@ export const DEFAULT_SETTINGS: PickerSettings = {
 	screenshots: true,
 	focusTarget: false,
 	aiControl: true,
-	allowEval: false,
+	allowEval: true,
 	allowShot: true,
 };
 

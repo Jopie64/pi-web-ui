@@ -79,7 +79,7 @@
 		"message": "关掉后模型的所有页面动作会被直接拒绝"
 	},
 	"options_allowEvalToggle": {
-		"message": "允许执行任意 JS（eval，默认关）"
+		"message": "允许执行任意 JS（eval，默认开）"
 	},
 	"options_allowEvalToggleDesc": {
 		"message": "开了等于把页面交给模型写的脚本：能改数据、能提交表单、能发请求"
@@ -454,7 +454,7 @@
 		}
 	},
 	"ai_evalDisabled": {
-		"message": "「在页面里执行任意 JS」默认关闭 —— 到扩展选项页「AI 操作页面」里打开它再用 eval"
+		"message": "「在页面里执行任意 JS」已默认打开 —— 想关掉可到扩展选项页「AI 操作页面」里取消勾选"
 	},
 	"ai_shotDisabled": {
 		"message": "「允许截图」已在扩展设置里关闭 —— 到选项页打开后再试（关掉时模型只能靠 read 读 DOM）"

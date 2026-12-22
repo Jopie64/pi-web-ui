@@ -248,7 +248,7 @@ informational only, no interception, fades after 2 seconds, so you don't think t
 | `scroll` | `selector?`, `to?{x,y}`, `by?{x,y}`                   | Scrolls, or scrolls an element into view                                                                                                 |
 | `goto`   | `url`                                                 | Navigates (returns the result first, then navigates, so the call never turns into "no response")                                         |
 | `wait`   | `selector?`, `text?`, `timeoutMs?`                    | Waits for an element/text to appear (what SPA async rendering relies on)                                                                 |
-| `eval`   | `code`                                                | Executes a snippet of JS in the page (**off by default**, see below)                                                                     |
+| `eval`   | `code`                                                | Executes a snippet of JS in the page (**on by default**, see below)                                                                     |
 | `shot`   | `selector?`, `maxEdge?`                               | **Screenshot** (the AI's eyes): whole viewport or one element, long edge 1280 by default, max 1568. Needs extra authorization, see below |
 
 Besides listing pages, `pages` / `status` also answer "**which page is the user looking at**": the `active` tab in the last focused window,
@@ -262,11 +262,11 @@ With several authorized pages stacked up the model still **must pass an explicit
 | ------------------------------------- | ----------------------------------- | ---------------------------------------------- |
 | `browser_page` tool                   | pi-web-ui settings → Tools          | on                                             |
 | "Allow AI page control" master switch | Extension options → AI page control | on                                             |
-| "Allow arbitrary JS (eval)"           | Extension options → AI page control | **off**                                        |
+| "Allow arbitrary JS (eval)"           | Extension options → AI page control | on                                             |
 | "Allow screenshots (shot)"            | Extension options → AI page control | on (but one permission grant first, see below) |
 
 `read` / `click` / `type` / `scroll` / `goto` / `wait` all "do things with events the page already reacts to";
-`eval` is "hand the page to a model-written script" — it can change data and submit forms, so it is off by default and must be turned on by hand.
+`eval` is "hand the page to a model-written script" — it can change data and submit forms, so it is on by default; turn it off in the extension options if you do not want it.
 
 ### Screenshots (the AI's eyes) and the vision bridge
 

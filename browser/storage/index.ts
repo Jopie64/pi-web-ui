@@ -88,7 +88,7 @@ const DEFAULT_SETTINGS: BrowserSettings = {
 	agentUrl: "",
 	aiControl: true,
 	allowShot: true,
-	allowEval: false,
+	allowEval: true,
 	allowScripts: true,
 	sitePermissions: {},
 };
