@@ -720,3 +720,23 @@ Row 组件 (props: SessionRow)
 - **浏览器实测**（`localhost:5173`，真实数据）：行数随项目展开变化、**无重复 `data-session-key`**、点历史行后只剩**一个** active 行、点「显示更多」历史行 5 → 15 且分页文案更新。
 
 **验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run` + `npm run lint`（0 error）+ `npm run check:protocol`。
+
+### 5.19 P3 落地记录（部分完成 · 存储收敛 + 血缘单源 + idle LRU + 标题收单）
+
+**已完成**
+
+| 项                  | 落地                                                                                                                                                                                                                                                                                                                                                                          | 删 / 改                                                                                                                                                                                                                                                               |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 存储层收敛          | `UniversalSessionStore` 读盘收成 `readCached` 单入口（`mtimeMs` + `size` 未变→解析 0 份）：`listConversations` / `loadConversation` / `findConversationById` / 跨项目子代理扫描共用缓存；返回外壳拷贝，进内存的活跃对话显式 `cloneUniversalConversation`；写 / 删 / 改名 / 导入维护缓存，目录里消失的文件剪掉                                                                 | `findLatestConversation` 旁路（#1227 未合入，无对应代码）；新增 `server/universal/session-store.test.ts`（8 例：排序过滤、解析 0 次、mtime 变才重解析、外壳隔离、load 独立一份、删改置顶、跨项目查 id、遗留目录导入）                                                 |
+| 血缘二选一          | 行上父子边只认**子会话文件的父指针**（pi `keel/subagent-link` / universal `subagentParentId`），运行行 `parentId` 只是内存镜像；`SessionIndex.lineage()` 从 `SessionRecord.parent` 反查构边，`SessionFrame` 缺省吃 `index.lineage()`，适配器不再各自 `setEdge`                                                                                                                | 删 pi 父侧 `keel/subagent-child` 三处写点（spawn / detach 墓碑 / 删子转录墓碑）；登记表只剩扫描侧**导入源**（旧数据家族补全）；删协议 `SessionSummary.subagentChildCount`（`PROTOCOL_VERSION` 72 → 73，重生成 desktop 期望）；`session-index.test.ts` 补 lineage 用例 |
+| idle LRU / 驻留上限 | `server/residency.ts`：策略常量（上限 12 / 空闲 15min / 巡检 60s）+ `pickIdleEvictions`（上限按全部驻留算，裁剪只走 `ResidencyRegistry.evictIdle`）；`server/universal/resident-eviction.ts`：通用引擎席位定时巡检，当前激活 / 在跑 / 置顶 / 待提问 / 未落盘草稿 / 只读原生子会话 / 常驻执行对话不可淘汰；放掉的只摘内存（驱动 + UI 桥条目），不删盘、不动会话 JSON、不删草稿 | 新增 `resident-eviction.test.ts`（6 例）+ `residency.test.ts` 补 `pickIdleEvictions`（3 例）；`UniversalSession` 端口补 `isTurnActive` / `releaseUiBridge`                                                                                                            |
+| 标题双写收单        | 标题只写会话 JSON（universal）/ 转录（pi）；删读侧覆盖（`SessionListHost.sessionTitle` 与 `session-list` 的 savedTitle 覆盖）                                                                                                                                                                                                                                                 | 删 universal 4 处 `saveSessionTitle` 双写、删 `ClientStateStore.saveSessionTitle/getSessionTitle/deleteSessionTitle` 与 `projects-schema.sessionTitles`；`pinnedSessions` 仅 pi 使用且已是单写，保留；`universal-session.ts` 行数棘轮 2709 → 2707                     |
+
+**验收（已跑）**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（100 文件 / 481 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v73，已 bump）。
+
+**仍未做（P3 剩余 · 第二份真相清理）**
+
+- `UnifiedSessionIndex`（`unified-sessions.ts` + `unified-sessions-bootstrap.ts` + 落盘 `unified-sessions/index.json`）→ 跨引擎 `SessionIndex`：冷启动直接从各引擎 store 列目录（不吃落盘索引）、路由 / 搜索兜底 / 改名置顶传播 / 运行态与未读记账换到新索引 + 运行态账本；
+- 删 `multi-engine-merge.ts` 四个 `merge*`（`mergeConversationsList` / `mergeProjectsList` / `mergeSessionsList` / `mergeSearchResults`）与 `MultiEngineBroker` 的每引擎帧缓存（`sessionsByKey` / `conversationsByEngine` / `projectsByEngine`）；
+- 验收：跨引擎冷启动列目录用例（不再依赖 `index.json`）；
+- （可选）pi 侧驻留清理：`shouldRetainOnDisplace` 为真而长期空闲的对话暂不自动淘汰（通用引擎席位已做）。
