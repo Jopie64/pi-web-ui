@@ -631,3 +631,11 @@ Row 组件 (props: SessionRow)
 （`readOnly` / `channel` / `nativeCli` 已在 5.8、5.10 补过。）
 
 **验收**：新增 3 例（通用引擎子代理徽标、pi Bot 徽标、桥透传）；`npm run typecheck` + 全量 `npx vitest run`（100 文件 / 478 用例）+ `npm run lint` 通过。
+
+### 5.12 P1b-2 补强四（已完成 · 删死代码 + flag 期间的客户端影子比对）
+
+- **删死代码**：`server/core/runtime/domains/history/rows.ts`（125 行，`buildConversationRows` / `ConversationRow` / `OpenConversationFact`）全库零引用（web 有同名但不同实现），连 `domains/history/index.ts` 的 re-export 一起删。
+- **客户端影子比对**（`web/src/features/sidebar/session-rows-shadow-diff.ts` + `LeftPanel`）：flag 打开时，同一份模型**再算一遍旧两帧**，比对「渲染出来的会话集合 + 项目头在跑/未读计数」；只有差异签名变化时才在控制台打一条
+  - 一致 → `[session-rows] 与旧路径一致`
+  - 不一致 → `[session-rows] 与旧路径不一致：\n项目 <p>: 新路径少了 1 行（u-2）…`
+  - 这让人工验收多一个自动信号（打开 flag 后看控制台即可），P2 删旧路径时本文件一起删。

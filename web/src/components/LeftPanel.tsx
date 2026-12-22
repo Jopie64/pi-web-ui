@@ -30,6 +30,7 @@ import { sessionLookupKeys } from "../session-identity";
 import { normalizeSessionPathKey } from "../use-chat";
 import { bridgeSessionRows } from "../features/sidebar/session-rows-bridge";
 import { sessionRowsFlagEnabled } from "../features/sidebar/session-rows-flag";
+import { diffSessionRowModels } from "../features/sidebar/session-rows-shadow-diff";
 import { isPinnedRowVisible, isRowUnread, rowInlineEntries, type LeftPanelProps } from "../features/sidebar/model";
 import { useCollapsedSubagents } from "../features/sidebar/hooks/use-collapsed-state";
 import { useHandoffMenu } from "../features/sidebar/hooks/use-handoff-menu";
@@ -153,6 +154,8 @@ export const LeftPanel = memo(function LeftPanel({
 	});
 
 	const projectScrollRef = useRef<HTMLDivElement | null>(null);
+	/** 影子比对的上一次差异签名：只有变了才在控制台打一条（flag 期间用）。 */
+	const shadowDiffRef = useRef<string>("");
 	const everExpandedRef = useRef<Set<string>>(new Set());
 	useScrollFlip(projectScrollRef, ready);
 
@@ -255,30 +258,11 @@ export const LeftPanel = memo(function LeftPanel({
 		[runningInfoBySession],
 	);
 
-	const projectTreeModel = useMemo(
-		() =>
-			buildProjectTreeModel({
-				effectiveProjects,
-				currentCwd,
-				runningAll,
-				expandedProjects,
-				projectSessions: treeProjectSessions,
-				sessions: treeSessions,
-				loadingProjects,
-				activeConversationId,
-				collapsedSubagents,
-				checkUnread,
-				projectVisibleCounts,
-				projectSessionsHasMore,
-				ready,
-			}),
-		[
+	const projectTreeModel = useMemo(() => {
+		const base = {
 			effectiveProjects,
 			currentCwd,
-			runningAll,
 			expandedProjects,
-			treeProjectSessions,
-			treeSessions,
 			loadingProjects,
 			activeConversationId,
 			collapsedSubagents,
@@ -286,9 +270,51 @@ export const LeftPanel = memo(function LeftPanel({
 			projectVisibleCounts,
 			projectSessionsHasMore,
 			ready,
-			orderVersion,
-		],
-	);
+		};
+		const model = buildProjectTreeModel({
+			...base,
+			runningAll,
+			projectSessions: treeProjectSessions,
+			sessions: treeSessions,
+		});
+		// flag 期间的开发期影子比对：同一份模型再用旧两帧算一遍，有差异才在控制台报（不刷屏）。
+		if (bridgedSessionRows) {
+			const legacy = buildProjectTreeModel({
+				...base,
+				runningAll: buildRunningAll(conversations, elsewhere),
+				projectSessions,
+				sessions,
+			});
+			const diffs = diffSessionRowModels(legacy, model);
+			const signature = diffs.join("|");
+			if (signature !== shadowDiffRef.current) {
+				shadowDiffRef.current = signature;
+				if (diffs.length > 0) console.warn(`[session-rows] 与旧路径不一致：\n${diffs.join("\n")}`);
+				else console.info("[session-rows] 与旧路径一致");
+			}
+		}
+		return model;
+	}, [
+		effectiveProjects,
+		currentCwd,
+		runningAll,
+		expandedProjects,
+		treeProjectSessions,
+		treeSessions,
+		loadingProjects,
+		activeConversationId,
+		collapsedSubagents,
+		checkUnread,
+		projectVisibleCounts,
+		projectSessionsHasMore,
+		ready,
+		orderVersion,
+		bridgedSessionRows,
+		conversations,
+		elsewhere,
+		projectSessions,
+		sessions,
+	]);
 	const runningRowEntries = useMemo(
 		() => rowInlineEntries(uiLeftSessions, uiLeftRunning, uiRunningActions),
 		[uiLeftSessions, uiLeftRunning, uiRunningActions],
