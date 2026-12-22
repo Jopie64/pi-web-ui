@@ -50,7 +50,7 @@ describe("通用引擎会话列表出口（旧 sessions 帧停发）", () => {
 	it("refreshUniversalSessions：只发 conversations + session_rows，分页 hasMore 交给行帧", () => {
 		const { host, sent } = hostOf([conv("a", { updatedAt: 300 }), conv("b", { updatedAt: 200 })], 1);
 		refreshUniversalSessions(host, "codex");
-		expect(sent.some((m) => m.type === "sessions")).toBe(false);
+		expect(sent.map((m) => m.type as string)).not.toContain("sessions");
 		expect(sent.some((m) => m.type === "conversations")).toBe(true);
 		const rows = sent.find((m) => m.type === "session_rows");
 		expect(rows && rows.type === "session_rows" ? rows.hasMore : undefined).toBe(true);
@@ -60,7 +60,7 @@ describe("通用引擎会话列表出口（旧 sessions 帧停发）", () => {
 	it("pushUniversalSessionsForCwd：只发目标项目的 session_rows，不再发 sessions 帧", async () => {
 		const { host, sent } = hostOf([conv("a")], 1);
 		await pushUniversalSessionsForCwd(host, PROJECT, "codex");
-		expect(sent.some((m) => m.type === "sessions")).toBe(false);
+		expect(sent.map((m) => m.type as string)).not.toContain("sessions");
 		const rows = sent.find((m) => m.type === "session_rows");
 		expect(rows && rows.type === "session_rows" ? rows.project : undefined).toBe(PROJECT);
 		expect(rows && rows.type === "session_rows" ? rows.hasMore : undefined).toBeUndefined();

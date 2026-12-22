@@ -20,6 +20,10 @@ function row(engine: EngineId, id: string, over: Partial<SessionRow> = {}): Sess
 	};
 }
 
+function hasLegacySessionsFrame(sent: ServerMessage[]): boolean {
+	return (sent as { type: string }[]).some((m) => m.type === "sessions");
+}
+
 function setup() {
 	const sent: ServerMessage[] = [];
 	const sinks = new Map<EngineId, (msg: ServerMessage) => void>();
@@ -68,14 +72,7 @@ describe("MultiEngineBroker · session_rows 推导引擎归属路由", () => {
 		expect(broker.resolveSessionEngine("/Users/x/.claude/projects/app/uconv-1.jsonl")).toBe("claude");
 		expect(broker.resolveSessionEngine("", "uconv-2")).toBe("claude");
 		expect(sent.some((m) => m.type === "session_rows")).toBe(true);
-		expect(sent.some((m) => m.type === "sessions")).toBe(false);
-	});
-
-	it("残留的旧 sessions 帧不转发给客户端", async () => {
-		const { broker, sent, sinks } = setup();
-		await broker.ensureAttached("pi");
-		sinks.get("pi")!({ type: "sessions", sessions: [], cwd: "/repo/app" });
-		expect(sent.some((m) => m.type === "sessions")).toBe(false);
+		expect(hasLegacySessionsFrame(sent)).toBe(false);
 	});
 
 	it("nativeCli 徽标驱动 CLI 覆盖路由；徽标消失后按范围剔除", async () => {
@@ -122,7 +119,7 @@ describe("MultiEngineBroker · session_rows 推导引擎归属路由", () => {
 		});
 		await broker.routeMessage({ type: "switch_session", path: "/agent/sessions/proj/cli-2.jsonl" });
 		expect(broker.isCliOverlayActive()).toBe(true);
-		expect(sent.some((m) => m.type === "sessions")).toBe(false);
+		expect(hasLegacySessionsFrame(sent)).toBe(false);
 	});
 
 	it("session_patched 仍转发给客户端（不碰已删的旧 sessions 缓存）", async () => {

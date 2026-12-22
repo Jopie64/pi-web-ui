@@ -10,8 +10,7 @@ import type { ServerMessage } from "../../../types";
 import { CANVAS_LIST_EVENT } from "../../../canvas-mentions";
 import { reconcileRemovedProjects } from ".././project-removal";
 export const listsFrames: FrameHandlerMap = {
-	// 旧 `sessions` 帧已退场（服务端稍后停发）：保留空处理器避免 unknown message 噪音，不写任何 state。
-	sessions: () => {},
+	// 服务端仍会转发 `session_patched`（改名/钉住回执）；侧栏行由 `session_rows` 整帧刷新，这里明示忽略。
 	session_patched: () => {},
 	// 会话行帧：一条会话 = 一行 = 一个 `SessionRow`（按项目存，带分页下界 `hasMore`）。
 	session_rows: (ctx, msg) => {

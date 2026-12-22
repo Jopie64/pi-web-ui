@@ -299,13 +299,9 @@ export type ServerMessage =
 	| { type: "scm_changed" }
 	| { type: "extension_inventory_changed" }
 	| { type: "heartbeat"; hostMetrics?: UiHostMetrics; latencyMs?: number }
-	/** 一个项目的历史列表。`partial: true` = 预热缓存（持久化索引），不是这个项目的答案：
-	 *  客户端只能用它填空，不能拿它终止等待/重试——答案只认真扫描出来的那一帧。 */
-	| { type: "sessions"; sessions: SessionSummary[]; cwd?: string; hasMore?: boolean; partial?: boolean }
 	| { type: "session_patched"; cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }
 	/** 会话行（一条会话 = 一行 = 一个 `SessionRow`，设计稿 `design/2026-12-22-session-row-unification.md`）。
-	 *  与旧的 `conversations` + `sessions` 并行发出；侧栏在 feature flag `keel:session-rows=1` 下消费它，
-	 *  默认仍走旧两帧（P2 删旧路后它成为唯一的行帧）。 */
+	 *  历史列表 / 活动对话 id / 跨端 `elsewhere` 的唯一行帧；旧 `sessions` 帧已删除。 */
 	| {
 			type: "session_rows";
 			project: string;

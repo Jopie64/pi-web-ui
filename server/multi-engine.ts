@@ -251,10 +251,6 @@ export class MultiEngineBroker {
 			this.emitMergedProjects();
 			return;
 		}
-		if (msg.type === "sessions") {
-			// 旧 `sessions` 帧已退场：引擎侧不再发送，万一有残留也不往客户端透明转发。
-			return;
-		}
 		if (msg.type === "session_rows") {
 			this.frames.recordSessionRows(engine, msg.project, msg.rows, msg.hasMore, {
 				...(msg.elsewhere !== undefined ? { elsewhere: msg.elsewhere } : {}),
@@ -308,7 +304,7 @@ export class MultiEngineBroker {
 		}
 	}
 
-	/** 把某项目的跨引擎会话行合并后发给客户端（`session_rows` 唯一出口；旧 `sessions` 合并走 `emitMergedSessions`）。 */
+	/** 把某项目的跨引擎会话行合并后发给客户端（历史列表的唯一出帧口）。 */
 	private emitMergedSessionRows(project: string): void {
 		const merged = this.frames.mergedSessionRows(project, {
 			activeEngine: this.activeEngine,
@@ -515,7 +511,7 @@ export class MultiEngineBroker {
 		}
 		const indexed = this.options.sessionDirectory?.resolveEngine(path, sessionId);
 		if (indexed) return indexed;
-		// 索引只记得「推过 `sessions` 帧的」文件：定时任务后台跑出的新转录从不推帧，索引里就没有它。
+		// 索引（`SessionDirectory`）只记得冷启动能读到的盘上转录：定时任务后台跑出、还没被扫到的新转录，索引里就没有它。
 		// 只问索引会把这份转录路由给页面当前停留的引擎（keel 找不着 →「未能找到目标会话」），
 		// 所以最后问一句引擎自己：这份转录是不是你写下的（与各自 `switch_session` 同一条判据）。
 		return this.ownerBySelfDeclaration(path);
