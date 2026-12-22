@@ -19,11 +19,6 @@ import { SessionIndex, type SessionRecord, type SessionSource } from "../session
 import type { SessionListHost } from "./session-list.js";
 import type { UniversalConversation } from "./universal-types.js";
 
-/** 影子帧开关（默认关）。 */
-export function shadowSessionRowsEnabled(): boolean {
-	return process.env.KEEL_SESSION_ROWS_SHADOW === "1";
-}
-
 function firstUserText(conv: UniversalConversation): string {
 	for (const message of conv.messages) {
 		if (message.role !== "user") continue;

@@ -1,0 +1,135 @@
+/**
+ * pi 引擎的**影子会话行**（P0/P1a）：用新的 `SessionIndex` / `ResidencyRegistry` / `LineageIndex` /
+ * `SessionFrame` 把同一批会话投影成 `SessionRow[]`，作为 `session_rows`（`shadow: true`）并行发出。
+ *
+ * 设计稿 `design/2026-12-22-session-row-unification.md` §5：只加不改 —— 前端暂不渲染这一帧
+ * （P1a 只把它存进 `sessionRows`），开关 `KEEL_SESSION_ROWS_SHADOW=1`（默认关）。
+ *
+ * pi 的身份：**会话 uuid**（`HistoryEntry.id` = 转录文件名里的 uuid）；内存对话没有转录时退回对话 id
+ * （`c-N`）。父子边来自转录里的 `keel/subagent-link`（`subagentParentSessionId` / 文件名推导）。
+ */
+import type { TransportPort } from "../contracts/ports.js";
+import { type SessionKey, sessionKeyOf } from "../../../../shared/session.js";
+import { LineageIndex } from "../../../lineage.js";
+import { ResidencyRegistry } from "../../../residency.js";
+import { emitSessionFrame } from "../../../session-frame.js";
+import { SessionIndex, type SessionRecord, type SessionSource } from "../../../session-index.js";
+import type { ConversationFrameFact } from "../domains/history/frame.js";
+import type { HistoryEntry } from "../domains/history/list.js";
+
+const UUID_FILE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+
+/** 转录文件名 → 会话 uuid（`<ts>_<uuid>.jsonl`；不是这个形状就 `undefined`）。 */
+export function piSessionIdFromFile(file: string | undefined): string | undefined {
+	if (!file) return undefined;
+	return file.match(UUID_FILE)?.[1]?.toLowerCase();
+}
+
+/** 内存对话 → 会话 id：有 `sessionId` 用它，有转录路径就取文件名里的 uuid，否则退回对话 id。 */
+export function piSessionIdOfFact(fact: Pick<ConversationFrameFact, "id" | "sessionId" | "sessionFile">): string {
+	if (fact.sessionId) return fact.sessionId;
+	return piSessionIdFromFile(fact.sessionFile) ?? fact.id;
+}
+
+export interface PiShadowSessionRowsInput {
+	transport: TransportPort;
+	/** 这一帧属于哪个项目（`cwd`）。 */
+	cwd: string;
+	/** 这一轮扫到的历史条目（盘上）。 */
+	entries: readonly HistoryEntry[];
+	/** 本进程的对话事实（内存）。 */
+	facts: readonly ConversationFrameFact[];
+	isPinned?: (cwd: string, sessionFile: string) => boolean;
+}
+
+function entryParent(entry: HistoryEntry): string | undefined {
+	return entry.subagentParentSessionId ?? piSessionIdFromFile(entry.subagentParentSessionFile);
+}
+
+/** 把 pi 的一批会话投影成影子行并发出去（`shadow: true`）。 */
+export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
+	if (input.transport.isClosed()) return;
+	const engine = "pi" as const;
+	const keyOf = (id: string): SessionKey => sessionKeyOf(engine, id);
+	const project = input.cwd;
+
+	const records: SessionRecord[] = input.entries.map((entry) => {
+		const parent = entryParent(entry);
+		return {
+			key: keyOf(entry.id),
+			project: entry.cwd || project,
+			title: entry.title,
+			messageCount: entry.messageCount,
+			modified: entry.updatedAt,
+			...(entry.editedAt !== undefined ? { editedAt: entry.editedAt } : {}),
+			...(input.isPinned?.(entry.cwd, entry.sessionFile) ? { pinned: true } : {}),
+			...(parent ? { parent: keyOf(parent), depth: entry.subagentDepth ?? 1 } : {}),
+			...(entry.channel ? { badges: { channel: entry.channel } } : {}),
+			persisted: true,
+		};
+	});
+
+	const source: SessionSource = { engine, list: () => records };
+	const index = new SessionIndex({ sources: [source] });
+	const residency = new ResidencyRegistry();
+	const lineage = new LineageIndex();
+
+	const diskIds = new Set(input.entries.map((entry) => entry.id));
+	for (const entry of input.entries) {
+		const parent = entryParent(entry);
+		if (parent) lineage.setEdge(keyOf(entry.id), keyOf(parent), entry.subagentDepth ?? 1);
+	}
+
+	// 对话 id → 会话 id（父对话可能是内存里的 `c-N`，父子边要落在会话 id 上）。
+	const sessionIdByConvId = new Map<string, string>();
+	for (const fact of input.facts) sessionIdByConvId.set(fact.id, piSessionIdOfFact(fact));
+
+	for (const fact of input.facts) {
+		const id = piSessionIdOfFact(fact);
+		const key = keyOf(id);
+		residency.open(key);
+		if (!diskIds.has(id)) {
+			// 内存里有、盘上还没有（空白草稿 / 一次性子代理）→ 草稿行，`persisted: false`。
+			index.upsertDraft({
+				key,
+				project: fact.cwd || project,
+				title: fact.title,
+				messageCount: fact.messageCount,
+				modified: fact.updatedAt ?? 0,
+				persisted: false,
+			});
+		}
+		if (fact.parentId) {
+			const parentSessionId = sessionIdByConvId.get(fact.parentId) ?? fact.parentId;
+			lineage.setEdge(key, keyOf(parentSessionId), 1);
+		}
+	}
+
+	const factById = new Map<string, ConversationFrameFact>();
+	for (const fact of input.facts) factById.set(piSessionIdOfFact(fact), fact);
+
+	emitSessionFrame(
+		{
+			send: (message) => {
+				if (!input.transport.isClosed()) input.transport.send(message);
+			},
+		},
+		{
+			project,
+			index,
+			residency,
+			lineage,
+			activity: (key) => {
+				const fact = factById.get(key.id);
+				if (!fact) return {};
+				return {
+					...(fact.isStreaming ? { streaming: true } : {}),
+					...(fact.completionPending ? { pending: true } : {}),
+					// pi 的会话帧只知道「有没有提问」，不带题目原文 → 给空串占位（不是「没提问」）。
+					...(fact.hasQuestion ? { question: "" } : {}),
+				};
+			},
+		},
+		{ shadow: true },
+	);
+}

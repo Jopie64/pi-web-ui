@@ -153,6 +153,8 @@ export interface SessionConversations {
 	push(): void;
 	/** 标记「用户真的用过它」（历史打开 / 喂过轮）：保留判据用。 */
 	markPrompted(id: string): void;
+	/** 本进程的对话事实（与 `conversations` 帧同一份）：影子会话行（`session_rows`）读它。 */
+	facts(): ConversationFrameFact[];
 }
 
 /**
@@ -446,6 +448,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		conversations: () => ({
 			push: pushConversations,
 			markPrompted,
+			facts: () => facts(registry.list()),
 		}),
 
 		/**

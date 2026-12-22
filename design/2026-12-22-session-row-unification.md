@@ -512,7 +512,7 @@ Row 组件 (props: SessionRow)
 | `server/session-frame.ts`                 | `buildSessionRows` / `emitSessionFrame`：唯一出帧点（目录 × 驻留 × 血缘 × 运行态）                                                              |
 | `server/universal/session-rows-shadow.ts` | 通用引擎的影子投影（开关 `KEEL_SESSION_ROWS_SHADOW=1`，默认关）                                                                                 |
 
-**协议**：`session_rows`（`shadow?: boolean`）已进 `shared/protocol-server-messages.ts`；web 在 `frames/lists.ts` 登记空处理器（**前端不消费**）。`PROTOCOL_VERSION` 未升——这是附加帧，P1 前端真消费时再升。
+**协议**：`session_rows`（`shadow?: boolean`）已进 `shared/protocol-server-messages.ts`；web 在 `frames/lists.ts` 登记空处理器（**前端不消费**）。`PROTOCOL_VERSION` 71 → 72（P1b-1 补升：`check:protocol` 要求 wire 有改动必须 bump；`desktop/protocol-expectation.ts` 用 `scripts/gen-desktop-protocol.mjs` 重生成）。
 
 **验收（已跑）**
 
@@ -545,4 +545,24 @@ Row 组件 (props: SessionRow)
 
 - 侧栏渲染切到 `sessionRows`（feature flag 可回滚），随后删 `ownsOpenRow` / `claimed` / `sessionLinkKeysOf` / `subagentKeyPath` / `attachHistorySubagentCounts` / `buildProjectBlocks` 分族；
 - 服务端 `session_rows` 对两个引擎**无条件**发（现在仍只在 `KEEL_SESSION_ROWS_SHADOW=1` 且仅通用引擎时发），并补 pi 的 `SessionSource`；
-- `PROTOCOL_VERSION` 升版（前端真消费时）。
+
+### 5.6 P1b-1 落地记录（已完成 · 服务端双引擎影子行 + 协议升版）
+
+| 文件                                                   | 内容                                                                                                                                                                                                                                            |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/core/runtime/app/session-rows-shadow.ts`（新） | pi 的 `SessionSource` + 影子投影：`HistoryEntry`（盘）→ `SessionRecord`；`ConversationFrameFact`（内存）→ 驻留 / 草稿行 / 血缘 / 运行态；`piSessionIdFromFile` / `piSessionIdOfFact`（会话 uuid 身份：`sessionId` → 转录文件名 uuid → 对话 id） |
+| `server/core/runtime/app/session-surface.ts`           | `SessionConversations.facts()`：把 `conversations` 帧同一份对话事实交给影子投影（不新造第二份）                                                                                                                                                 |
+| `server/core/runtime/app/host-frames.ts`               | `pushSessionsFor` 在发完 `sessions` 帧后，按开关发 pi 的影子 `session_rows`                                                                                                                                                                     |
+| `server/session-frame.ts`                              | `shadowSessionRowsEnabled()` 收到这里（开关单源，两个引擎共读）                                                                                                                                                                                 |
+| `shared/protocol-version.ts`                           | `PROTOCOL_VERSION` 71 → **72**（`check:protocol` 要求 wire 改动必须 bump）                                                                                                                                                                      |
+| `desktop/protocol-expectation.ts`                      | 用 `scripts/gen-desktop-protocol.mjs` 重生成（72）                                                                                                                                                                                              |
+
+**验收（已跑）**
+
+- `server/core/runtime/app/session-rows-shadow.test.ts`（8 例）：盘上条目 → 一行一条（pinned / editedAt / 渠道徽标 / 排序）；内存 + 盘上同一条只出一行且 `resident: true`；内存独有 → 草稿行 `persisted: false`；父子边（`subagentParentSessionId` 与内存 `parentId` 的对话 id → 会话 id 映射）；`activity`（streaming / pending / question）；通道关闭不发帧；身份解析三分支。
+- `npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（97 文件 / 456 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v72，已 bump）通过。
+
+**仍未做（P1b-2）**
+
+- 两个引擎的 `session_rows` **去掉影子开关**（改为与旧帧并行常发），侧栏渲染切到 `sessionRows`（feature flag 可回滚），然后删 `ownsOpenRow` / `claimed` / `sessionLinkKeysOf` / `subagentKeyPath` / `attachHistorySubagentCounts` / `buildProjectBlocks` 分族；
+- `unread` / `elsewhere` 进 `activity`；通用引擎影子源的目录指纹（P3）。

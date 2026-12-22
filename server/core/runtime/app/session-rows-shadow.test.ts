@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import type { ServerMessage } from "../../../../shared/protocol.js";
+import type { TransportPort } from "../contracts/ports.js";
+import type { ConversationFrameFact } from "../domains/history/frame.js";
+import type { HistoryEntry } from "../domains/history/list.js";
+import { emitPiShadowSessionRows, piSessionIdFromFile, piSessionIdOfFact } from "./session-rows-shadow.js";
+
+const PROJECT = "/proj/alpha";
+const UUID_A = "aaaaaaaa-1111-4111-8111-111111111111";
+const UUID_B = "bbbbbbbb-2222-4222-8222-222222222222";
+
+function entry(id: string, over: Partial<HistoryEntry> = {}): HistoryEntry {
+	return {
+		id,
+		title: `title-${id.slice(0, 8)}`,
+		cwd: PROJECT,
+		updatedAt: 1_000,
+		sessionFile: `/sessions/2026-12-20_${id}.jsonl`,
+		messageCount: 3,
+		...over,
+	};
+}
+
+function fact(id: string, over: Partial<ConversationFrameFact> = {}): ConversationFrameFact {
+	return {
+		id,
+		title: `conv-${id}`,
+		cwd: PROJECT,
+		kind: "user",
+		messageCount: 2,
+		isStreaming: false,
+		...over,
+	};
+}
+
+function transportOf(closed = false): { transport: TransportPort; sent: ServerMessage[] } {
+	const sent: ServerMessage[] = [];
+	return {
+		sent,
+		transport: {
+			send: (msg) => {
+				sent.push(msg);
+			},
+			isClosed: () => closed,
+		},
+	};
+}
+
+function rowsOf(sent: ServerMessage[]) {
+	const frame = sent.find((m) => m.type === "session_rows");
+	if (!frame || frame.type !== "session_rows") throw new Error("没发 session_rows 帧");
+	return frame;
+}
+
+describe("pi 影子会话行（P0/P1a）", () => {
+	it("盘上条目 → 一行一条会话，带 pinned / editedAt / 渠道徽标", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [entry(UUID_A, { editedAt: 900, channel: "qq" }), entry(UUID_B, { updatedAt: 500 })],
+			facts: [],
+			isPinned: (_cwd, file) => file.includes(UUID_A),
+		});
+		const frame = rowsOf(sent);
+		expect(frame.shadow).toBe(true);
+		expect(frame.project).toBe(PROJECT);
+		const a = frame.rows.find((r) => r.key.id === UUID_A)!;
+		const b = frame.rows.find((r) => r.key.id === UUID_B)!;
+		expect(a.pinned).toBe(true);
+		expect(a.editedAt).toBe(900);
+		expect(a.badges).toEqual({ channel: "qq" });
+		expect(a.persisted).toBe(true);
+		expect(a.resident).toBe(false);
+		expect(b.pinned).toBe(false);
+		// 排序：editedAt 优先（a=900 > b=1000? b 无 editedAt 回落 modified=500）→ a 在前
+		expect(frame.rows.map((r) => r.key.id)).toEqual([UUID_A, UUID_B]);
+	});
+
+	it("内存里的对话与盘上同一条 → 只出一行，且 resident=true", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [entry(UUID_A)],
+			facts: [
+				fact("c-1", {
+					sessionId: UUID_A,
+					sessionFile: `/sessions/2026-12-20_${UUID_A}.jsonl`,
+				}),
+			],
+		});
+		const frame = rowsOf(sent);
+		expect(frame.rows).toHaveLength(1);
+		expect(frame.rows[0].key.id).toBe(UUID_A);
+		expect(frame.rows[0].resident).toBe(true);
+		expect(frame.rows[0].persisted).toBe(true);
+	});
+
+	it("内存里有、盘上还没有（空白草稿 / 一次性子代理）→ 草稿行 persisted=false", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [],
+			facts: [fact("c-9", { title: "新对话", messageCount: 0 })],
+		});
+		const frame = rowsOf(sent);
+		expect(frame.rows).toHaveLength(1);
+		expect(frame.rows[0].key.id).toBe("c-9");
+		expect(frame.rows[0].persisted).toBe(false);
+		expect(frame.rows[0].resident).toBe(true);
+	});
+
+	it("父子边：条目的 subagentParentSessionId 与内存 fact.parentId（对话 id）都落到会话 id 上", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [entry(UUID_A), entry(UUID_B, { subagentParentSessionId: UUID_A, subagentDepth: 1 })],
+			facts: [fact("c-1", { sessionId: UUID_A })],
+		});
+		const frame = rowsOf(sent);
+		const a = frame.rows.find((r) => r.key.id === UUID_A)!;
+		const b = frame.rows.find((r) => r.key.id === UUID_B)!;
+		expect(b.lineage).toEqual({ parent: { engine: "pi", id: UUID_A }, depth: 1, childCount: 0 });
+		expect(a.lineage).toEqual({ depth: 0, childCount: 1 });
+	});
+
+	it("父子边：内存 fact 的 parentId 是对话 id（c-N）时按同一批 fact 映射成会话 id", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [],
+			facts: [fact("c-1", { sessionId: UUID_A }), fact("c-2", { sessionId: UUID_B, parentId: "c-1" })],
+		});
+		const frame = rowsOf(sent);
+		const b = frame.rows.find((r) => r.key.id === UUID_B)!;
+		expect(b.lineage?.parent).toEqual({ engine: "pi", id: UUID_A });
+	});
+
+	it("activity：streaming / pending / 有提问（空串占位）", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [entry(UUID_A)],
+			facts: [
+				fact("c-1", {
+					sessionId: UUID_A,
+					isStreaming: true,
+					completionPending: true,
+					hasQuestion: true,
+				}),
+			],
+		});
+		const row = rowsOf(sent).rows[0];
+		expect(row.activity).toEqual({ streaming: true, pending: true, question: "" });
+	});
+
+	it("通道已关 → 一帧都不发", () => {
+		const { transport, sent } = transportOf(true);
+		emitPiShadowSessionRows({ transport, cwd: PROJECT, entries: [entry(UUID_A)], facts: [] });
+		expect(sent).toHaveLength(0);
+	});
+
+	it("身份解析：文件名 → uuid；没有 sessionId 时从转录路径取 uuid，否则退回对话 id", () => {
+		expect(piSessionIdFromFile(`/x/2026-12-20_${UUID_A}.jsonl`)).toBe(UUID_A);
+		expect(piSessionIdFromFile("/x/events.jsonl")).toBeUndefined();
+		expect(piSessionIdOfFact(fact("c-1", { sessionId: UUID_A }))).toBe(UUID_A);
+		expect(piSessionIdOfFact(fact("c-2", { sessionFile: `/x/2026-12-20_${UUID_B}.jsonl` }))).toBe(UUID_B);
+		expect(piSessionIdOfFact(fact("c-3"))).toBe("c-3");
+	});
+});
