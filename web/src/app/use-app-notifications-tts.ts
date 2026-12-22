@@ -16,6 +16,8 @@ import {
 } from "../tts";
 import type { ClientMessage, UiTextBlock } from "../types";
 import { clearConversationUnread, markConversationsUnread } from "../unread-conversations";
+import { rowId, rowIsSubagent } from "../features/sidebar/session-row-view";
+import { allSessionRows, findSessionRow } from "../features/sidebar/session-rows-split";
 import type { ChatState, Notice } from "../use-chat";
 
 /** 管理流式完成/提问/审批/错误的声音与桌面通知、TTS 朗读流以及 live_preview 自动打开。 */
@@ -77,11 +79,20 @@ export function useAppNotificationsAndTts({
 		const activeId = chat.state?.conversationId ?? null;
 		// 切会话瞬间 `chat.state` 可能是缓存里的旧快照：那一拍不当运行态证据，交给会话摘要代言。
 		const stateConfirmed = !chat.stateFromCache;
+		// 运行态边沿只认会话行（`session_rows`）：一条会话一行，带 activity（streaming/pending）与错误徽标。
+		const cueConversations = allSessionRows(chat.sessionRows).map((row) => ({
+			id: rowId(row),
+			title: row.displayName || row.title,
+			isStreaming: row.activity.streaming === true,
+			completionPending: row.activity.pending === true,
+			...(row.badges?.error ? { error: row.badges.error } : {}),
+			isSubagent: rowIsSubagent(row),
+		}));
 		const cues = diffStreamingCues(
 			prevStreamingMapRef.current,
 			activeId,
 			stateConfirmed ? (chat.state?.isStreaming ?? false) : null,
-			chat.conversations,
+			cueConversations,
 			prevActiveIdRef.current,
 			stateConfirmed &&
 				(!!chat.state?.completionPending ||
@@ -107,11 +118,11 @@ export function useAppNotificationsAndTts({
 			const toMarkUnread: Array<{ id: string; sessionId?: string; sessionFile?: string }> = [];
 			for (const finished of cues.finishedConvs) {
 				if (!finished.isActive || !isWindowFocused) {
-					const conv = chat.conversations.find((c) => c.id === finished.id);
+					const row = findSessionRow(chat.sessionRows, finished.id);
 					toMarkUnread.push({
 						id: finished.id,
-						sessionId: conv?.sessionId,
-						sessionFile: conv?.sessionFile,
+						sessionId: row?.key.id,
+						sessionFile: row?.address,
 					});
 				}
 			}
@@ -147,7 +158,7 @@ export function useAppNotificationsAndTts({
 			}
 			for (const bg of cues.finishedConvs.filter((c) => !c.isActive)) {
 				const body = bg.title ? `${bg.title}：${t("notifyDoneBody")}` : t("notifyDoneBody");
-				const sessionId = chat.conversations.find((c) => c.id === bg.id)?.sessionId;
+				const sessionId = findSessionRow(chat.sessionRows, bg.id)?.key.id;
 				void notify(t("notifyDoneTitle"), body, bg.isSubagent ? "subagentDone" : "done", sessionId);
 			}
 			if (!activeFinished && tts.enabled && tts.announce && !shouldSuppressNotify(currentPresence())) {
@@ -161,7 +172,7 @@ export function useAppNotificationsAndTts({
 		chat.state?.isStreaming,
 		chat.state?.completionPending,
 		chat.state?.queue,
-		chat.conversations,
+		chat.sessionRows,
 		sound,
 		tts,
 		t,
@@ -271,14 +282,16 @@ export function useAppNotificationsAndTts({
 			notificationSessions.add(undefined);
 		}
 
-		for (const c of chat.conversations) {
-			if (!c.hasQuestion) continue;
-			const qKey = c.questionId ? `q:${c.questionId}` : `conv-q:${c.id}`;
+		for (const row of allSessionRows(chat.sessionRows)) {
+			if (row.activity.question === undefined) continue;
+			const id = rowId(row);
+			const questionId = row.activity.questionId;
+			const qKey = questionId ? `q:${questionId}` : `conv-q:${id}`;
 			if (!notifiedQuestionIds.current.has(qKey)) {
 				notifiedQuestionIds.current.add(qKey);
-				if (c.questionId) notifiedQuestionIds.current.add(c.questionId);
-				if (qid !== c.questionId) {
-					notificationSessions.add(c.sessionId);
+				if (questionId) notifiedQuestionIds.current.add(questionId);
+				if (qid !== questionId) {
+					notificationSessions.add(row.key.id);
 				}
 			}
 		}
@@ -295,7 +308,7 @@ export function useAppNotificationsAndTts({
 			}
 			if (tts.enabled && tts.announce && !shouldSuppressNotify(currentPresence())) speak(t("ttsAnnounceQuestion"), tts);
 		}
-	}, [chat.question, chat.remoteQuestion, chat.conversations, activeSessionId, sound, tts, t]);
+	}, [chat.question, chat.remoteQuestion, chat.sessionRows, activeSessionId, sound, tts, t]);
 
 	useEffect(() => {
 		const approval = chat.approval;

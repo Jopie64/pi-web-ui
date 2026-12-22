@@ -798,3 +798,12 @@ P3 的 idle LRU 之前只在通用引擎席位落地（`server/universal/residen
 - **剩余旧帧读点**：`use-app-notifications-tts`（完成/后台任务/提问通知）、`use-chat`/`AppModals`/`use-workspace-navigation`/`BarItem` 的 `projects`、`send.ts`/`frames/session.ts` 的 `recordUserPrompt`（排序目标）、`session-cache` 的会话缓存与 `elsewhere`（仍在 `conversations` 帧）。
 
 **验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（104 文件 / 512 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v75）。
+
+### 5.25 旧帧退场 · 第 4 步（完成/提问通知与对话排序目标改吃行帧）
+
+- **通知 / 音效 / TTS**（`use-app-notifications-tts`）：`diffStreamingCues` 的会话摘要改由 `sessionRows` 行构造（`id = rowId`、`activity.streaming/pending`、`badges.error`、`isSubagent = !persisted && 有父`）；完成未读标记与后台任务通知的 `sessionId` / `sessionFile` 取行的 `key.id` / `address`；提问通知循环改扫行的 `activity.question` / `activity.questionId`；依赖从 `chat.conversations` 换成 `chat.sessionRows`。
+- **对话排序目标**：`session-rows-split.ts` 新增 `conversationOrderTargets` / `findSessionRow` / `findSessionRowBySessionId`；`send.ts`（prompt / terminal_cli_paste）与 `frames/session.ts`（新对话首帧 / native CLI 提交）的 `recordUserPrompt` 不再传旧 `conversations`，改传由行折算的目标列表（父子边折算成父行 `rowId`）。
+- **测试**：`session-rows-split.test.ts` +2（排序目标折算、按 rowId / sessionId 查找）。
+- **剩余旧帧读点**：`projects`（项目列表/名称/沙盒：`use-chat`、`AppModals`、`use-workspace-navigation`、`BarItem`、`useSidebarLayout` 项目改名）、`session-cache` 的会话/对话缓存预填、`elsewhere` 列表（仍在 `conversations` 帧）。
+
+**验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（105 文件 / 514 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v75，无协议改动）。

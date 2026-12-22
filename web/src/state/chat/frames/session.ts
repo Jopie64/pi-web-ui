@@ -10,6 +10,12 @@ import type { ServerMessage } from "../../../types";
 import { setAppGlobals } from "../../../app-globals";
 import { receiveCompactedMessages } from "../../../compacted-history-state";
 import { loadConversationOrderFromServer, recordUserPrompt } from "../../../conversation-order";
+import { rowId } from "../../../features/sidebar/session-row-view";
+import {
+	conversationOrderTargets,
+	findSessionRow,
+	findSessionRowBySessionId,
+} from "../../../features/sidebar/session-rows-split";
 import { earlierPageNeedsResync } from "../../../history-window";
 import { isMobileRuntime } from "../../../mobile-runtime";
 import { handleNativeCliEvent } from "../../../native-cli-events";
@@ -112,7 +118,7 @@ export const sessionFrames: FrameHandlerMap = {
 			const current = chatApi.current.chat;
 			recordUserPrompt(
 				{ ...msg.state, engine: current.engine },
-				current.conversations,
+				conversationOrderTargets(current.sessionRows),
 				`new-chat:${msg.state.conversationId}`,
 			);
 		}
@@ -180,19 +186,19 @@ export const sessionFrames: FrameHandlerMap = {
 	native_cli_prompt_submitted: (ctx, msg) => {
 		const { chatApi } = ctx;
 		const current = chatApi.current.chat;
-		const conversation = current.conversations.find(
-			(c) => c.id === msg.conversationId || c.sessionId === msg.sessionId,
-		);
-		if (conversation) {
+		const row =
+			findSessionRow(current.sessionRows, msg.conversationId) ??
+			findSessionRowBySessionId(current.sessionRows, msg.sessionId);
+		if (row) {
 			recordUserPrompt(
 				{
 					engine: current.engine,
-					cwd: conversation.cwd,
-					conversationId: conversation.id,
+					cwd: row.project,
+					conversationId: rowId(row),
 					sessionId: msg.sessionId,
-					sessionFile: conversation.sessionFile,
+					...(row.address ? { sessionFile: row.address } : {}),
 				},
-				current.conversations,
+				conversationOrderTargets(current.sessionRows),
 				msg.eventId,
 			);
 		}

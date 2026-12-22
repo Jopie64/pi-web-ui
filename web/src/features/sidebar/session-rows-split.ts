@@ -8,7 +8,9 @@
  * - 不再生成 `ConversationSummary` / `SessionSummary`：行组件直接吃 `SessionRow`。
  */
 import type { SessionRow, SessionRowsFrame } from "../../types";
+import type { ConversationOrderTarget } from "../../conversation-order";
 import { sessionKeyId } from "../../../../shared/session";
+import { rowId } from "./session-row-view";
 
 export interface SplitSessionRows {
 	/** 运行行（驻留中：当前对话、在跑、持有租约）。 */
@@ -65,4 +67,49 @@ export function sessionRowsHasMoreByProject(
 		out[key] = true;
 	}
 	return out;
+}
+
+/** 会话行 → 对话排序目标（`recordUserPrompt` 的输入）：身份/父子边/创作时间全从行来，不再读旧 `conversations`。 */
+export function conversationOrderTargets(
+	framesByProject: Record<string, SessionRowsFrame> | undefined,
+): Array<ConversationOrderTarget & { cwd: string }> {
+	const rows = allSessionRows(framesByProject);
+	const idByKey = new Map(rows.map((row) => [`${row.key.engine}:${row.key.id}`.toLowerCase(), rowId(row)]));
+	return rows.map((row) => ({
+		id: rowId(row),
+		cwd: row.project,
+		sessionId: row.key.id,
+		...((row.address ?? "") && row.address !== row.key.id ? { sessionFile: row.address } : {}),
+		...(row.lineage?.parent
+			? {
+					parentId:
+						idByKey.get(`${row.lineage.parent.engine}:${row.lineage.parent.id}`.toLowerCase()) ?? row.lineage.parent.id,
+				}
+			: {}),
+		pinned: row.pinned,
+		modified: row.modified,
+		...(row.editedAt !== undefined ? { editedAt: row.editedAt } : {}),
+	}));
+}
+
+/** 按对话 id（`rowId`）或会话 id（`key.id`，大小写不敏感）在行帧里找一行。 */
+export function findSessionRow(
+	framesByProject: Record<string, SessionRowsFrame> | undefined,
+	id: string | undefined,
+): SessionRow | undefined {
+	if (!id) return undefined;
+	const target = id.trim().toLowerCase();
+	return allSessionRows(framesByProject).find(
+		(row) => rowId(row).toLowerCase() === target || row.key.id.toLowerCase() === target,
+	);
+}
+
+/** 按会话 id（转录 uuid / 通用会话 id）找一行（不看句柄 id）。 */
+export function findSessionRowBySessionId(
+	framesByProject: Record<string, SessionRowsFrame> | undefined,
+	sessionId: string | undefined,
+): SessionRow | undefined {
+	if (!sessionId) return undefined;
+	const target = sessionId.trim().toLowerCase();
+	return allSessionRows(framesByProject).find((row) => row.key.id.toLowerCase() === target);
 }

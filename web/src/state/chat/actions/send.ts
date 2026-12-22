@@ -6,7 +6,8 @@ import type { QuestionSource } from "../../../pending-question";
 import { attachIntentCwd, noteSent, type PendingCwd } from "../../../pending-workspace";
 import { clearConversationUnread } from "../../../unread-conversations";
 import { normalizeSessionPathKey } from "../session-cache";
-import { rowAddress } from "../../../features/sidebar/session-row-view";
+import { rowAddress, rowId } from "../../../features/sidebar/session-row-view";
+import { conversationOrderTargets, findSessionRow } from "../../../features/sidebar/session-rows-split";
 import type { ClientMessage } from "../../../types";
 import type { NavigationOps } from "../navigation-ops/ops";
 import { clearCachedProject, markProjectRemoved, unmarkProjectRemoved } from "../project-removal";
@@ -252,16 +253,21 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 		if (msg.type === "prompt") {
 			if (context?.userInitiated && (msg.text.trim() || msg.attachments?.length)) {
 				const targetId = msg.targetConversationId || curState?.conversationId;
-				const target = targetId
-					? currentChat.conversations.find((c) => c.id === targetId || c.sessionId === targetId)
-					: null;
+				const orderTargets = conversationOrderTargets(currentChat.sessionRows);
+				const target = findSessionRow(currentChat.sessionRows, targetId);
 				if (target) {
 					recordUserPrompt(
-						{ ...target, engine: currentChat.engine, conversationId: target.id },
-						currentChat.conversations,
+						{
+							engine: currentChat.engine,
+							cwd: target.project,
+							conversationId: rowId(target),
+							sessionId: target.key.id,
+							...(target.address ? { sessionFile: target.address } : {}),
+						},
+						orderTargets,
 					);
 				} else if (curState && targetId === curState.conversationId) {
-					recordUserPrompt({ ...curState, engine: currentChat.engine }, currentChat.conversations);
+					recordUserPrompt({ ...curState, engine: currentChat.engine }, orderTargets);
 				}
 			}
 			dispatch({
@@ -275,16 +281,21 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 		} else if (msg.type === "terminal_cli_paste") {
 			if (msg.data?.trim() || msg.attachments?.length) {
 				const targetId = msg.conversationId || curState?.conversationId;
-				const target = targetId
-					? currentChat.conversations.find((c) => c.id === targetId || c.sessionId === targetId)
-					: null;
+				const orderTargets = conversationOrderTargets(currentChat.sessionRows);
+				const target = findSessionRow(currentChat.sessionRows, targetId);
 				if (target) {
 					recordUserPrompt(
-						{ ...target, engine: currentChat.engine, conversationId: target.id },
-						currentChat.conversations,
+						{
+							engine: currentChat.engine,
+							cwd: target.project,
+							conversationId: rowId(target),
+							sessionId: target.key.id,
+							...(target.address ? { sessionFile: target.address } : {}),
+						},
+						orderTargets,
 					);
 				} else if (curState && targetId === curState.conversationId) {
-					recordUserPrompt({ ...curState, engine: currentChat.engine }, currentChat.conversations);
+					recordUserPrompt({ ...curState, engine: currentChat.engine }, orderTargets);
 				}
 			}
 		} else if (msg.type === "queue_remove") {

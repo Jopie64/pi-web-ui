@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { sessionKeyOf } from "../../../../shared/session";
 import type { SessionRow, SessionRowsFrame } from "../../types";
-import { sessionRowsHasMoreByProject, splitSessionRows } from "./session-rows-split";
+import {
+	conversationOrderTargets,
+	findSessionRow,
+	findSessionRowBySessionId,
+	sessionRowsHasMoreByProject,
+	splitSessionRows,
+} from "./session-rows-split";
 
 function row(engine: "pi" | "codex", id: string, over: Partial<SessionRow> = {}): SessionRow {
 	return {
@@ -49,5 +55,39 @@ describe("sessionRowsHasMoreByProject（分页下界只认行帧）", () => {
 		};
 		expect(sessionRowsHasMoreByProject(frames, norm)).toEqual({ [norm("/proj/a/")]: true });
 		expect(sessionRowsHasMoreByProject(undefined, norm)).toEqual({});
+	});
+});
+
+describe("conversationOrderTargets / findSessionRow（排序目标与行查找来自行帧）", () => {
+	it("排序目标从行来：rowId 作对话 id、key.id 作 sessionId、pi 才有 sessionFile、父子边折算成父行 rowId", () => {
+		const parent = row("pi", "u-parent", { project: "/proj/a", editedAt: 100 });
+		const child = row("pi", "u-child", {
+			project: "/proj/a",
+			lineage: { parent: { engine: "pi", id: "u-parent" }, depth: 1, childCount: 0 },
+			address: "/s/child.jsonl",
+		});
+		const resident = row("pi", "u-parent", { project: "/proj/a", resident: true, handleId: "c-7" });
+		const codex = row("codex", "conv-9", { project: "/proj/b" });
+		const targets = conversationOrderTargets({
+			"/proj/a": { rows: [resident, child] },
+			"/proj/b": { rows: [codex] },
+		});
+		const byId = new Map(targets.map((t) => [`${t.id}`, t]));
+		expect(byId.get("c-7")).toMatchObject({ cwd: "/proj/a", sessionId: "u-parent", editedAt: 100 });
+		expect(byId.get("c-7")?.sessionFile).toBeUndefined();
+		expect(byId.get("u-child")).toMatchObject({ sessionId: "u-child", sessionFile: "/s/child.jsonl", parentId: "c-7" });
+		expect(byId.get("conv-9")).toMatchObject({ cwd: "/proj/b", sessionId: "conv-9" });
+		expect(byId.get("conv-9")?.sessionFile).toBeUndefined();
+		expect(parent.title).toBe("u-parent");
+	});
+
+	it("findSessionRow 认 rowId 与 key.id（大小写不敏感）；findSessionRowBySessionId 不认句柄 id", () => {
+		const resident = row("pi", "ABC-uuid", { resident: true, handleId: "c-3" });
+		const frames = { "/proj/a": { rows: [resident] } };
+		expect(findSessionRow(frames, "c-3")?.key.id).toBe("ABC-uuid");
+		expect(findSessionRow(frames, "abc-uuid")?.key.id).toBe("ABC-uuid");
+		expect(findSessionRowBySessionId(frames, "ABC-uuid")?.key.id).toBe("ABC-uuid");
+		expect(findSessionRowBySessionId(frames, "c-3")).toBeUndefined();
+		expect(findSessionRow(undefined, "x")).toBeUndefined();
 	});
 });
