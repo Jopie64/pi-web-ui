@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sessionKeyOf } from "../../../../shared/session";
-import type { SessionRow } from "../../types";
+import type { SessionRow, SessionSummary } from "../../types";
 import { bridgeSessionRows, conversationFromRow, handleIdOf, sessionSummaryFromRow } from "./session-rows-bridge";
 
 function row(id: string, over: Partial<SessionRow> = {}): SessionRow {
@@ -88,6 +88,12 @@ describe("session-rows-bridge（flag 后的数据源桥）", () => {
 		const child = bridged.conversations.find((c) => c.id === "c-2")!;
 		expect(child.parentId).toBe("c-1");
 		expect(child.subagentChild).toBe(true);
+	});
+
+	it("原生 CLI 配置透传到历史行（旧组件按它画 CLI 相位）", () => {
+		const nativeCli = { preset: "claude" } as unknown as SessionSummary["nativeCli"];
+		const s = sessionSummaryFromRow(row("cli-1", { badges: { nativeCli } }));
+		expect(s.nativeCli).toEqual(nativeCli);
 	});
 
 	it("运行态与提问透传到打开行", () => {

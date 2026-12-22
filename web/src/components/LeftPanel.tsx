@@ -221,10 +221,19 @@ export const LeftPanel = memo(function LeftPanel({
 	// 会话行数据源（P1b-2 第 2 步，flag 默认关）：开 = 用 `session_rows` 帧（一条会话一行）桥接成旧两族；
 	// 关 = 老的两条帧。切换只换数据源，行组件与模型不动（P2 再换）。
 	const useSessionRowsSource = sessionRowsFlagEnabled();
-	const bridgedSessionRows = useMemo(
-		() => (useSessionRowsSource && sessionRows ? bridgeSessionRows(sessionRows, normalizeSessionPathKey) : null),
-		[useSessionRowsSource, sessionRows],
-	);
+	const bridgedSessionRows = useMemo(() => {
+		if (!useSessionRowsSource || !sessionRows) return null;
+		const bridged = bridgeSessionRows(sessionRows, normalizeSessionPathKey);
+		// 过渡期：原生 CLI 行的**实时相位**（`nativeCli` 投影）还在旧 `conversations` 帧里 → flag 期间从那边借。
+		const nativeCliById = new Map(conversations.map((c) => [c.id, c.nativeCli]));
+		return {
+			...bridged,
+			conversations: bridged.conversations.map((c) => {
+				const nativeCli = nativeCliById.get(c.id);
+				return nativeCli ? { ...c, nativeCli } : c;
+			}),
+		};
+	}, [useSessionRowsSource, sessionRows, conversations]);
 	const treeConversations = bridgedSessionRows ? bridgedSessionRows.conversations : conversations;
 	const treeProjectSessions = bridgedSessionRows ? bridgedSessionRows.projectSessions : projectSessions;
 	const treeSessions = bridgedSessionRows ? [] : sessions;

@@ -164,19 +164,16 @@ describe("pi 影子会话行（P0/P1a）", () => {
 		expect(row.activity).toEqual({ streaming: true, pending: true, question: "" });
 	});
 
-	it("原生 CLI 会话带 nativeCli 徽标", () => {
+	it("原生 CLI 会话带整份 nativeCli 配置（不是布尔）", () => {
 		const { transport, sent } = transportOf();
+		const nativeCli = { preset: "claude" } as unknown as HistoryEntry["nativeCli"];
 		emitPiShadowSessionRows({
 			transport,
 			cwd: PROJECT,
-			entries: [
-				entry(UUID_A, {
-					nativeCli: { engine: "claude", command: "claude", args: [] } as unknown as HistoryEntry["nativeCli"],
-				}),
-			],
+			entries: [entry(UUID_A, { nativeCli })],
 			facts: [],
 		});
-		expect(rowsOf(sent).rows[0].badges).toEqual({ nativeCli: true });
+		expect(rowsOf(sent).rows[0].badges).toEqual({ nativeCli });
 	});
 
 	it("通道已关 → 一帧都不发", () => {

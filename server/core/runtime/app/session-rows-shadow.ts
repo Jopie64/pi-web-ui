@@ -73,7 +73,7 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 				? {
 						badges: {
 							...(entry.channel ? { channel: entry.channel } : {}),
-							...(entry.nativeCli ? { nativeCli: true } : {}),
+							...(entry.nativeCli ? { nativeCli: entry.nativeCli } : {}),
 						},
 					}
 				: {}),

@@ -7,9 +7,6 @@
  * - 其余 → 历史行（`SessionSummary`，`path` 用 `address ?? key.id`）。
  *
  * 与旧模型的关键差别：**同一条会话只会落在其中一族**（旧模型是两条帧各发一遍再靠 `rowKind` 去重）。
- * 已知取舍：`badges.nativeCli` 是布尔，而旧 `SessionSummary.nativeCli` 要整份配置 → 这里**不映射**，
- * 即 flag 打开时原生 CLI 行暂时没有 CLI 徽标（P2 直接读 `badges` 就没了）。
- *
  * P2 删掉旧行组件后，本文件一起删。
  */
 import type { ConversationSummary, SessionRow, SessionSummary } from "../../types";
@@ -78,6 +75,7 @@ export function sessionSummaryFromRow(row: SessionRow): SessionSummary {
 			: {}),
 		...(row.lineage?.childCount ? { subagentChildCount: row.lineage.childCount } : {}),
 		...(row.badges?.channel ? { channel: row.badges.channel } : {}),
+		...(row.badges?.nativeCli ? { nativeCli: row.badges.nativeCli } : {}),
 	};
 }
 

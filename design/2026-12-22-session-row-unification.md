@@ -252,6 +252,7 @@ export interface SessionRow {
 	editedAt?: number; // 用户创作时间：排序唯一键（R5）
 	pinned: boolean;
 	address?: string; // 引擎存储里的地址（pi = 转录文件路径）；不是身份，只给要真地址的 UI 用
+	handleId?: string; // 驻留句柄 id（pi = 对话 id c-N）；过渡字段，P2 删
 	persisted: boolean; // 盘上有转录；false = 纯内存草稿 / 一次性子代理
 	resident: boolean; // 在内存里（服务端淘汰 / 租约用；不下发成「打开」徽标，见 §2.8）
 	activity: {
@@ -599,7 +600,7 @@ Row 组件 (props: SessionRow)
 - `LeftPanel`：flag 开 → `bridgeSessionRows(sessionRows, normalizeSessionPathKey)` 得到 `conversations` / `projectSessions`，喂给**同一个** `buildProjectTreeModel`（行组件与模型不动）；flag 关 → 原样走旧两帧。
 - `WorkspaceShell` → `LeftPanelProps.sessionRows`：把 `chat.sessionRows`（P1a 已落状态）接进左栏。
 
-**已知取舍（flag 期间）**：`badges.nativeCli` 是布尔、旧 `SessionSummary.nativeCli` 要整份配置 → 桥不映射，flag 开时原生 CLI 行暂时没有 CLI 徽标（P2 直接读 `badges`）。
+**原生 CLI（已补齐）**：`badges.nativeCli` 改成**整份 `NativeCliConfig`**（不是布尔）→ 桥直通 `SessionSummary.nativeCli`；驻留 CLI 行的**实时相位**（`NativeCliConversation`）还在旧 `conversations` 帧里，flag 期间由 `LeftPanel` 按 id 借过来。
 
 **验收**：`npm run typecheck` + 全量 `npx vitest run`（99 文件 / 467 用例）+ `npm run lint` + `npm run check:protocol` 通过；桥单测 6 例（`session-rows-bridge.test.ts`）。
 
