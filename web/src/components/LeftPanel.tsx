@@ -219,19 +219,10 @@ export const LeftPanel = memo(function LeftPanel({
 
 	// 侧栏行数据源：`session_rows`（一条会话一行）→ 桥接成行组件吃的旧形状。
 	// 老的两条帧（`conversations` / `sessions`）不再出行（P2 删掉了 `ownsOpenRow` / `claimed` / 并集计数）。
-	const bridgedSessionRows = useMemo(() => {
-		if (!sessionRows) return null;
-		const bridged = bridgeSessionRows(sessionRows, normalizeSessionPathKey);
-		// 过渡期：原生 CLI 行的**实时相位**（`nativeCli` 投影）还在旧 `conversations` 帧里 → 从那边借。
-		const nativeCliById = new Map(conversations.map((c) => [c.id, c.nativeCli]));
-		return {
-			...bridged,
-			conversations: bridged.conversations.map((c) => {
-				const nativeCli = nativeCliById.get(c.id);
-				return nativeCli ? { ...c, nativeCli } : c;
-			}),
-		};
-	}, [sessionRows, conversations]);
+	const bridgedSessionRows = useMemo(
+		() => (sessionRows ? bridgeSessionRows(sessionRows, normalizeSessionPathKey) : null),
+		[sessionRows],
+	);
 	const treeConversations = bridgedSessionRows?.conversations ?? [];
 	const treeProjectSessions = bridgedSessionRows?.projectSessions;
 	const treeSessions: SessionSummary[] = [];

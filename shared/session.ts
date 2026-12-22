@@ -9,7 +9,7 @@
  * 因此这里**没有** `rowKind`，也**没有** `hasHistoryRow` / `forceOpen` / `loaded`。
  */
 import type { EngineId } from "./protocol.js";
-import type { NativeCliConfig } from "./protocol-native-cli.js";
+import type { NativeCliConfig, NativeCliConversation } from "./protocol-native-cli.js";
 
 /** 会话的稳定身份：`engine` + 引擎内的稳定 id（pi = 转录 uuid；universal = 对话 id）。 */
 export interface SessionKey {
@@ -40,6 +40,8 @@ export interface SessionBadges {
 	channel?: string;
 	/** 原生 CLI 会话的启动配置（旧 `SessionSummary.nativeCli` 同一份）：行要按它画 CLI 相位 / 终端。 */
 	nativeCli?: NativeCliConfig;
+	/** 驻留 CLI 会话的**实时相位**（终端 id / 状态；旧 `ConversationSummary.nativeCli` 同一份）。 */
+	nativeCliLive?: NativeCliConversation;
 	readOnly?: boolean;
 	/** 子代理的预设名（旧 `ConversationSummary.agentPreset`；通用引擎 = `subagentType`）。 */
 	agentPreset?: string;

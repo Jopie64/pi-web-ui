@@ -191,6 +191,22 @@ describe("pi 影子会话行（P0/P1a）", () => {
 		expect(rows.find((r) => r.key.id === "c-9")!.badges).toEqual({ botId: "bot-2", botName: "另一个" });
 	});
 
+	it("驻留 CLI 会话带实时相位（badges.nativeCliLive）", () => {
+		const { transport, sent } = transportOf();
+		const live = {
+			config: { preset: "claude" },
+			terminalId: "term-1",
+			status: "running",
+		} as unknown as ConversationFrameFact["nativeCli"];
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [entry(UUID_A)],
+			facts: [fact("c-1", { sessionId: UUID_A, nativeCli: live })],
+		});
+		expect(rowsOf(sent).rows[0].badges?.nativeCliLive).toEqual(live);
+	});
+
 	it("通道已关 → 一帧都不发", () => {
 		const { transport, sent } = transportOf(true);
 		emitPiShadowSessionRows({ transport, cwd: PROJECT, entries: [entry(UUID_A)], facts: [] });

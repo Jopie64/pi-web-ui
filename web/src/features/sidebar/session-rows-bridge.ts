@@ -53,6 +53,7 @@ export function conversationFromRow(
 			: {}),
 		...(!row.persisted ? { isEphemeral: true } : {}),
 		...(row.badges?.channel ? { channel: row.badges.channel } : {}),
+		...(row.badges?.nativeCliLive ? { nativeCli: row.badges.nativeCliLive } : {}),
 		...(row.badges?.readOnly ? { readOnly: true } : {}),
 		...(row.badges?.agentPreset ? { agentPreset: row.badges.agentPreset } : {}),
 		...(row.badges?.error ? { error: row.badges.error } : {}),

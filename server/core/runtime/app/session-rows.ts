@@ -64,10 +64,12 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 		const parent = entryParent(entry);
 		const handleId = handleBySessionId.get(entry.id);
 		const fact = factBySessionId.get(entry.id);
-		const botBadges =
-			fact?.botId || fact?.botName
-				? { ...(fact.botId ? { botId: fact.botId } : {}), ...(fact.botName ? { botName: fact.botName } : {}) }
-				: undefined;
+		const factBadges = {
+			...(fact?.botId ? { botId: fact.botId } : {}),
+			...(fact?.botName ? { botName: fact.botName } : {}),
+			...(fact?.nativeCli ? { nativeCliLive: fact.nativeCli } : {}),
+		};
+		const botBadges = Object.keys(factBadges).length > 0 ? factBadges : undefined;
 		return {
 			key: keyOf(entry.id),
 			project: entry.cwd || project,
@@ -120,11 +122,12 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 				messageCount: fact.messageCount,
 				modified: fact.updatedAt ?? 0,
 				...(fact.sessionFile ? { address: fact.sessionFile } : {}),
-				...(fact.botId || fact.botName
+				...(fact.botId || fact.botName || fact.nativeCli
 					? {
 							badges: {
 								...(fact.botId ? { botId: fact.botId } : {}),
 								...(fact.botName ? { botName: fact.botName } : {}),
+								...(fact.nativeCli ? { nativeCliLive: fact.nativeCli } : {}),
 							},
 						}
 					: {}),

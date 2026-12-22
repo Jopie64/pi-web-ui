@@ -109,6 +109,12 @@ describe("session-rows-bridge（flag 后的数据源桥）", () => {
 		expect(conv.readOnly).toBe(true);
 	});
 
+	it("CLI 实时相位（badges.nativeCliLive）透传到打开行的 nativeCli", () => {
+		const live = { config: { preset: "claude" }, terminalId: "term-1", status: "running" } as never;
+		const conv = conversationFromRow(row("cli-live", { resident: true, badges: { nativeCliLive: live } }));
+		expect(conv.nativeCli).toEqual(live);
+	});
+
 	it("运行态与提问透传到打开行", () => {
 		const conv = conversationFromRow(
 			row("a", { resident: true, activity: { streaming: true, pending: true, question: "要继续吗？" } }),
