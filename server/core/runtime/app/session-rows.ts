@@ -9,6 +9,7 @@
  * （`c-N`）。父子边来自转录里的 `keel/subagent-link`（`subagentParentSessionId` / 文件名推导）。
  */
 import type { TransportPort } from "../contracts/ports.js";
+import type { ElsewhereRunning } from "../../../../shared/protocol.js";
 import { type SessionKey, sessionKeyOf } from "../../../../shared/session.js";
 import { ResidencyRegistry } from "../../../residency.js";
 import { emitSessionFrame } from "../../../session-frame.js";
@@ -41,6 +42,10 @@ export interface PiShadowSessionRowsInput {
 	isPinned?: (cwd: string, sessionFile: string) => boolean;
 	/** 还有没发出来的历史行（被扫描 `limit` 截过；与旧 `sessions` 帧的 `hasMore` 同源）。 */
 	hasMore?: boolean;
+	/** 跨端运行列表（别的客户端 / 离线席位正在跑的对话）。 */
+	elsewhere?: readonly ElsewhereRunning[];
+	/** 活动对话 id（本席位当前对话）。 */
+	activeId?: string;
 }
 
 function entryParent(entry: HistoryEntry): string | undefined {
@@ -152,6 +157,8 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 			index,
 			residency,
 			...(input.hasMore ? { hasMore: true } : {}),
+			...(input.elsewhere !== undefined ? { elsewhere: [...input.elsewhere] } : {}),
+			...(input.activeId !== undefined ? { activeId: input.activeId } : {}),
 			activity: (key) => {
 				const fact = factById.get(key.id);
 				if (!fact) return {};

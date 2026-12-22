@@ -3,4 +3,5 @@
 // 73：删 `SessionSummary.subagentChildCount`（血缘计数收成 `SessionRow.lineage.childCount` 一个）。
 // 74：`session_rows` 帧带 `hasMore`（分页下界，替代旧 `sessions` 帧的同名字段）。
 // 75：`SessionActivity` 带 `questionId`（待答提问身份，侧栏横幅不再读旧 `conversations` 帧）。
-export const PROTOCOL_VERSION = 75;
+// 76：`session_rows` 帧带 `elsewhere` 与 `activeId`（跨端运行列表与活动对话身份并入行帧）。
+export const PROTOCOL_VERSION = 76;

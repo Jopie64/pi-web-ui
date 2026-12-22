@@ -261,7 +261,10 @@ export class MultiEngineBroker {
 			return;
 		}
 		if (msg.type === "session_rows") {
-			this.frames.recordSessionRows(engine, msg.project, msg.rows, msg.hasMore);
+			this.frames.recordSessionRows(engine, msg.project, msg.rows, msg.hasMore, {
+				...(msg.elsewhere !== undefined ? { elsewhere: msg.elsewhere } : {}),
+				...(msg.activeId !== undefined ? { activeId: msg.activeId } : {}),
+			});
 			this.emitMergedSessionRows(msg.project);
 			return;
 		}
@@ -316,7 +319,10 @@ export class MultiEngineBroker {
 
 	/** 把某项目的跨引擎会话行合并后发给客户端（`session_rows` 唯一出口；旧 `sessions` 合并走 `emitMergedSessions`）。 */
 	private emitMergedSessionRows(project: string): void {
-		const merged = this.frames.mergedSessionRows(project);
+		const merged = this.frames.mergedSessionRows(project, {
+			activeEngine: this.activeEngine,
+			cliOverlay: this.cliOverlayActive,
+		});
 		if (!merged) return;
 		this.options.send({ type: "session_rows", ...merged });
 	}

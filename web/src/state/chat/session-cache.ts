@@ -1,7 +1,7 @@
 import { withToken } from "../../auth-token";
 import { appWsUrl } from "../../base-url";
 import { normalizeSessionPathKey } from "../../path-key";
-import type { ConversationSummary, ElsewhereRunning, SessionSummary } from "../../types";
+import type { SessionSummary } from "../../types";
 import { readLastCwd } from "./client-id";
 
 export { normalizeSessionPathKey };
@@ -200,42 +200,6 @@ export function clearCachedSessionsForProject(cwd: string): void {
 				localStorage.removeItem(k);
 			}
 		}
-	} catch {}
-}
-
-const RECENT_CONVERSATIONS_KEY = "pi-web-recent-conversations:v1";
-
-export interface CachedConversationsSnapshot {
-	conversations: ConversationSummary[];
-	elsewhere: ElsewhereRunning[];
-	activeConversationId: string;
-}
-
-export function readCachedConversations(): CachedConversationsSnapshot {
-	try {
-		const raw = localStorage.getItem(RECENT_CONVERSATIONS_KEY);
-		if (!raw) return { conversations: [], elsewhere: [], activeConversationId: "" };
-		const parsed = JSON.parse(raw) as Partial<CachedConversationsSnapshot>;
-		return {
-			conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
-			elsewhere: Array.isArray(parsed.elsewhere) ? parsed.elsewhere : [],
-			activeConversationId: typeof parsed.activeConversationId === "string" ? parsed.activeConversationId : "",
-		};
-	} catch {
-		return { conversations: [], elsewhere: [], activeConversationId: "" };
-	}
-}
-
-export function writeCachedConversations(snapshot: CachedConversationsSnapshot): void {
-	try {
-		localStorage.setItem(
-			RECENT_CONVERSATIONS_KEY,
-			JSON.stringify({
-				conversations: snapshot.conversations.slice(0, 100),
-				elsewhere: snapshot.elsewhere.slice(0, 50),
-				activeConversationId: snapshot.activeConversationId,
-			}),
-		);
 	} catch {}
 }
 

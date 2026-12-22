@@ -22,6 +22,8 @@ interface HostOptions {
 	memory?: UniversalConversation[];
 	crossProject?: UniversalConversation[];
 	streaming?: string[];
+	elsewhere?: Array<{ owner: string; convId?: string }>;
+	activeId?: string;
 	questions?: Array<{ conversationId: string; id: string; questions: Array<{ question?: string }> }>;
 }
 
@@ -38,6 +40,8 @@ function hostOf(options: HostOptions): { host: SessionListHost; sent: ServerMess
 		lang: () => "zh",
 		sessionListLimits: () => limits,
 		listSubagentConversationsAcrossProjects: () => options.crossProject ?? [],
+		elsewhere: () => options.elsewhere ?? [],
+		activeConversationId: () => options.activeId ?? "",
 		send: (m: ServerMessage) => {
 			sent.push(m);
 		},
@@ -148,6 +152,18 @@ describe("通用引擎影子会话行（P1b-1 常发）", () => {
 });
 
 describe("通用引擎会话行 · 目标项目 / hasMore（旧 sessions 帧退场）", () => {
+	it("行帧带本席位的 elsewhere 与 activeId", () => {
+		const { host, sent } = hostOf({
+			disk: [conv("a")],
+			elsewhere: [{ owner: "other-client", convId: "a" }],
+			activeId: "a",
+		});
+		emitUniversalShadowSessionRows(host, "codex");
+		const frame = rowsOf(sent);
+		expect(frame.activeId).toBe("a");
+		expect(frame.elsewhere).toEqual([{ owner: "other-client", convId: "a" }]);
+	});
+
 	it("按目标项目出帧：只认该项目的内存对话，hasMore 透传", () => {
 		const other = "/proj/beta";
 		const { host, sent } = hostOf({

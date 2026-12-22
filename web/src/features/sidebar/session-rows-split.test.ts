@@ -60,13 +60,12 @@ describe("sessionRowsHasMoreByProject（分页下界只认行帧）", () => {
 
 describe("conversationOrderTargets / findSessionRow（排序目标与行查找来自行帧）", () => {
 	it("排序目标从行来：rowId 作对话 id、key.id 作 sessionId、pi 才有 sessionFile、父子边折算成父行 rowId", () => {
-		const parent = row("pi", "u-parent", { project: "/proj/a", editedAt: 100 });
 		const child = row("pi", "u-child", {
 			project: "/proj/a",
 			lineage: { parent: { engine: "pi", id: "u-parent" }, depth: 1, childCount: 0 },
 			address: "/s/child.jsonl",
 		});
-		const resident = row("pi", "u-parent", { project: "/proj/a", resident: true, handleId: "c-7" });
+		const resident = row("pi", "u-parent", { project: "/proj/a", resident: true, handleId: "c-7", editedAt: 100 });
 		const codex = row("codex", "conv-9", { project: "/proj/b" });
 		const targets = conversationOrderTargets({
 			"/proj/a": { rows: [resident, child] },
@@ -78,7 +77,6 @@ describe("conversationOrderTargets / findSessionRow（排序目标与行查找�
 		expect(byId.get("u-child")).toMatchObject({ sessionId: "u-child", sessionFile: "/s/child.jsonl", parentId: "c-7" });
 		expect(byId.get("conv-9")).toMatchObject({ cwd: "/proj/b", sessionId: "conv-9" });
 		expect(byId.get("conv-9")?.sessionFile).toBeUndefined();
-		expect(parent.title).toBe("u-parent");
 	});
 
 	it("findSessionRow 认 rowId 与 key.id（大小写不敏感）；findSessionRowBySessionId 不认句柄 id", () => {

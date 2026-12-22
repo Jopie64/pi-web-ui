@@ -353,6 +353,28 @@ describe("SessionFrameView · 会话行（session_rows 跨引擎聚合）", () =
 		expect(view.mergedSessionRows("/p1")).toBeUndefined();
 	});
 
+	it("行帧同时带跨引擎 elsewhere（打引擎标）与 activeId（CLI 覆盖期取 pi）", () => {
+		const view = new SessionFrameView(["pi", "codex"]);
+		const w = (owner: string) => ({ owner, convId: owner }) as never;
+		view.recordSessionRows("pi", "/repo/app", [row("pi", "p1")], undefined, {
+			elsewhere: [w("o1")],
+			activeId: "c-1",
+		});
+		view.recordSessionRows("codex", "/repo/app", [row("codex", "c1")], undefined, {
+			elsewhere: [w("o2")],
+			activeId: "conv-2",
+		});
+		const plain = view.mergedSessionRows("/repo/app", { activeEngine: "codex", cliOverlay: false })!;
+		expect(plain.activeId).toBe("conv-2");
+		expect((plain.elsewhere as Array<{ owner: string; engine?: string }>).map((x) => `${x.engine}:${x.owner}`)).toEqual(
+			["pi:o1", "codex:o2"],
+		);
+		const overlay = view.mergedSessionRows("/repo/app", { activeEngine: "codex", cliOverlay: true })!;
+		expect(overlay.activeId).toBe("c-1");
+		// 无 overlay 参数（旧调用口径）时 activeId 为空、elsewhere 仍合并
+		expect(view.mergedSessionRows("/repo/app")?.activeId).toBe("");
+	});
+
 	it("clear 清掉行帧缓存", () => {
 		const view = new SessionFrameView(["pi"]);
 		view.recordSessionRows("pi", "/p1", [row("pi", "p1")]);

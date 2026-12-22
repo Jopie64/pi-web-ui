@@ -189,7 +189,7 @@ export interface ChatState {
 	sessions: SessionSummary[];
 	/** 会话行（`session_rows` 帧，按项目归一化键存）：一条会话一行 + 分页下界。 */
 	sessionRows?: Record<string, SessionRowsFrame>;
-	conversations: ConversationSummary[];
+	/** 跨端运行列表（别的客户端 / 离线席位在跑的对话；来源 `session_rows` 帧）。 */
 	elsewhere: ElsewhereRunning[];
 	activeConversationId: string;
 	projects: ProjectSummary[];
@@ -445,7 +445,14 @@ export type Action =
 	| { type: "engines_status"; engines: EngineStatus[] }
 	| { type: "sessions"; sessions: SessionSummary[]; cwd?: string; hasMore?: boolean; partial?: boolean }
 	| { type: "session_patched"; cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }
-	| { type: "session_rows"; project: string; rows: SessionRow[]; hasMore?: boolean }
+	| {
+			type: "session_rows";
+			project: string;
+			rows: SessionRow[];
+			hasMore?: boolean;
+			elsewhere?: ElsewhereRunning[];
+			activeId?: string;
+	  }
 	| {
 			type: "conversations";
 			conversations: ConversationSummary[];

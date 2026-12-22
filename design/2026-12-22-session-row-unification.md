@@ -807,3 +807,18 @@ P3 的 idle LRU 之前只在通用引擎席位落地（`server/universal/residen
 - **剩余旧帧读点**：`projects`（项目列表/名称/沙盒：`use-chat`、`AppModals`、`use-workspace-navigation`、`BarItem`、`useSidebarLayout` 项目改名）、`session-cache` 的会话/对话缓存预填、`elsewhere` 列表（仍在 `conversations` 帧）。
 
 **验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（105 文件 / 514 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v75，无协议改动）。
+
+### 5.26 旧帧退场 · 第 5 步（`elsewhere` / 活动对话 id 并入行帧，web 不再状态化 `conversations`）
+
+- **协议**：`session_rows` 帧增加 `elsewhere?: ElsewhereRunning[]` 与 `activeId?: string`（`PROTOCOL_VERSION` 75 → 76，重生成 desktop 期望）。
+- **引擎侧**：`emitSessionFrame` 透传两个字段；pi `host-frames.pushSessionsFor` 传 `runtime.options.elsewhere?.()` 与 `runtime.activeConversationId()`；通用引擎 `emitUniversalShadowSessionRows` 传 `host.elsewhere()` 与 `host.activeConversationId()`。
+- **broker 合并**：`SessionFrameView` 按引擎记最近一帧 `elsewhere` / `activeId`（`recordSessionRows` 的 extras）；`mergedSessionRows(project, { activeEngine, cliOverlay })` 输出合并 `elsewhere`（按引擎打标，与旧 `conversations` 合并同口径）与活动对话 id（CLI 覆盖期取 pi）。
+- **web**：
+  - `session_rows` 帧 reducer 同步写 `elsewhere` 与 `activeConversationId`；`frames/lists.ts` 透传；
+  - 导航 op（`navigation-ops/catalog.ts`）的会话 / 新对话落地也认 `session_rows.activeId`；
+  - `use-plugin-host-bridge` 的 `listSessions` 改由行构造（resident → running、persisted 非驻留 → history、`elsewhere` 照旧）；
+  - 删除 `ChatState.conversations` 与 `session-cache` 的 `conversations` 快照（`readCachedConversations` / `writeCachedConversations`，`readCachedConversations` 早已无人调用）；`conversations` 帧 reducer 只剩过渡性地写 `elsewhere` / `activeConversationId`。
+- **测试**：`session-directory.test.ts` +1（行帧 `elsewhere` 合并打标 + `activeId` CLI 覆盖）、`universal/session-rows.test.ts` +1（行帧带 `elsewhere` / `activeId`）、`reducer/sessions.test.ts` +1（行帧落 `elsewhere` / `activeConversationId`）。
+- **剩余旧帧读点**：`projects` 帧（项目列表/名称/沙盒元数据：`use-chat`、`AppModals`、`use-workspace-navigation`、`BarItem`、`useSidebarLayout` 项目改名、`useProjectTree` 的 `projects`）；`sessions` 帧的本地缓存（`writeCachedSessions` / `readCachedSessions` / `sync_cached_sessions`，预填与 `terminals-workspace` cwd 切换）。
+
+**验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run`（104 文件 / 517 用例）+ `npm run lint`（0 error）+ `npm run check:protocol`（v76）。

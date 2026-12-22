@@ -25,6 +25,22 @@ function row(id: string): SessionRow {
 }
 
 describe("reduceSessions · session_rows（一条会话一行）", () => {
+	it("行帧同时落跨端运行列表（elsewhere）与活动对话 id", () => {
+		const next = reduceSessions(stateOf(), {
+			type: "session_rows",
+			project: "/proj/a",
+			rows: [row("a")],
+			elsewhere: [{ owner: "o1", convId: "a", title: "a", cwd: "/proj/a", isStreaming: true }],
+			activeId: "c-1",
+		})!;
+		expect(next.elsewhere).toEqual([{ owner: "o1", convId: "a", title: "a", cwd: "/proj/a", isStreaming: true }]);
+		expect(next.activeConversationId).toBe("c-1");
+		// 不带这两个字段的行帧不动已有值
+		const second = reduceSessions(next, { type: "session_rows", project: "/proj/a", rows: [row("a")] })!;
+		expect(second.elsewhere).toEqual([{ owner: "o1", convId: "a", title: "a", cwd: "/proj/a", isStreaming: true }]);
+		expect(second.activeConversationId).toBe("c-1");
+	});
+
 	it("按项目归一化键存行列表 + 分页下界", () => {
 		const next = reduceSessions(stateOf(), {
 			type: "session_rows",

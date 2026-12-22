@@ -63,6 +63,8 @@ export function buildClientFrames(opts: {
 			facts: runtime.surface().conversations().facts(),
 			isPinned: pinned.isPinned,
 			...(result.hasMore ? { hasMore: true } : {}),
+			elsewhere: runtime.options.elsewhere?.() ?? [],
+			activeId: runtime.activeConversationId() ?? "",
 		});
 	};
 	const frames: ClientFrames = {

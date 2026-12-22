@@ -38,6 +38,8 @@ export const listsFrames: FrameHandlerMap = {
 			project: msg.project,
 			rows: msg.rows,
 			...(msg.hasMore ? { hasMore: true } : {}),
+			...(msg.elsewhere !== undefined ? { elsewhere: msg.elsewhere } : {}),
+			...(msg.activeId !== undefined ? { activeId: msg.activeId } : {}),
 		});
 	},
 	conversations: (ctx, msg) => {

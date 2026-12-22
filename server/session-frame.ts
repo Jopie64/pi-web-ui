@@ -4,7 +4,7 @@
  * 设计稿 §2.4：这是**唯一**出帧点。P0 阶段以**影子帧**（`session_rows` + `shadow: true`）与旧的
  * `conversations` + `sessions` 并行发出，前端不消费，只用于新旧投影比对（`session-frame-shadow.test.ts`）。
  */
-import type { ServerMessage } from "../shared/protocol.js";
+import type { ElsewhereRunning, ServerMessage } from "../shared/protocol.js";
 import type { SessionActivity, SessionKey, SessionLineage, SessionRow } from "../shared/session.js";
 import type { LineageIndex } from "./lineage.js";
 import type { ResidencyRegistry } from "./residency.js";
@@ -24,6 +24,10 @@ export interface SessionFrameInput {
 	limit?: number;
 	/** 还有没发出来的行（被 `limit` 截过）：与旧 `sessions` 帧的 `hasMore` 同一口径。 */
 	hasMore?: boolean;
+	/** 跨端运行列表（别的客户端 / 离线席位正在跑的对话）。 */
+	elsewhere?: readonly ElsewhereRunning[];
+	/** 活动对话 id（本席位当前对话）。 */
+	activeId?: string;
 }
 
 const DEFAULT_DISPLAY_NAME = "新对话";
@@ -77,6 +81,8 @@ export function emitSessionFrame(host: { send(message: ServerMessage): void }, i
 		project: input.project,
 		rows,
 		...(input.hasMore ? { hasMore: true } : {}),
+		...(input.elsewhere !== undefined ? { elsewhere: [...input.elsewhere] } : {}),
+		...(input.activeId !== undefined ? { activeId: input.activeId } : {}),
 	});
 	return rows;
 }

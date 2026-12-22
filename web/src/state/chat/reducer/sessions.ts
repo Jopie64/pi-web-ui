@@ -4,14 +4,14 @@ import {
 	clearCachedSession,
 	clearCachedSessionsForProject,
 	normalizeSessionPathKey,
-	writeCachedConversations,
 	writeCachedSessions,
 } from "../session-cache";
 import type { Action, ChatState } from "../types";
 
 export function reduceSessions(state: ChatState, action: Action): ChatState | undefined {
 	switch (action.type) {
-		// 会话行（一条会话一行）：按项目归一化键存（行 + 分页下界），侧栏唯一行数据源。
+		// 会话行（一条会话一行）：按项目归一化键存（行 + 分页下界），侧栏唯一行数据源；
+		// 行帧同时带跨端运行列表（`elsewhere`）与活动对话 id（替代旧 `conversations` 帧的两个字段）。
 		case "session_rows": {
 			const projectKey = normalizeSessionPathKey(action.project) || action.project;
 			return {
@@ -20,6 +20,8 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 					...state.sessionRows,
 					[projectKey]: { rows: action.rows, ...(action.hasMore ? { hasMore: true } : {}) },
 				},
+				...(action.elsewhere !== undefined ? { elsewhere: action.elsewhere } : {}),
+				...(action.activeId !== undefined ? { activeConversationId: action.activeId } : {}),
 			};
 		}
 		case "sync_cached_sessions":
@@ -170,14 +172,9 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 			};
 		}
 		case "conversations":
-			writeCachedConversations({
-				conversations: action.conversations,
-				elsewhere: action.elsewhere ?? [],
-				activeConversationId: action.activeId,
-			});
+			// 旧帧过渡：只续写活动对话 id / 跨端运行列表（两者已并入 `session_rows` 帧）；对话摘要不再进状态。
 			return {
 				...state,
-				conversations: action.conversations,
 				elsewhere: action.elsewhere ?? [],
 				activeConversationId: action.activeId,
 			};

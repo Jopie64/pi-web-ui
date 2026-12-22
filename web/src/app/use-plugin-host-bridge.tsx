@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { allSessionRows } from "../features/sidebar/session-rows-split";
+import { rowAddress, rowId } from "../features/sidebar/session-row-view";
 import type { AppSendContext } from "../app-globals";
 import type { ViewName } from "../components/BarItem";
 import { copyText } from "../clipboard";
@@ -295,14 +297,18 @@ export function usePluginHostBridge({
 				listSessions: () => {
 					const c = chatRefForPlugins.current;
 					const cwd = c.state?.cwd ?? "";
+					// 运行 / 历史行都来自会话行帧（`session_rows`），不再读旧 `conversations` / `sessions` 帧。
+					const rows = allSessionRows(c.sessionRows);
 					return [
-						...c.conversations.map((x) => ({
-							id: x.id,
-							title: x.title,
-							cwd: x.cwd || cwd,
-							kind: "running" as const,
-							isStreaming: x.isStreaming,
-						})),
+						...rows
+							.filter((row) => row.resident)
+							.map((row) => ({
+								id: rowId(row),
+								title: row.displayName || row.title,
+								cwd: row.project || cwd,
+								kind: "running" as const,
+								isStreaming: row.activity.streaming === true,
+							})),
 						...(c.elsewhere ?? [])
 							.filter((w) => Boolean(w.convId && w.owner))
 							.map((w) => ({
@@ -315,12 +321,14 @@ export function usePluginHostBridge({
 								independent: w.independent,
 								isStreaming: w.isStreaming,
 							})),
-						...c.sessions.map((s) => ({
-							id: s.path,
-							title: s.displayName || s.name || s.firstMessage?.trim() || s.path,
-							cwd,
-							kind: "history" as const,
-						})),
+						...rows
+							.filter((row) => !row.resident && row.persisted)
+							.map((row) => ({
+								id: rowAddress(row),
+								title: row.displayName || row.title || rowAddress(row),
+								cwd: row.project || cwd,
+								kind: "history" as const,
+							})),
 					];
 				},
 				getConversationId: () => chatRefForPlugins.current.state?.conversationId ?? null,
