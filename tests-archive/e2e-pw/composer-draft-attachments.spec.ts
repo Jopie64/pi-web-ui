@@ -36,7 +36,9 @@ test.describe("输入框草稿携带附件（#1129）", () => {
 		await expect(page.getByRole("button", { name: /发送/ })).toBeEnabled({ timeout: 15_000 });
 		await page.getByRole("button", { name: /发送/ }).click();
 		await expect(page.locator("[data-chat-transcript]").getByText("收到。")).toBeVisible({ timeout: 15_000 });
-		const rowA = page.locator(".lp-row[data-session-key]").first();
+		// 按标题定位：点「新建对话」之后新对话本身也是一条 `.lp-row[data-session-key]`（还排在最前），
+		// 用 `.first()` 会点到它而不是会话 A。
+		const rowA = page.locator('.lp-row[data-session-key]:has-text("会话A起点")').first();
 		await expect(rowA).toBeVisible({ timeout: 10_000 });
 
 		// 输入文字 + 粘贴截图：附件立刻换内容地址引用（草稿里只存 hash）
@@ -76,7 +78,8 @@ test.describe("输入框草稿携带附件（#1129）· 只有附件与撤销", 
 		await expect(page.getByRole("button", { name: /发送/ })).toBeEnabled({ timeout: 15_000 });
 		await page.getByRole("button", { name: /发送/ }).click();
 		await expect(page.locator("[data-chat-transcript]").getByText("收到。")).toBeVisible({ timeout: 15_000 });
-		const rowB = page.locator(".lp-row[data-session-key]").first();
+		// 同 test 1：新对话行也带 data-session-key 且排在最前，必须按标题定位。
+		const rowB = page.locator('.lp-row[data-session-key]:has-text("会话B起点")').first();
 		await expect(rowB).toBeVisible({ timeout: 10_000 });
 
 		// 只有附件、一个字不打

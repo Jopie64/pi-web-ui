@@ -150,7 +150,18 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 			tgt === curCid ||
 			(curSid && (curSid.includes(tgt) || tgt.includes(curSid))) ||
 			(cur && (cur.includes(tgt) || tgt.includes(cur)));
-		if (tgt && !matchesCurrent) {
+		// 在飞的导航 op 意味着「当前状态」不是我们要去的地方：`new_chat` 还没落地时 curState 仍是
+		// 上一条会话，这时点回那条会话会被 matchesCurrent 当成「已经在这条上」而整个丢掉（点了没反应，
+		// 随后 new_chat 落地，用户停在空对话）。目的地只认「当前状态」或「在飞 op 的目标」。
+		const inFlight = ops.active;
+		const headingThere = inFlight?.kind === "session" && norm(inFlight.target) === tgt;
+		// 只有「会换掉当前对话」的在飞 op（新对话 / 换会话 / 换对话）才让 curState 变得不可信；
+		// `cwd` 这类 op 不影响对话身份，不能因此多发一次切换。
+		const stateIsStale =
+			Boolean(inFlight) &&
+			!headingThere &&
+			(inFlight?.kind === "new_chat" || inFlight?.kind === "session" || inFlight?.kind === "conversation");
+		if (tgt && !headingThere && (!matchesCurrent || stateIsStale)) {
 			const cachedHit = Object.values(currentChat.cachedStates ?? {}).find((c) => {
 				const f = norm(c.sessionFile);
 				const sid = norm(c.sessionId);
@@ -190,7 +201,15 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 			});
 		}
 	} else if (msg.type === "switch_conversation" && msg.id) {
-		if (curState && msg.id !== curState.conversationId) {
+		// 同 switch_session：在飞的新对话还没落地时，curState 还是上一条对话，
+		// 拿它当「已经在目标上」的判据会把这次点击丢掉。
+		const inFlight = ops.active;
+		const headingThere = inFlight?.kind === "conversation" && inFlight.target === msg.id;
+		const stateIsStale =
+			Boolean(inFlight) &&
+			!headingThere &&
+			(inFlight?.kind === "new_chat" || inFlight?.kind === "session" || inFlight?.kind === "conversation");
+		if (curState && !headingThere && (msg.id !== curState.conversationId || stateIsStale)) {
 			if (currentChat.cachedStates?.[msg.id]) {
 				dispatch({ type: "switch_cached_state", conversationId: msg.id });
 			} else {

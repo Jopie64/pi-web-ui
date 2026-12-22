@@ -26,3 +26,8 @@ mobile/native/local-engine/android/src/main/assets/localengine/runtime.json
 mobile/local-engine/runtime/out
 mobile/ios/App/App/public
 mobile/dist
+
+# 插件客户端 bundle 是 esbuild 生成物（db-client / vscode-editor）：格式由构建器决定，
+# prettier 改写它就会与 CI 的「重新构建后 git diff 必须干净」门禁打架（且该文件格式化不幂等）。
+plugins/db-client/client/entry.mjs
+plugins/vscode-editor/client/entry.mjs

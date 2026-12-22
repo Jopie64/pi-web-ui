@@ -3,9 +3,13 @@ import { createServer, type Server } from "node:http";
 import express from "express";
 import { expect, test } from "@playwright/test";
 
-const source = readFileSync(new URL("../../server/index.ts", import.meta.url), "utf8");
-const start = source.indexOf('app.use(["/api/file", "/api/attachment/:hash", "/api/preview"]');
-const policy = source.slice(start, source.indexOf("\n});", start) + 4);
+// CSP 沙盒中间件的唯一单源：0.136.0 拆分后它住在 `server/modules/http-files/index.ts`
+// （以前在 `server/index.ts` 里，按固定字符串切片；文件一搬，切片就成了空串，测试变假红）。
+const source = readFileSync(new URL("../../server/modules/http-files/index.ts", import.meta.url), "utf8");
+const MIDDLEWARE = /app\.use\(\[[^\]]*"\/api\/file"[^\]]*\],\s*\(req, res, next\) => \{([\s\S]*?)\n\t\}\);/;
+const match = MIDDLEWARE.exec(source);
+if (!match) throw new Error("找不到预览沙盒 CSP 中间件（server/modules/http-files/index.ts）");
+const policy = `app.use(["/api/file", "/api/attachment/:hash", "/api/preview"], (req, res, next) => {${match[1]}\n});`;
 
 let server: Server;
 let base = "";
