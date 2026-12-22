@@ -165,7 +165,7 @@ function readPointer(
 }
 
 /**
- * 直接读某份运行时自己的 `dist/server/protocol-version.js`。
+ * 直接读某份运行时自己的 `dist/shared/protocol-version.js`。
  * 指针里只有 current 的 protocol，lastGood 没有——而"退一步"同样要过闸门，
  * 所以这里按源码形态抽一行常量（该文件由 tsc 从单行源文件生成，形态稳定）。
  * 注意：这里**不 import** —— 尚未校验的运行时目录不执行代码，只文本解析。
@@ -173,7 +173,7 @@ function readPointer(
 export function readRuntimeProtocolVersion(root: string, readFile: (p: string) => string): number | null {
 	let text: string;
 	try {
-		text = readFile(join(root, "dist", "server", "protocol-version.js"));
+		text = readFile(join(root, "dist", "shared", "protocol-version.js"));
 	} catch {
 		return null;
 	}
@@ -260,14 +260,14 @@ export function describeResolvedRuntime(resolved: ResolvedRuntime): string {
 }
 
 /**
- * 壳自带运行时的协议版本：从 `<app>/dist/server/protocol-version.js` 动态读，
- * 不在编译期耦合 `server/protocol-version.ts`（壳和运行时本来就走不同发布节奏）。
+ * 壳自带运行时的协议版本：从 `<app>/dist/shared/protocol-version.js` 动态读，
+ * 不在编译期耦合 `shared/protocol-version.ts`（壳和运行时本来就走不同发布节奏）。
  * 读不到就返回 null —— 让闸门放行，而不是把所有运行时都判死。
  *
  * 带 mtime 查询串：同一个进程内运行时被重装到同一路径时，不能拿旧模块缓存冒充新版本。
  */
-export async function readBundledProtocolVersion(distServerDir: string): Promise<number | null> {
-	const file = join(distServerDir, "protocol-version.js");
+export async function readBundledProtocolVersion(distDir: string): Promise<number | null> {
+	const file = join(distDir, "shared", "protocol-version.js");
 	let stamp: number;
 	try {
 		stamp = statSync(file).mtimeMs;

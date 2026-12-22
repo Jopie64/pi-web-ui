@@ -14,7 +14,7 @@ on:
       - "server/pkg-info.ts"
       - "web/src/components/DeviceCenter.tsx"
       - "web/src/hub-upgrade.ts"
-      - "tests/hub-upgrade-release-test.mjs"
+      - "tests-archive/hub-upgrade-release-test.mjs"
       - "scripts/prepare-hub-release.mjs"
       - "package*.json"
       - ".github/workflows/hub-upgrade.yml"
@@ -80,7 +80,7 @@ jobs:
           HUB_TEST_BASELINE: ${{ inputs.baseline || 'pi-web-ui@latest' }}
         run: |
           candidate=(release-candidate/*.tgz)
-          node tests/hub-upgrade-release-test.mjs --candidate "${candidate[0]}" --baseline "$HUB_TEST_BASELINE" --output hub-upgrade-results
+          node tests-archive/hub-upgrade-release-test.mjs --candidate "${candidate[0]}" --baseline "$HUB_TEST_BASELINE" --output hub-upgrade-results
       - uses: actions/upload-artifact@v4
         if: always()
         with:

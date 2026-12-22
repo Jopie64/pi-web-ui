@@ -95,10 +95,10 @@ function parseArgs(argv) {
 }
 
 function readProtocolVersion() {
-	const file = join(repoRoot, "dist", "server", "protocol-version.js");
-	if (!existsSync(file)) throw new Error("缺少 dist/server/protocol-version.js，先跑 `npm run build`");
+	const file = join(repoRoot, "dist", "shared", "protocol-version.js");
+	if (!existsSync(file)) throw new Error("缺少 dist/shared/protocol-version.js，先跑 `npm run build`");
 	const match = /PROTOCOL_VERSION\s*=\s*(\d+)/.exec(readFileSync(file, "utf8"));
-	if (!match) throw new Error("dist/server/protocol-version.js 里没有 PROTOCOL_VERSION");
+	if (!match) throw new Error("dist/shared/protocol-version.js 里没有 PROTOCOL_VERSION");
 	return Number(match[1]);
 }
 

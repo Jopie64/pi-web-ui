@@ -48,6 +48,8 @@
 ### Changed
 
 - **协议版本 v70 → v71**：协议簇从 `server/core/runtime` 上收 `shared/`（模块位置变化，wire 字段未变）。
+- **桌面壳 / 运行时读不到协议版本（本版出包时暴露）**：协议簇从 `server/` 上收 `shared/` 后，`scripts/gen-desktop-protocol.mjs`、`scripts/build-desktop-runtime.mjs` 与 `desktop/runtime-store.ts` 还指着 `server/protocol-version.*`，桌面三平台构建直接 ENOENT；`desktop/protocol-expectation.ts` 也停在 v70。三处路径改到 `shared/`，重新生成烘进壳的常量到 71，并补 `desktop/protocol-expectation.test.ts` 守卫（忘了跑生成器就红）。
+- **Hub 发布包升级验收工作流指向已归档的测试文件**：`tests/hub-upgrade-release-test.mjs` → `tests-archive/hub-upgrade-release-test.mjs`。
 - **发布门禁自身的修复（不影响运行时）**：`plugins/db-client` 与 `plugins/vscode-editor` 的 `client/entry.mjs` 是 esbuild 产物，进 `.prettierignore`（prettier 改写它们会与 CI 的「重新构建后 git diff 必须干净」门禁打架）；插件拆分棘轮按本版新增的宿主契约上调（入口 10 → 16 行、模块树 3027 → 3080 行）；`/api/locales` 单测不再依赖跑测机器的系统语言；预览沙盒 E2E 改从 CSP 中间件的现址（`server/modules/http-files/index.ts`）取单源；草稿 E2E 的会话行按标题定位（新对话行也带 `data-session-key` 且排在最前）。
 - **巨型单文件按域拆分（内部重构，无行为变化）**：`server/plugins.ts`（5321 → 10 行，19 个模块进 `server/plugins/`）、`shared/protocol.ts`（3977 → 47 行，按域拆 20 个 `shared/protocol-*.ts`，出口仍单源）、`server/universal/universal-session.ts`（4373 → 2983 行）、`web/src/ui-slots.ts`（2281 → 345 行）、`server/device-center/hub.ts`（4312 → 3528 行，并拆出 ws 网关与 hub 路由域模块）；web → server 依赖白名单清零，配套行数棘轮与分层守卫。
 

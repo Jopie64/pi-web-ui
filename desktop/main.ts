@@ -212,7 +212,7 @@ async function resolveServerEntry(): Promise<string | null> {
 	const resolved = resolveRuntime({
 		runtimeRootDir: desktopRuntimeRootDir(),
 		bundledRoot,
-		bundledProtocol: await readBundledProtocolVersion(join(bundledRoot, "dist", "server")),
+		bundledProtocol: await readBundledProtocolVersion(join(bundledRoot, "dist")),
 	});
 	activeRuntimeVersion = resolved.source === "runtime" ? resolved.version : null;
 	console.log(`[desktop] runtime: ${describeResolvedRuntime(resolved)}${override ? ` (${RUNTIME_ROOT_ENV})` : ""}`);
@@ -1727,7 +1727,7 @@ async function attachRuntimeChannel(controller: UpdaterController): Promise<void
 		return;
 	}
 	const feed = updaterFeedOverride() ?? DEFAULT_RUNTIME_FEED_URL;
-	const protocol = await readBundledProtocolVersion(join(bundledAppRoot(), "dist", "server"));
+	const protocol = await readBundledProtocolVersion(join(bundledAppRoot(), "dist"));
 	if (protocol === null) console.warn("[desktop] 读不到自带运行时的协议版本，运行时更新闸门将一律拒绝");
 	const engine = createRuntimeUpdater({
 		runtimeRootDir: desktopRuntimeRootDir(),
