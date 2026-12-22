@@ -711,3 +711,12 @@ Row 组件 (props: SessionRow)
 1. `HistoryRows` + `idleSessions` → `SessionRow`（较小的一半，先做）
 2. `ConversationRow` + `ConvRowItem` → `SessionRow`（含 `elsewhere` 行转换）
 3. 删 `session-rows-bridge.ts` 与其单测
+
+### 5.18 P2-b 完成 + 行模型收敛（已完成）
+
+- **行组件直接吃 `SessionRow`**：`ConversationRow` / `HistoryRows` / `RowWidgets` / `ProjectsSection` / `use-session-menu` / `LeftPanel` / `conv-groups` / `project-tree` 的 props 与内部读取全部换成 `SessionRow`；读取口径收在 `web/src/features/sidebar/session-row-view.ts`（`rowId` / `rowAddress` / `rowParentId` / `rowView` …）。
+- **过渡桥删除**：`session-rows-bridge.ts` → `session-rows-split.ts`（只按 `resident` 分成运行行 / 历史行，输出仍是 `SessionRow`，不再生成 `ConversationSummary` / `SessionSummary`）。
+- **行模型只留一份**：删 `session-rows-model.ts`（未被任何 UI 使用，是第二份行模型）；它的不变量由 `project-tree-blocks.test.ts` 在真正的 UI 行模型上守着（一条会话一行、pinned 优先、血缘嵌套、折叠隐藏）。
+- **浏览器实测**（`localhost:5173`，真实数据）：行数随项目展开变化、**无重复 `data-session-key`**、点历史行后只剩**一个** active 行、点「显示更多」历史行 5 → 15 且分页文案更新。
+
+**验收**：`npm run typecheck`（6 tsconfig）+ 全量 `npx vitest run` + `npm run lint`（0 error）+ `npm run check:protocol`。
