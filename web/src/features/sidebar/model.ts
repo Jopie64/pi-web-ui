@@ -9,6 +9,7 @@ import type {
 	PluginPanelGroup,
 	PluginPanelItem,
 	ProjectSummary,
+	SessionRow,
 	SessionSummary,
 } from "../../types";
 import type { UiSlotEntry } from "../../ui-slots";
@@ -27,6 +28,8 @@ export interface LeftPanelProps {
 	/** 当前对话绑定的 Bot（私聊）；用来高亮左栏「智能体」区的那一行。 */
 	activeBotId?: string | null;
 	projectSessions?: Record<string, SessionSummary[]>;
+	/** 会话行（`session_rows` 帧，按项目归一化键）：feature flag `keel:session-rows=1` 时作侧栏数据源。 */
+	sessionRows?: Record<string, SessionRow[]>;
 	projectSessionsHasMore?: Record<string, boolean>;
 	projectSessionsPartial?: Record<string, boolean>;
 	engine?: string;

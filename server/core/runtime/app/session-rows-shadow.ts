@@ -53,8 +53,13 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 	const keyOf = (id: string): SessionKey => sessionKeyOf(engine, id);
 	const project = input.cwd;
 
+	// 驻留句柄：对话 id（`c-N`）→ 会话 id；命中盘上条目时把句柄挂到那一行（过渡字段，P2 删）。
+	const handleBySessionId = new Map<string, string>();
+	for (const fact of input.facts) handleBySessionId.set(piSessionIdOfFact(fact), fact.id);
+
 	const records: SessionRecord[] = input.entries.map((entry) => {
 		const parent = entryParent(entry);
+		const handleId = handleBySessionId.get(entry.id);
 		return {
 			key: keyOf(entry.id),
 			project: entry.cwd || project,
@@ -73,6 +78,7 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 					}
 				: {}),
 			address: entry.sessionFile,
+			...(handleId ? { handleId } : {}),
 			persisted: true,
 		};
 	});
@@ -105,6 +111,7 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 				messageCount: fact.messageCount,
 				modified: fact.updatedAt ?? 0,
 				...(fact.sessionFile ? { address: fact.sessionFile } : {}),
+				handleId: fact.id,
 				persisted: false,
 			});
 		}

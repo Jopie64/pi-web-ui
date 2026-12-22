@@ -97,6 +97,8 @@ describe("pi 影子会话行（P0/P1a）", () => {
 		expect(frame.rows[0].key.id).toBe(UUID_A);
 		expect(frame.rows[0].resident).toBe(true);
 		expect(frame.rows[0].persisted).toBe(true);
+		// 驻留句柄：盘上那一行也带上对话 id（旧客户端命令 / 激活态还认它）
+		expect(frame.rows[0].handleId).toBe("c-1");
 	});
 
 	it("内存里有、盘上还没有（空白草稿 / 一次性子代理）→ 草稿行 persisted=false", () => {
@@ -112,6 +114,7 @@ describe("pi 影子会话行（P0/P1a）", () => {
 		expect(frame.rows[0].key.id).toBe("c-9");
 		expect(frame.rows[0].persisted).toBe(false);
 		expect(frame.rows[0].resident).toBe(true);
+		expect(frame.rows[0].handleId).toBe("c-9");
 	});
 
 	it("父子边：条目的 subagentParentSessionId 与内存 fact.parentId（对话 id）都落到会话 id 上", () => {

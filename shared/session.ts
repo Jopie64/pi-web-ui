@@ -58,6 +58,12 @@ export interface SessionRow {
 	editedAt?: number;
 	pinned: boolean;
 	/**
+	 * 驻留会话在引擎里的**句柄 id**（pi = 对话 id `c-N`）：只在 `resident` 时有意义。
+	 * 过渡字段：旧客户端命令（`switch_conversation` / `dismiss_conversation`）与激活态
+	 * （`activeConversationId`）还认它；P2 统一成 `session_command{key}` 后删除。
+	 */
+	handleId?: string;
+	/**
 	 * 会话在引擎存储里的地址：pi = 转录文件路径（`.jsonl`）；universal 的地址就是 `key.id`（省略）。
 	 * 给「在文件夹中显示 / 复制路径 / 原生 CLI 终端绑定」这类要真地址的 UI 用；**不是**身份。
 	 */

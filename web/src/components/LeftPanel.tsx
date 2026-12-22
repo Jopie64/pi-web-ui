@@ -27,6 +27,9 @@ import { type ConvRowItem } from "../conv-groups";
 import { useConversationOrderVersion } from "../conversation-order";
 import { ProjectPicker } from "./ProjectPicker.js";
 import { sessionLookupKeys } from "../session-identity";
+import { normalizeSessionPathKey } from "../use-chat";
+import { bridgeSessionRows } from "../features/sidebar/session-rows-bridge";
+import { sessionRowsFlagEnabled } from "../features/sidebar/session-rows-flag";
 import { isPinnedRowVisible, isRowUnread, rowInlineEntries, type LeftPanelProps } from "../features/sidebar/model";
 import { useCollapsedSubagents } from "../features/sidebar/hooks/use-collapsed-state";
 import { useHandoffMenu } from "../features/sidebar/hooks/use-handoff-menu";
@@ -45,6 +48,7 @@ export const LeftPanel = memo(function LeftPanel({
 	activeGroupId,
 	activeBotId,
 	projectSessions,
+	sessionRows,
 	projectSessionsHasMore,
 	projectSessionsPartial,
 	engine,
@@ -214,7 +218,21 @@ export const LeftPanel = memo(function LeftPanel({
 		},
 	);
 
-	const runningAll: RowConv[] = useMemo(() => buildRunningAll(conversations, elsewhere), [conversations, elsewhere]);
+	// 会话行数据源（P1b-2 第 2 步，flag 默认关）：开 = 用 `session_rows` 帧（一条会话一行）桥接成旧两族；
+	// 关 = 老的两条帧。切换只换数据源，行组件与模型不动（P2 再换）。
+	const useSessionRowsSource = sessionRowsFlagEnabled();
+	const bridgedSessionRows = useMemo(
+		() => (useSessionRowsSource && sessionRows ? bridgeSessionRows(sessionRows, normalizeSessionPathKey) : null),
+		[useSessionRowsSource, sessionRows],
+	);
+	const treeConversations = bridgedSessionRows ? bridgedSessionRows.conversations : conversations;
+	const treeProjectSessions = bridgedSessionRows ? bridgedSessionRows.projectSessions : projectSessions;
+	const treeSessions = bridgedSessionRows ? [] : sessions;
+
+	const runningAll: RowConv[] = useMemo(
+		() => buildRunningAll(treeConversations, elsewhere),
+		[treeConversations, elsewhere],
+	);
 
 	const runningInfoBySession = useMemo(() => buildRunningInfoBySession(runningAll), [runningAll]);
 
@@ -235,8 +253,8 @@ export const LeftPanel = memo(function LeftPanel({
 				currentCwd,
 				runningAll,
 				expandedProjects,
-				projectSessions,
-				sessions,
+				projectSessions: treeProjectSessions,
+				sessions: treeSessions,
 				loadingProjects,
 				activeConversationId,
 				collapsedSubagents,
@@ -250,8 +268,8 @@ export const LeftPanel = memo(function LeftPanel({
 			currentCwd,
 			runningAll,
 			expandedProjects,
-			projectSessions,
-			sessions,
+			treeProjectSessions,
+			treeSessions,
 			loadingProjects,
 			activeConversationId,
 			collapsedSubagents,

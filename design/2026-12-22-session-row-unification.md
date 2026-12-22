@@ -583,3 +583,24 @@ Row 组件 (props: SessionRow)
 `shadow: true` 仍保留在帧上（= 前端暂不渲染）；下一步 P1b-2 第 2 步把侧栏渲染切到 `sessionRows` 后去掉它。
 
 **验收**：`npm run typecheck` + 全量 `npx vitest run`（98 文件 / 460 用例）+ `npm run lint`（0 error）+ `npm run check:protocol` 通过。
+
+### 5.8 P1b-2 第 2 步落地记录（已完成 · feature flag 换数据源，UI 待人工验收）
+
+**新增**
+
+| 文件                                              | 内容                                                                                                                                                                                                                                                                  |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `web/src/features/sidebar/session-rows-flag.ts`   | `sessionRowsFlagEnabled()`：`localStorage["keel:session-rows"]="1"` 或 `?session_rows=1`（写进 localStorage）；删键即回滚                                                                                                                                             |
+| `web/src/features/sidebar/session-rows-bridge.ts` | `SessionRow` → 旧两族的**过渡桥**：`resident` → `ConversationSummary`（`id = handleId ?? key.id`、`sessionFile = address`）；其余 → `SessionSummary`（`path = address ?? key.id`、`subagentParentSessionId/Depth/ChildCount` 取 `lineage`）。**一条会话只落在一族里** |
+| `SessionRow.handleId?: string`                    | 过渡字段（pi = 对话 id `c-N`）：旧客户端的 `activeConversationId` / `switch_conversation` 还认它；P2 统一 `session_command{key}` 后删                                                                                                                                 |
+
+**接线**
+
+- `LeftPanel`：flag 开 → `bridgeSessionRows(sessionRows, normalizeSessionPathKey)` 得到 `conversations` / `projectSessions`，喂给**同一个** `buildProjectTreeModel`（行组件与模型不动）；flag 关 → 原样走旧两帧。
+- `WorkspaceShell` → `LeftPanelProps.sessionRows`：把 `chat.sessionRows`（P1a 已落状态）接进左栏。
+
+**已知取舍（flag 期间）**：`badges.nativeCli` 是布尔、旧 `SessionSummary.nativeCli` 要整份配置 → 桥不映射，flag 开时原生 CLI 行暂时没有 CLI 徽标（P2 直接读 `badges`）。
+
+**验收**：`npm run typecheck` + 全量 `npx vitest run`（99 文件 / 467 用例）+ `npm run lint` + `npm run check:protocol` 通过；桥单测 6 例（`session-rows-bridge.test.ts`）。
+
+**待人工验收（R1–R7）**：`?session_rows=1` 打开 flag 后起 `npm run dev`，过一遍：打开/历史行、子代理嵌套与计数、排序/置顶、未读/在跑/别处、删除/改名/置顶菜单、分页与搜索；确认一致后再做 P2（删旧模型 + 旧行组件 + `conversation-rows.ts` + 桥）。
