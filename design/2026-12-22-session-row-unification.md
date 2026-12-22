@@ -498,3 +498,30 @@ Row 组件 (props: SessionRow)
 - `docs/project-outline.md`：新增 `shared/session.ts`、`server/session-index.ts`、`server/residency.ts`、`server/session-frame.ts`、`server/lineage.ts`
 - `AGENTS.md` 路由表：单源一行改为「会话行 / 驻留 / 血缘 → `server/session-index.ts`★」
 - `docs/design-philosophy.md` §3 单源表：补「会话目录条目 / 驻留 / 血缘」
+
+### 5.4 P0 落地记录（已完成）
+
+**新增（只加不改）**
+
+| 文件                                      | 职责                                                                                                                                            |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `shared/session.ts`                       | `SessionKey` / `SessionRow` / `SessionActivity` / `SessionLineage` / `SessionCommand` 协议 + `sessionKeyOf` / `sessionKeyId` / `sameSessionKey` |
+| `server/lineage.ts`                       | `LineageIndex`：`child → parent` 一张边表；`parentOf` / `depthOf` / `childCount`；拒自环与环                                                    |
+| `server/residency.ts`                     | `ResidencyRegistry`：`open` / `touch` / `close` / `has` / `heldBy`（`isHeldElsewhere` 落点）/ `evictIdle`（自动淘汰落点）                       |
+| `server/session-index.ts`                 | `SessionIndex`：盘上条目 ∪ 内存草稿按 `SessionKey` 唯一；目录指纹不变不重扫；`invalidate`                                                       |
+| `server/session-frame.ts`                 | `buildSessionRows` / `emitSessionFrame`：唯一出帧点（目录 × 驻留 × 血缘 × 运行态）                                                              |
+| `server/universal/session-rows-shadow.ts` | 通用引擎的影子投影（开关 `KEEL_SESSION_ROWS_SHADOW=1`，默认关）                                                                                 |
+
+**协议**：`session_rows`（`shadow?: boolean`）已进 `shared/protocol-server-messages.ts`；web 在 `frames/lists.ts` 登记空处理器（**前端不消费**）。`PROTOCOL_VERSION` 未升——这是附加帧，P1 前端真消费时再升。
+
+**验收（已跑）**
+
+- `npx vitest run server/session-frame-shadow.test.ts`：同一次状态快照下，新投影与旧投影（`conversationRowKind` 裁定的打开行 + 历史行）覆盖的会话集合相等，且每条会话恰好一行（含「既落盘又在内存」与持久子代理）。
+- `server/session-index.test.ts`：目录指纹不变时 `source.list` 调用次数为 1（mtime 未变 → 解析 0 份）；指纹变 / `invalidate` 才重扫；无指纹的 source 每次重扫。
+- `npm run typecheck`（6 个 tsconfig）+ 全量 `npx vitest run`（94 文件 / 435 用例）通过；`npm run lint` 0 error。
+
+**已知取舍 / 留给后续**
+
+- 通用引擎影子源**没有目录指纹**（每次重扫盘）→ P3 把 mtime 缓存收到 `UniversalSessionStore` 单入口后再补。
+- 影子帧的 `activity` 只带 `streaming` / `question`；`unread` / `elsewhere` 要跨端数据，P1 接。
+- `universal-session.ts` 有行数棘轮（基线 2709，只降不升）→ 没给 `SessionListHost` 加 `engine()`，改由 `refreshUniversalSessions(host, engine)` 传参（行数不变）。

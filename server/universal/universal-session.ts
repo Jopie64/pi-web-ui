@@ -1673,7 +1673,7 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	async refreshSessions(): Promise<void> {
-		refreshUniversalSessions(this.sessionListHost());
+		refreshUniversalSessions(this.sessionListHost(), this.engine);
 	}
 
 	setSessionListLimit(cwd: string, limit?: number): number {

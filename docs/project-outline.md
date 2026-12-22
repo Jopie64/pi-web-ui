@@ -24,28 +24,31 @@
 
 ## 2. 按功能找代码（单源）
 
-| 功能                            | 入口                                                                                      |
-| ------------------------------- | ----------------------------------------------------------------------------------------- |
-| CLI / 服务生命周期 / 自升级     | `bin/keel.mjs`                                                                            |
-| 协议类型（HTTP/WS 消息）        | `shared/protocol.ts`（统一出口；按域拆在 `protocol-*.ts`，已从 server 上收）              |
-| 快照/出帧/多对话并发            | `server/core/runtime/domains/snapshots/channel.ts`                                        |
-| 会话退役 / 喂轮                 | `server/core/runtime/session-turns.ts`、`domains/turns/gate.ts`                           |
-| 每轮事实                        | `server/core/runtime/turn-context.ts`                                                     |
-| 路径边界 / 投影 / 转录所有权    | `server/core/runtime/path-boundary.ts`                                                    |
-| 安全边界（口令/Cookie/Origin）  | `server/auth-throttle.ts`                                                                 |
-| 工作区命令队列                  | `server/workspace-queue.ts`                                                               |
-| 终端 PTY / 原生 CLI / bash 接管 | `server/terminal-query.ts`、`server/terminals.ts`                                         |
-| 子代理 / 工作树 / 过户          | `server/core/runtime/app/subagent-settlement.ts`                                          |
-| 通用对话投递 / 渠道会话所有权   | `server/core/runtime/conversation-delivery.ts`（过程/交互/结果信封；`plugin:*` 禁止过户） |
-| 多端共享会话 / 输入控制权租约   | `server/core/runtime/app/shared-conversation.ts`、`server/universal/shared-seat-view.ts` |
-| 工具开关 / 工具提示词           | `server/tool-manager.ts`                                                                  |
-| 上下文预算                      | `server/soft-cap.ts`                                                                      |
-| 前端 HTTP                       | `web/src/api-client.ts`                                                                   |
-| 前端状态机                      | `web/src/state/chat/`（reducer、connection、navigation-ops）                              |
-| 消息列表 / 虚拟窗口             | `web/src/components/MessageList.tsx`、`web/src/features/messages/list/use-lazy-window.ts` |
-| 终端 UI                         | `web/src/components/TerminalPanel.tsx`、`TermXterm.tsx`                                   |
-| 侧栏排序                        | `web/src/conversation-order.ts`                                                           |
-| i18n                            | `web/src/i18n/catalog.ts`                                                                 |
+| 功能                            | 入口                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- |
+| CLI / 服务生命周期 / 自升级     | `bin/keel.mjs`                                                                                    |
+| 协议类型（HTTP/WS 消息）        | `shared/protocol.ts`（统一出口；按域拆在 `protocol-*.ts`，已从 server 上收）                      |
+| 快照/出帧/多对话并发            | `server/core/runtime/domains/snapshots/channel.ts`                                                |
+| 会话退役 / 喂轮                 | `server/core/runtime/session-turns.ts`、`domains/turns/gate.ts`                                   |
+| 每轮事实                        | `server/core/runtime/turn-context.ts`                                                             |
+| 路径边界 / 投影 / 转录所有权    | `server/core/runtime/path-boundary.ts`                                                            |
+| 安全边界（口令/Cookie/Origin）  | `server/auth-throttle.ts`                                                                         |
+| 工作区命令队列                  | `server/workspace-queue.ts`                                                                       |
+| 终端 PTY / 原生 CLI / bash 接管 | `server/terminal-query.ts`、`server/terminals.ts`                                                 |
+| 子代理 / 工作树 / 过户          | `server/core/runtime/app/subagent-settlement.ts`                                                  |
+| 通用对话投递 / 渠道会话所有权   | `server/core/runtime/conversation-delivery.ts`（过程/交互/结果信封；`plugin:*` 禁止过户）         |
+| 多端共享会话 / 输入控制权租约   | `server/core/runtime/app/shared-conversation.ts`、`server/universal/shared-seat-view.ts`          |
+| 工具开关 / 工具提示词           | `server/tool-manager.ts`                                                                          |
+| 上下文预算                      | `server/soft-cap.ts`                                                                              |
+| 前端 HTTP                       | `web/src/api-client.ts`                                                                           |
+| 前端状态机                      | `web/src/state/chat/`（reducer、connection、navigation-ops）                                      |
+| 消息列表 / 虚拟窗口             | `web/src/components/MessageList.tsx`、`web/src/features/messages/list/use-lazy-window.ts`         |
+| 终端 UI                         | `web/src/components/TerminalPanel.tsx`、`TermXterm.tsx`                                           |
+| 侧栏排序                        | `web/src/conversation-order.ts`                                                                   |
+| 会话行（一条会话一行）          | `server/session-index.ts`（目录单源）、`server/session-frame.ts`（唯一出帧）、`shared/session.ts` |
+| 会话驻留 / 租约 / 自动淘汰      | `server/residency.ts`                                                                             |
+| 子代理血缘（父子边）            | `server/lineage.ts`                                                                               |
+| i18n                            | `web/src/i18n/catalog.ts`                                                                         |
 
 ## 3. 目标结构与迁移阶段
 

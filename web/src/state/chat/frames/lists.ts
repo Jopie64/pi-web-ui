@@ -31,6 +31,9 @@ export const listsFrames: FrameHandlerMap = {
 			...(msg.session !== undefined ? { session: msg.session } : {}),
 		});
 	},
+	// 影子帧（P0，设计稿 `design/2026-12-22-session-row-unification.md` §5）：一条会话 = 一行 = 一个
+	// `SessionRow`。前端**暂不消费**——新旧投影比对在服务端测试里做，这里只登记类型不落 debug。
+	session_rows: () => {},
 	conversations: (ctx, msg) => {
 		const { dispatch } = ctx;
 		if (msg.activeId) ctx.setSyncActiveId(msg.activeId);

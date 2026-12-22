@@ -41,6 +41,7 @@ import type {
 	ScmBranchEntry,
 	ScmCommitEntry,
 	ScmFileEntry,
+	SessionRow,
 	SessionSearchResult,
 	SessionSummary,
 	SlashCommandInfo,
@@ -302,6 +303,10 @@ export type ServerMessage =
 	 *  客户端只能用它填空，不能拿它终止等待/重试——答案只认真扫描出来的那一帧。 */
 	| { type: "sessions"; sessions: SessionSummary[]; cwd?: string; hasMore?: boolean; partial?: boolean }
 	| { type: "session_patched"; cwd: string; path: string; name?: string; pinned?: boolean; session?: SessionSummary }
+	/** 会话行（一条会话 = 一行 = 一个 `SessionRow`，设计稿 `design/2026-12-22-session-row-unification.md`）。
+	 *  P0 阶段是**影子帧**（`shadow: true`）：与旧的 `conversations` + `sessions` 并行发出，
+	 *  前端不消费，只用于新旧投影比对；P1 起它成为唯一的行帧。 */
+	| { type: "session_rows"; project: string; rows: SessionRow[]; shadow?: boolean }
 	/** Filename matches for the global search panel (reqId echo). Always sent
 	 *  in reply to a search_files request — ok:false means the walk failed. */
 	| {

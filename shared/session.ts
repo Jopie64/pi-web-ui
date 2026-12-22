@@ -1,0 +1,101 @@
+/**
+ * 会话行协议（一条会话 = 一行 = 一个 `SessionRow`）。
+ *
+ * 设计稿：`design/2026-12-22-session-row-unification.md`。
+ *
+ * 与旧的双帧模型（`conversations` 行 + `sessions` 行，再靠 `rowKind` 裁定谁来画）的区别：
+ * 「打开 / 历史」不是两种行，而是同一行的三个独立属性 —— `persisted`（盘上有转录）、
+ * `resident`（内存里装着：有驱动 / 有租约）、`activity`（正在跑 / 排队 / 提问 / 未读）。
+ * 因此这里**没有** `rowKind`，也**没有** `hasHistoryRow` / `forceOpen` / `loaded`。
+ */
+import type { EngineId } from "./protocol.js";
+
+/** 会话的稳定身份：`engine` + 引擎内的稳定 id（pi = 转录 uuid；universal = 对话 id）。 */
+export interface SessionKey {
+	engine: EngineId;
+	id: string;
+}
+
+/** 运行态叠加（都缺省 = 空闲）。「当前在看哪条」是客户端本地状态，不在这里。 */
+export interface SessionActivity {
+	streaming?: boolean;
+	/** 排队 / 收尾中（`completionPending`）。 */
+	pending?: boolean;
+	/** 待回答的提问（原文首题）。 */
+	question?: string;
+	unread?: boolean;
+	/** 这条会话被另一个客户端 / 席位持有（owner 标识）。 */
+	elsewhere?: string;
+}
+
+/** 血缘：`parent` / `depth` 只在自己是子会话时才有；`childCount` 由服务端反查一次算好。 */
+export interface SessionLineage {
+	parent?: SessionKey;
+	depth: number;
+	childCount: number;
+}
+
+export interface SessionBadges {
+	channel?: string;
+	nativeCli?: boolean;
+	readOnly?: boolean;
+	forkFrom?: SessionKey;
+	handoffFrom?: SessionKey;
+}
+
+/** 侧栏要画的一行。 */
+export interface SessionRow {
+	key: SessionKey;
+	/** 归属项目（cwd）：行自带项目，不再靠旁表反查。 */
+	project: string;
+	title: string;
+	displayName: string;
+	firstMessage: string;
+	messageCount: number;
+	/** 最近活动时间：只用于展示「多久没动静」。 */
+	modified: number;
+	/** 用户创作时间：排序唯一键（`web/src/conversation-order.ts`）；缺省回落 `modified`。 */
+	editedAt?: number;
+	pinned: boolean;
+	/** 盘上有转录；`false` = 纯内存草稿（空白对话 / 一次性子代理）。 */
+	persisted: boolean;
+	/** 在内存里（有驱动 / 有租约）。服务端淘汰与租约用；不下发成「打开」徽标。 */
+	resident: boolean;
+	activity: SessionActivity;
+	lineage?: SessionLineage;
+	badges?: SessionBadges;
+}
+
+/** 会话命令（P2 统一切换；P0 先落协议类型）。 */
+export type SessionCommandOp = "open" | "close" | "delete" | "rename" | "pin" | "unpin";
+
+export interface SessionCommand {
+	type: "session_command";
+	key: SessionKey;
+	op: SessionCommandOp;
+	/** `rename` 用。 */
+	name?: string;
+	/** `pin` / `unpin` 可省略（缺省 = 按 op 决定）。 */
+	pinned?: boolean;
+}
+
+/** 构造 `SessionKey`（id 只做 trim，不做大小写归一：展示要用原样）。 */
+export function sessionKeyOf(engine: EngineId, id: string): SessionKey {
+	return { engine, id: id.trim() };
+}
+
+/** Map / Set 用的稳定字符串键：engine + 小写 id（id 判等大小写不敏感，与既有身份口径一致）。 */
+export function sessionKeyId(key: SessionKey): string {
+	return `${key.engine}:${key.id.trim().toLowerCase()}`;
+}
+
+export function sameSessionKey(a: SessionKey | undefined, b: SessionKey | undefined): boolean {
+	return Boolean(a && b && a.engine === b.engine && a.id.trim().toLowerCase() === b.id.trim().toLowerCase());
+}
+
+/** 行是否有可展示内容（空白草稿 / 一次性子代理只在内存里，但仍是一行）。 */
+export function isBlankSessionRow(row: Pick<SessionRow, "title" | "messageCount" | "persisted">): boolean {
+	const t = row.title.trim();
+	const defaultTitle = !t || t === "新对话" || t === "New chat" || t === "New Chat" || t === "对话" || t === "Chat";
+	return defaultTitle && row.messageCount === 0 && !row.persisted;
+}

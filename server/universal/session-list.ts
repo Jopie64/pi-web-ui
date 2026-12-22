@@ -7,6 +7,7 @@
 import type {
 	ConversationSummary,
 	ElsewhereRunning,
+	EngineId,
 	ServerMessage,
 	SessionSearchResult,
 	UiTextBlock,
@@ -15,6 +16,7 @@ import { normalizePathKey } from "../client-state.js";
 import { conversationRowKind } from "../conversation-rows.js";
 import { lastUserMessageAt } from "../core/runtime/domains/history/edited-at.js";
 import { historyRowsPage, type HistoryRowSource, type HistoryRowsPage, type SentHistoryRows } from "./history-rows.js";
+import { emitUniversalShadowSessionRows, shadowSessionRowsEnabled } from "./session-rows-shadow.js";
 import type { UniversalConversation } from "./universal-types.js";
 
 export interface SessionListHost {
@@ -149,13 +151,15 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 	return allList;
 }
 
-export function refreshUniversalSessions(host: SessionListHost): void {
+export function refreshUniversalSessions(host: SessionListHost, engine: EngineId): void {
 	// 顺序不能反：先算出「这一帧真正会发出去的历史行」并记账，再出 `conversations` 帧。
 	// 反过来就会出现「裁决为 history，但历史行没发」—— 超出当前页的对话两行都不画。
 	const frame = historyRowsFor(host, host.cwd(), sessionConversations(host, host.cwd()));
 	host.sentHistory().note(normalizePathKey(host.cwd()), frame.rows);
 	emitUniversalConversations(host);
 	sendSessionList(host, host.cwd(), frame);
+	// 影子会话行（P0，设计稿 §5）：默认关、只加不改、前端不消费；新旧投影比对走 `session-frame-shadow.test.ts`。
+	if (shadowSessionRowsEnabled()) emitUniversalShadowSessionRows(host, engine);
 }
 
 export function setUniversalSessionListLimit(host: SessionListHost, cwd: string, limit?: number): number {

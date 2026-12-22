@@ -16,6 +16,7 @@ export { BG_TASK_NOTIFICATION_TYPE, JOB_TASK_PREFIX } from "./protocol-backgroun
 export type * from "./protocol-client-messages.js";
 export type * from "./protocol-remote.js";
 export type * from "./protocol-sessions.js";
+export type * from "./session.js";
 export type * from "./protocol-questions.js";
 export type * from "./protocol-files.js";
 export type * from "./protocol-models.js";

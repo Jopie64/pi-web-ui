@@ -17,6 +17,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | **CLI 短命令 / 服务生命周期 / 自升级** | `bin/keel.mjs`★ | [`deployment.md`](docs/archive/deployment.md#cli) |
 | 快照驱动 / 出帧闸 / 协议单源 / 多对话并发 | `server/core/runtime/domains/snapshots/channel.ts`★（`server/snapshot-channel.ts` 只是 re-export） | [`architecture-core.md`](docs/archive/architecture-core.md) |
 | 侧栏排序 / 置顶 / 行归属与身份 | `web/src/conversation-order.ts`★ | [`architecture-ui.md`](docs/archive/architecture-ui.md#侧栏历史会话加载) |
+| **会话行 / 驻留 / 血缘**（一条会话一行，P0 影子帧） | `server/session-index.ts`★ · `server/residency.ts` · `server/lineage.ts` · `server/session-frame.ts` | [`design/2026-12-22-session-row-unification.md`](design/2026-12-22-session-row-unification.md) |
 | 安全边界（loopback/Origin/Cookie/appUrl/口令） | `server/auth-throttle.ts`★ | [`architecture-core.md`](docs/archive/architecture-core.md) · [`agent-rules.md`](docs/archive/agent-rules.md#一通信协议与数据安全) |
 | 单源判定（路径/回包/投影/错误/转录所有权） | `server/core/runtime/path-boundary.ts`★ | [`agent-rules.md`](docs/archive/agent-rules.md#四架构与运行态约束) |
 | 前端 HTTP 请求（URL + 口令 + 失败回执） | `web/src/api-client.ts`★ | [`architecture-ui.md`](docs/archive/architecture-ui.md#http-请求websrcapi-clientts-单源) |
