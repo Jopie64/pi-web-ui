@@ -10,8 +10,14 @@
 
 ## [Unreleased]
 
+暂无未发布内容。
+
+## [0.136.0] - 2026-12-22
+
 ### Added
 
+- **子代理（subagents）四条补齐**（#1216–#1220）：① **父子关系落盘**——子代理的父/子边以前只在进程内存里（`conv.meta.parentId`），子代理跑完、切走或服务重启后树边就丢了；现在子代理转录写 `keel/subagent-link`（解除写 `keel/subagent-unlink` 墓碑）、父转录写 `keel/subagent-child` 登记行，历史与侧栏重启后仍显示子代理树与嵌套；② **可恢复 / 续跑**——运行账本里持久化的子代理能 `resume`、对冷目标 `communicate`（能续回原转录就续回），删除写墓碑；重启后只认稳定身份（转录路径 / session uuid / 不易变的 runId），进程内临时 `c-N` id 只在同一次启动内有效；③ **跨引擎子代理**——`spawn` 可指定另一个引擎（codex / dsh / …）开对话作为子代理；④ **子代理「独立出去」**——侧栏子代理行右键可把它转成普通独立对话（写墓碑解除父子关系、搬进当前项目）。
+- **会话级智能体配置（`ConversationAgentProfile`）**：对话可以带一份自己的执行偏好——提示词预设（按名称引用设置里的模板）、自定义提示词（`append` 追加 / `replace` 替换）、工具白名单（`undefined` 跟随全局、`[]` 全关）、技能白名单。插件（QQ 工作台）发起对话时动态传入，随转录以 `keel/agent-profile` 落盘并在重开时恢复（`null` 清空与「没传」语义分开）；宿主通过 `host.services.agentOptions` 提供可用模板 / 内置工具 / 当前工作区技能目录。未传 profile 时行为与之前逐字节一致。
 - **通用对话投递编排层（`ConversationDeliveryRouter`）**：渠道插件（QQ / 飞书 / 企微 / 钉钉 / Telegram…）不再各自维护 `pendingRuns` / `sessionRoutes` / 早到事件状态机。宿主在 `host.chat({ delivery })` 起轮瞬间把会话（`sessionFile` / `conversationId` / `runId`）绑定到渠道目标，统一产出 `progress`（心跳 / 工具摘要 / 节流增量）、`interaction`（`ask_user_question` / 工具审批）与 `result`（终稿 + `stopReason` / `errorMessage`）信封，按 `pluginId + channel` 下接现有 `DeliveryQueue`（退避 / 幂等 / 死信）。QQ 插件作为首个试点已迁移。
 - **多端共享会话 + 输入控制权租约（取代「会话过户」）**：对话始终留在服务端宿主运行态（不再被浏览器「过户」搬走），任何端（网页 / 渠道插件…）都可随时附着为共享视图：实时看快照与流式输出、直接发送 / 排队 / 抢占 / 中止、作答问卷与工具审批、删除/编辑重问/切换会话模型；同一时刻只有一个活跃运行与输入控制端（`Conversation.controller`，随本轮开始颁发、`endTurn` 自动释放）。侧栏「别处」行点击即打开可写共享视图；`take_over_conversation` 退化为轻量控制权交接（附着 + 抢占当前轮，不动所有权）；`switch_session` 命中别处持有的转录时也附着共享视图而不是迁移或拒开。pi 与通用引擎（claude / codex / agy / opencode / dsh / durable / keel）都走同一模型：通用引擎的共享视图由 `SharedSeatViews` 实现，宿主非活动对话同样实时刷新，观众输入路由回宿主目标对话，模型 / 思考档位等席位级设置或不支持的项回提示而不是静默误操作。
 - **插件列表每个插件可单独「检查更新」**：设置 → 插件 → 安装的插件，每行（以及展开后的概览）多一个检查按钮，只查这一个插件（协议 `check_plugin_updates` 新增可选 `id`），结果并进当前列表；单个插件检查不再重跑全部插件。
@@ -22,11 +28,41 @@
 - **QQ 设置面板「保存配置」只认模型区那个按钮**：以前面板里有两个「保存配置」（模型区一个、页脚一个），各自拼一份 config 提交，页脚那份漏了模型 / 思考强度 / 遥控器模式——改完模型点页脚保存，等于把旧值写回服务器。现在面板只有一条保存路径：整张表单（含模型、思考强度、遥控器模式）读成一份完整 config，由页脚「保存配置」一次提交；模型区的重复按钮删掉，「恢复默认」只清空表单字段、随保存一起落盘。QQ 插件版本 0.6.6 → 0.6.7（manifest / catalog / index.mjs）。
 - **「检查更新」经常失败 / 很慢**：插件更新检查以前对每个插件串行做两轮网络请求（GitHub 清单 6s 超时 + `git ls-remote` 15s 超时），而 npm 包里只带 `plugins/catalog.json`、不带各插件 `manifest.json`，于是内置插件的「最新版」只能靠网络拿——超时就直接显示「检查更新失败」。现在：① 随包 `catalog.json` 的版本作为本地基线（断网/超时也有结论，不再报错）；② 版本号能定结论时跳过 `git ls-remote`；③ 同一仓库的多个插件共用一次 `ls-remote`；④ 插件间并发 4；⑤ 更新中心里 npm 侧与插件侧互不连坐（一边抛错不抹掉另一边的结果），插件检查无论成败都回一帧 `plugin_updates`（前端「检查中」不再卡住）。
 - **QQ 等渠道插件把失败的回合回成「✅ 任务已完成（无文本输出）」**：`run_end` 运行事件以前不带这一轮的结局，失败轮（例如模型 403）正文为空，在插件眼里和「正常完成但没正文」一模一样。现在 pi 与 universal 两个引擎共用同一份结局判定（`lastAssistantOutcome`：只看最后一条 assistant 的 `stopReason` / `errorMessage`，中止另报），`run_end` 带上 `stopReason` / `errorMessage` / `isError`；QQ 插件照实回「❌ 任务执行失败：<原因>」/「⏹️ 任务已停止。」，只有真的正常结束又没正文才回「任务已完成（无文本输出）」。
+- **新对话还没落地时点回旧会话会被吞掉**：`switch_session` / `switch_conversation` 拿「当前状态」判「是不是已经在目标上」，而 `new_chat` 在飞时当前状态还是上一条会话，于是这次点击被当成「已经在这条上」整个丢掉（点了没反应，随后新对话落地，用户停在空对话）。现在目的地同时看在飞的导航 op：目标不同就照发（新 op 顶掉旧 op），已经指向同一目标才略过。
+- **自动压缩失败后反复触发、烧掉大量不可见的模型请求（#1222）**：自动阈值压缩失败（且不是主动取消）以前没有任何退避，下一轮继续按阈值触发，一轮失败反复重试、费用远超本地统计。现在按会话熔断：连续失败 30s 起指数退避（上限 8s 封顶的增量重试）、连续 3 次挂起不再自动触发，压缩成功即清零；失败也会通知宿主而不是静默重试。
+- **侧栏文件预览里 PDF 显示成十六进制转储（#1223）**：`pdf` 成为独立的预览类型（内联 iframe），不再落进二进制 hex 视图。
+- **压缩后 `reserveTokens` 覆盖值丢失（#1214）**：`session.reload()` 之后重新套上设置里的覆盖值，不再悄悄退回默认预算。
+- **后台任务「整批唤醒」把已完成任务之前启动的任务也算进去（#1215）**：只统计在刚结束那条之后启动的任务，批次判定不再被历史任务拖着不唤醒。
+- **插件卸载 / 重载时 `dispose()` 不等 `.pi-approved` 写完（#1224 / #1225）**：清理阶段偶发 `ENOTEMPTY`，现在等激活标记落盘后再结束释放。
+- **侧栏子代理折叠 / 计数 / 嵌套（#1219）**：子代理行的折叠徽标与箭头、缩进、分页与计数修正；跨引擎子代理按转录 uuid 计入历史父行；行归属按真实转录路径；删除子代理而不是只做 dismiss；悬浮徽标的可见性 / `focus-visible` 修正；静态资源 no-cache + Service Worker network-first，界面资源不再用旧缓存。
+- **置顶与排序「有时置顶、有时不置顶」**：前端排序（`ConversationOrder`）以前不看 `pinned`，只有服务端排序看——现在前端也认 `pinned`；universal 引擎置顶不再改写 `updatedAt` 模拟跳顶；改名 / 从转录恢复标题不再推高 `lastEditedAt`。
+- **多引擎会话管理一批修复**：universal 系列引擎补上 `ownsSessionFile`，未进索引的后台 / 新会话不再被路由到当前活动引擎；`switchSession` 失败不再无条件发 `phase: "done"`；跨引擎索引的未读 / 运行态查询不再对 `sessionId` 大小写敏感；`setCwd` 不再激活子代理或他端占用的会话；从历史重开原生 CLI 会话会重新挂回 CLI 域（`restoreNativeCli`）；`ModelPickerModal` 挂到 `document.body`，不再被插件弹窗压在下面。
+- **QQ 插件重启后丢会话**：对端会话身份（`conversationId` / `sessionId` / 模型 / 思考档位…）以前走 500ms 防抖落盘，刚建完会话就重启会丢掉防抖窗口里的 sessionId；现在身份变更立即落盘且写入串行化。
+- **技能扫描跳过 Windows junction / 符号链接（#1209）**：`readdir` 的 `Dirent` 对 junction 既不是 directory 也不是 file，整棵技能目录（如 Magpie 同步的 skills）被漏掉；现在跟随 `stat` 目标判断。
+- **voice-input 识别语言候选太少（#1210）**：候选对齐界面语言与引擎支持的合理语言集，补齐俄语 / 土耳其语等。
+- **实例锁被复用的 pid 骗过**：Linux / Android 上比对 `/proc/<pid>/stat` 的进程启动时刻（明显晚于锁写入时间即判 pid 已被复用），读不到时用开机时间兜底，不再因为系统回收了 pid 就永远拒绝启动。
+- **服务端写进转录 / 审批 / 定时任务面板的文案在英文界面下夹中文**：材料清单、MCP 工具错误与非文本内容块占位、审批拒绝理由（通道关闭 / 中止 / 重复 id）、定时任务错误串与唤醒前缀、文件匹配行提示等，改为按界面语言生成（缺省仍中文）。
+- **默认快捷短语与浏览器工具反馈按当前界面语言本地化（#1213）**：未改动过的默认快捷短语跟随当前语言而不是写死中文，浏览器工具失败文案本地化且每个失败只报一次。
 - **渠道插件的会话级模型选择不再改掉网页端该项目的模型**：`chatFromPlugin` 套 `req.model` 走 `setModel(id, { remember: false })`——插件的模型是会话级选择，以前会写进项目记忆（全局共享），网页端选的模型与 QQ / 微信的模型互相覆盖，看起来就是「模型选择记不住」；同时 `ensure()` 现在等项目记忆恢复落定后才返回（`onOpened` 可返回 Promise），不再与调用方的显式模型抢写同一格；模型没真的套上时 `chatFromPlugin` 直接报错（以前 `setModel` 把错误发成插件运行时看不见的 notice，静默滑回旧模型）；QQ 插件的 `/model default`、`/thinking default` 清掉后补上落盘。
+
+### Changed
+
+- **协议版本 v70 → v71**：协议簇从 `server/core/runtime` 上收 `shared/`（模块位置变化，wire 字段未变）。
+- **发布门禁自身的修复（不影响运行时）**：`plugins/db-client` 与 `plugins/vscode-editor` 的 `client/entry.mjs` 是 esbuild 产物，进 `.prettierignore`（prettier 改写它们会与 CI 的「重新构建后 git diff 必须干净」门禁打架）；插件拆分棘轮按本版新增的宿主契约上调（入口 10 → 16 行、模块树 3027 → 3080 行）；`/api/locales` 单测不再依赖跑测机器的系统语言；预览沙盒 E2E 改从 CSP 中间件的现址（`server/modules/http-files/index.ts`）取单源；草稿 E2E 的会话行按标题定位（新对话行也带 `data-session-key` 且排在最前）。
+- **巨型单文件按域拆分（内部重构，无行为变化）**：`server/plugins.ts`（5321 → 10 行，19 个模块进 `server/plugins/`）、`shared/protocol.ts`（3977 → 47 行，按域拆 20 个 `shared/protocol-*.ts`，出口仍单源）、`server/universal/universal-session.ts`（4373 → 2983 行）、`web/src/ui-slots.ts`（2281 → 345 行）、`server/device-center/hub.ts`（4312 → 3528 行，并拆出 ws 网关与 hub 路由域模块）；web → server 依赖白名单清零，配套行数棘轮与分层守卫。
 
 ### Removed
 
 - **打开 / 运行中对话数量上限与驻留统计**：移除 `MAX_OPEN_CONVERSATIONS` / `KEEL_MAX_OPEN_CONVERSATIONS`、`server/core/runtime/domains/sessions/slots.ts`、驻留名额统计、LRU 自动收起、`maxOpenConversations` 服务端配置与相关提示；打开、切换、恢复历史会话永不受数量限制，也不再统计对话数（子代理只由既有 `KEEL_MAX_SUBAGENTS` 管）。
+
+<!-- auto-i18n:start -->
+
+### i18n
+
+- 前端新增 key（6）：`detachSubagent`、`detachSubagentConfirm`、`pluginCheckUpdateOne`、`termLinkReconnecting`、`channelConversationViewTip`、`sharedConversationViewTip`
+- 前端中文变更（2）：`takeoverConversation`、`takeoverConfirm`
+- 前端英文变更（13）：`quickPhrasesDesc`、`quickPhrasesPlaceholder`、`quickPhrasesEmpty`、`quickPhrasesSendTip`、`quickPhrasesEditPh`、`takeoverConversation`、`takeoverConfirm`、`quickPhrase.uploadGitHub`、`quickPhrase.handlePr`、`quickPhrase.handleIssue`、`quickPhrase.closeIssue`、`browserControlNoDesktopBridge`、`browserControlNoHostBridge`
+- 服务端新增 key（29）：`browser.design.hint`、`browser.design.action`、`browser.design.kind`、`browser.design.content`、`browser.design.dimensions`、`browser.design.themePreview`、`browser.design.preview`、`browser.script.hint`、`browser.script.action`、`browser.script.unsupported`、`browser.tool.failed`、`browser.page.hint`、`browser.page.op`、`browser.page.current`、`browser.page.screenshot`、`browser.page.noVision`、`browser.page.closed`、`browser.page.timeout`、`browser.page.aborted`、`browser.page.noClient`、`browser.page.failed`、`browser.page.reset`、`browser.page.disconnected`、`subagents.steer.revived.relaunch`、`subagents.steer.revived`、`subagents.steer.parent.missing`、`subagents.steer.already.resumed`、`subagents.steer.revive.failed`、`subagents.resume.continue`
 
 ## [0.135.0] - 2026-12-16
 
@@ -3051,7 +3087,8 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.90.1]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.1
 [0.90.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.0
 [0.89.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.89.0
-[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.135.0...main
+[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.136.0...main
+[0.136.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.136.0
 [0.135.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.135.0
 [0.134.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.134.0
 [0.133.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.133.0
