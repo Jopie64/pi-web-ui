@@ -146,6 +146,5 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 				};
 			},
 		},
-		{ shadow: true },
 	);
 }

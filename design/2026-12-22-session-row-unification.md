@@ -611,3 +611,9 @@ Row 组件 (props: SessionRow)
 - **修 bug**：`session-rows-bridge` 里子会话的 `parentId` 原来直接取 `lineage.parent.id`（**会话 id**），而旧模型的对话父子边认**对话 id（句柄）** → 父会话驻留时子行挂不上父行（`buildConversationRows` 按 `parentId` 归组），计数也数不到。现在桥先建 `会话 id → 句柄 id` 映射再填 `parentId`。
 - **等价性测试**（`web/src/features/sidebar/session-rows-bridge.equivalence.test.ts`，4 例）：同一批会话，旧两帧喂 `buildProjectTreeModel` 与 `session_rows` 经桥喂同一个模型 → 渲染的会话集合相等、每条会话只出一行、子会话挂在驻留父行下（`depth>0`）。
 - **测试工程**：`tsconfig.tests.json` 补 `vite/client` 类型与 `web/src/build-id.d.ts`（web 侧测试首次 import `project-tree` → `use-chat` → CSS / `__BUILD_ID__`）。
+
+### 5.10 P1b-2 第 2 步补强二（已完成 · 跨引擎子代理 + 去掉 `shadow` 字段）
+
+- **修 flag 路径会丢行**：通用引擎的影子源原来只扫本项目的 `listConversations`，**漏了跨引擎子代理**（父是 pi 会话、cwd 在别的项目 → 旧 `emitUniversalConversations` 会把它们带进本项目）。现在按旧口径补进本项目（`project` 归到父行所在项目，只捞父不在通用引擎里的）。已知取舍：过渡期它们拿不到 `lineage`（父是 pi 的对话 id，不是本引擎的 `SessionKey`）→ flag 下先当顶层行。
+- **去掉 `shadow` 字段**：`session_rows` 帧不再自称影子（`shared/protocol-server-messages.ts`、`emitSessionFrame`、两个适配器、测试同步）；协议仍是 v72（未发布）。
+- 测试：`server/universal/session-rows-shadow.test.ts` +2 例（跨引擎子代理带进本项目；原生 `uconv-/subconv-` 子会话不重复带）。

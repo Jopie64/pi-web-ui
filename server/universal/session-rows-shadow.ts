@@ -36,9 +36,9 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 	const project = host.cwd();
 	const keyOf = (id: string): SessionKey => sessionKeyOf(engine, id);
 
-	const toRecord = (conv: UniversalConversation, persisted: boolean): SessionRecord => ({
+	const toRecord = (conv: UniversalConversation, persisted: boolean, projectOverride?: string): SessionRecord => ({
 		key: keyOf(conv.id),
-		project: conv.cwd ?? project,
+		project: projectOverride ?? conv.cwd ?? project,
 		title: conv.title,
 		firstMessage: firstUserText(conv) || conv.title,
 		messageCount: conv.messages.length,
@@ -54,9 +54,31 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 	const load = (targetCwd: string): UniversalConversation[] =>
 		targetCwd === project ? (snapshot ??= host.listConversations(targetCwd)) : host.listConversations(targetCwd);
 
+	// 跨引擎子代理（父是 pi 会话、cwd 在别的项目）：不在本席位当前 cwd 的列表里，也要带进本项目
+	// （行归到父行所在项目），否则左栏整条消失 —— 与旧 `emitUniversalConversations` 同一口径。
+	// 已知取舍：过渡期它们拿不到 `lineage`（父是 pi 的对话 id，不是本引擎的会话 key）→ flag 下先当顶层行。
+	const crossProjectExtras: UniversalConversation[] = [];
+	try {
+		const have = new Set(load(project).map((conv) => conv.id));
+		for (const extra of host.listSubagentConversationsAcrossProjects?.() ?? []) {
+			if (have.has(extra.id)) continue;
+			if (!extra.isSubagent || !extra.subagentParentId) continue;
+			// 只捞「父不在通用引擎里」的（跨引擎）；通用引擎原生子会话归它自己项目管。
+			if (/^(uconv-|subconv-)/.test(String(extra.subagentParentId))) continue;
+			crossProjectExtras.push(extra);
+			have.add(extra.id);
+		}
+	} catch {}
+
 	const source: SessionSource = {
 		engine,
-		list: (targetCwd) => load(targetCwd).map((conv) => toRecord(conv, true)),
+		list: (targetCwd) =>
+			targetCwd === project
+				? [
+						...load(targetCwd).map((conv) => toRecord(conv, true)),
+						...crossProjectExtras.map((conv) => toRecord(conv, true, project)),
+					]
+				: load(targetCwd).map((conv) => toRecord(conv, true)),
 	};
 	const index = new SessionIndex({ sources: [source] });
 	const residency = new ResidencyRegistry();
@@ -77,23 +99,19 @@ export function emitUniversalShadowSessionRows(host: SessionListHost, engine: En
 	const questionByConversation = new Map(host.questions().map((question) => [question.conversationId, question]));
 	const defaultTitle = host.lang() === "zh" ? "新对话" : "New chat";
 
-	emitSessionFrame(
-		host,
-		{
-			project,
-			index,
-			residency,
-			lineage,
-			activity: (key) => {
-				const conv = host.conversations().get(key.id);
-				const question = questionByConversation.get(key.id);
-				return {
-					...(conv && host.isStreaming(conv) ? { streaming: true } : {}),
-					...(question ? { question: question.questions[0]?.question ?? "" } : {}),
-				};
-			},
-			displayName: (record) => record.title.trim() || defaultTitle,
+	emitSessionFrame(host, {
+		project,
+		index,
+		residency,
+		lineage,
+		activity: (key) => {
+			const conv = host.conversations().get(key.id);
+			const question = questionByConversation.get(key.id);
+			return {
+				...(conv && host.isStreaming(conv) ? { streaming: true } : {}),
+				...(question ? { question: question.questions[0]?.question ?? "" } : {}),
+			};
 		},
-		{ shadow: true },
-	);
+		displayName: (record) => record.title.trim() || defaultTitle,
+	});
 }

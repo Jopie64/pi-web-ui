@@ -63,7 +63,6 @@ describe("pi 影子会话行（P0/P1a）", () => {
 			isPinned: (_cwd, file) => file.includes(UUID_A),
 		});
 		const frame = rowsOf(sent);
-		expect(frame.shadow).toBe(true);
 		expect(frame.project).toBe(PROJECT);
 		const a = frame.rows.find((r) => r.key.id === UUID_A)!;
 		const b = frame.rows.find((r) => r.key.id === UUID_B)!;

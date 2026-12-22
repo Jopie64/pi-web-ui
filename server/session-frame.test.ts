@@ -86,18 +86,16 @@ describe("SessionFrame（合成 SessionRow）", () => {
 		expect(rows[1].persisted).toBe(false);
 	});
 
-	it("emitSessionFrame 发 session_rows；shadow:true 透传", () => {
+	it("emitSessionFrame 发 session_rows", () => {
 		const sent: ServerMessage[] = [];
 		emitSessionFrame(
 			{ send: (m) => sent.push(m) },
 			{ project: PROJECT, index: indexOf([rec("conv-a")]), residency: new ResidencyRegistry() },
-			{ shadow: true },
 		);
 		expect(sent).toHaveLength(1);
 		const frame = sent[0];
 		expect(frame.type).toBe("session_rows");
 		if (frame.type !== "session_rows") throw new Error("unreachable");
-		expect(frame.shadow).toBe(true);
 		expect(frame.project).toBe(PROJECT);
 		expect(frame.rows).toHaveLength(1);
 	});

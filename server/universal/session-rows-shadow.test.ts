@@ -20,6 +20,7 @@ function conv(id: string, over: Partial<UniversalConversation> = {}): UniversalC
 interface HostOptions {
 	disk?: UniversalConversation[];
 	memory?: UniversalConversation[];
+	crossProject?: UniversalConversation[];
 	streaming?: string[];
 	questions?: Array<{ conversationId: string; id: string; questions: Array<{ question?: string }> }>;
 }
@@ -34,6 +35,7 @@ function hostOf(options: HostOptions): { host: SessionListHost; sent: ServerMess
 		questions: () => options.questions ?? [],
 		isStreaming: (c: UniversalConversation) => (options.streaming ?? []).includes(c.id),
 		lang: () => "zh",
+		listSubagentConversationsAcrossProjects: () => options.crossProject ?? [],
 		send: (m: ServerMessage) => {
 			sent.push(m);
 		},
@@ -55,7 +57,6 @@ describe("通用引擎影子会话行（P1b-1 常发）", () => {
 		});
 		emitUniversalShadowSessionRows(host, "codex");
 		const frame = rowsOf(sent);
-		expect(frame.shadow).toBe(true);
 		expect(frame.project).toBe(PROJECT);
 		expect(frame.rows.map((r) => r.key.id)).toEqual(["a", "b"]);
 		expect(frame.rows.every((r) => r.key.engine === "codex")).toBe(true);
@@ -83,6 +84,27 @@ describe("通用引擎影子会话行（P1b-1 常发）", () => {
 		const child = rows.find((r) => r.key.id === "child")!;
 		expect(child.lineage?.parent).toEqual({ engine: "codex", id: "parent" });
 		expect(parent.lineage?.childCount).toBe(1);
+	});
+
+	it("跨引擎子代理（父是 pi 会话）也带进本项目，不消失", () => {
+		const { host, sent } = hostOf({
+			disk: [conv("a")],
+			crossProject: [conv("subconv-x", { isSubagent: true, subagentParentId: "c-12", cwd: "/other/proj" })],
+		});
+		emitUniversalShadowSessionRows(host, "codex");
+		const rows = rowsOf(sent).rows;
+		const extra = rows.find((r) => r.key.id === "subconv-x")!;
+		expect(extra).toBeDefined();
+		expect(extra.project).toBe(PROJECT);
+	});
+
+	it("原生子会话（父是 uconv-/subconv-）不重复带进本项目", () => {
+		const { host, sent } = hostOf({
+			disk: [],
+			crossProject: [conv("subconv-native", { isSubagent: true, subagentParentId: "uconv-1" })],
+		});
+		emitUniversalShadowSessionRows(host, "codex");
+		expect(rowsOf(sent).rows.map((r) => r.key.id)).not.toContain("subconv-native");
 	});
 
 	it("activity：streaming 与提问", () => {

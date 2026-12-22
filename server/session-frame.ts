@@ -63,18 +63,9 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 	});
 }
 
-/** 出一帧。`shadow: true` = 影子帧（前端不消费，只作新旧投影比对）。 */
-export function emitSessionFrame(
-	host: { send(message: ServerMessage): void },
-	input: SessionFrameInput,
-	options: { shadow?: boolean } = {},
-): SessionRow[] {
+/** 出一帧 `session_rows`。 */
+export function emitSessionFrame(host: { send(message: ServerMessage): void }, input: SessionFrameInput): SessionRow[] {
 	const rows = buildSessionRows(input);
-	host.send({
-		type: "session_rows",
-		project: input.project,
-		rows,
-		...(options.shadow ? { shadow: true } : {}),
-	});
+	host.send({ type: "session_rows", project: input.project, rows });
 	return rows;
 }
