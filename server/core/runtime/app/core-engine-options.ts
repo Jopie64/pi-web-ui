@@ -111,6 +111,8 @@ export interface CoreEngineOptions extends HostFaceFactories {
 	 * 这里不是能力门禁：没注入就只是「没有这个钩子」，不抛 `CoreEngineNotReadyError`。
 	 */
 	pluginToolSync?: () => PluginToolSyncPort | undefined;
+	/** 通用对话投递编排层（宿主实现：`ConversationDeliveryRouter`）：`chatFromPlugin` 起轮前绑定。 */
+	conversationDelivery?: import("../conversation-delivery.js").ConversationDeliveryPort;
 	/** MCP 项目运行时（宿主 `McpProjectRuntimeRegistry`）：开会话时 retain/prepare，关会话时释放。 */
 	mcpProjects?: () => CoreMcpProjectsPort | undefined;
 	/**

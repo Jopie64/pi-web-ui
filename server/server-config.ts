@@ -30,7 +30,6 @@ export type ServerFileConfig = {
 	pathCapture?: boolean;
 	pathCaptureTimeoutMs?: number;
 	historyWindow?: number;
-	maxOpenConversations?: number;
 	maxSubagents?: number;
 	subagentAutoWakeMaxTurns?: number;
 	subagentLedgerMaxRuns?: number;
@@ -255,7 +254,6 @@ const NUMBER_CFG_KEYS: readonly (keyof ServerFileConfig)[] = [
 	"offlineRowsTtlMs",
 	"pathCaptureTimeoutMs",
 	"historyWindow",
-	"maxOpenConversations",
 	"maxSubagents",
 	"subagentAutoWakeMaxTurns",
 	"subagentLedgerMaxRuns",

@@ -379,8 +379,8 @@
 	"schedulerViewTip": "Click to view this scheduled task conversation directly",
 	"elsewhereTip": "Conversation open in another tab / device (running, or finished but still held there; right-click to take over and view it here)",
 	"elsewhereActions": "Actions (take over here, copy id…)",
-	"takeoverConversation": "Take over to this page",
-	"takeoverConfirm": "Confirm take over to this page?",
+	"takeoverConversation": "Take control (conversation stays in place)",
+	"takeoverConfirm": "Take control of this conversation?",
 	"takeoverHasQuestion": "Has a pending question — click to answer it here",
 	"waitingQuestionBadge": "Waiting on your answer — click to view",
 	"tabRunning": "Running",
@@ -4282,5 +4282,7 @@
 	"conversationImport.pasting": "Importing…",
 	"conversationImport.pickFile": "Choose file…",
 	"exportDownload": "Download as Markdown",
-	"conversationImport.overwritten": "overwrote {{count}}"
+	"conversationImport.overwritten": "overwrote {{count}}",
+	"channelConversationViewTip": "Click to open this channel conversation (shared across endpoints; keep chatting here)",
+	"sharedConversationViewTip": "Click to open this shared conversation (view and keep chatting; ownership stays with its host)"
 }

@@ -7,7 +7,7 @@ import type { EngineId, SessionSummary } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
 import { clearConversationUnread } from "../../../unread-conversations";
 import { normalizeSessionPathKey } from "../../../use-chat";
-import { categorizeTitle, type SessionMenuTarget } from "../model";
+import { categorizeTitle, channelBadgeLabel, type SessionMenuTarget } from "../model";
 import type { HistoryRunningInfo } from "../project-tree";
 import { rowErrorTitle, rowIsActive, rowStatusOf, type RowActivityFacts, type RowStatusKind } from "../row-status";
 import { EngineGlyph, RowMain, RowStatusIndicator, SubagentTreeBadge } from "./RowWidgets";
@@ -87,6 +87,8 @@ export function HistorySessionRow({
 	const hasQuestion = Boolean(runInfo?.hasQuestion);
 	const hasError = Boolean(runInfo?.hasError || runInfo?.error);
 	const isCli = Boolean(s.nativeCli || runInfo?.conv?.nativeCli);
+	const channelKey = s.channel ?? runInfo?.conv?.channel;
+	const channelLabel = channelKey ? channelBadgeLabel(channelKey, t) : "";
 	const cliPhase = runInfo?.conv?.nativeCli?.status?.phase;
 	const cliState = isCli ? nativeCliRowState(runInfo?.conv?.nativeCli, runInfo?.conv?.error) : undefined;
 	const isCliRunning = cliState === "busy";
@@ -223,6 +225,11 @@ export function HistorySessionRow({
 							</span>
 						)}
 						{isCli && <span className="lp-cli-badge">CLI</span>}
+						{!isCli && channelLabel && (
+							<span className="lp-cli-badge" title={t("channelConversationViewTip")}>
+								{channelLabel}
+							</span>
+						)}
 						<span className="conv-meta-zone">
 							{subagentTotal > 0 && (
 								<SubagentTreeBadge

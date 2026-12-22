@@ -18,6 +18,8 @@ export function createPromptRenderExtension(binding: PromptRenderBinding): Inlin
 		factory: (pi) => {
 			pi.on("before_agent_start", (_event, ctx) => {
 				const inventory = pi.getAllTools();
+				const botId = typeof binding.botId === "function" ? binding.botId() : binding.botId;
+				const agentProfile = typeof binding.agentProfile === "function" ? binding.agentProfile() : binding.agentProfile;
 				// 库存 = 声明目录 ∪ 会话现存工具：插件/MCP 只有会话知道，而声明件即使这一轮没被注册
 				// （按需未加载）也必须留在目录里 —— 否则加载一次提示词就变了，前缀缓存当场作废。
 				const tools = binding.catalog({
@@ -26,16 +28,17 @@ export function createPromptRenderExtension(binding: PromptRenderBinding): Inlin
 					active: pi.getActiveTools(),
 					deferred: deferredToolNames(inventory),
 					settings: binding.settings(),
+					...(Array.isArray(agentProfile?.tools) ? { allowed: agentProfile.tools } : {}),
 				});
-				const botId = typeof binding.botId === "function" ? binding.botId() : binding.botId;
 				const isBot = Boolean(botId) || binding.clientId.startsWith("device-task-");
 				const isRemote = isRemoteWorkspaceUri(restoreWorkspaceUriFromSessionDir(ctx.cwd));
-				if (!tools && !isBot && !isRemote) return undefined;
+				if (!tools && !isBot && !isRemote && !agentProfile) return undefined;
 				const rendered = binding.port.render({
 					cwd: ctx.cwd,
 					clientId: binding.clientId,
 					conversationId: binding.conversationId,
 					...(botId ? { botId } : {}),
+					...(agentProfile ? { agentProfile } : {}),
 					...(tools ? { tools } : {}),
 				});
 				return typeof rendered === "string" && rendered.trim() !== "" ? { systemPrompt: rendered } : undefined;

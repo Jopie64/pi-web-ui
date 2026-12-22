@@ -20,6 +20,8 @@ export interface TurnImageContent {
 export interface TurnInput {
 	text: string;
 	clientId?: string;
+	/** 发起本轮的端点身份（浏览器 clientId / 渠道账号 pseudo clientId）：输入控制权租约的持有人。 */
+	controllerId?: string;
 	visibleText?: string;
 	images?: TurnImageContent[];
 	queuedImages?: QueuedImageRef[];

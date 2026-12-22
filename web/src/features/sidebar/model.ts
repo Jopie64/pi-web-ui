@@ -111,6 +111,15 @@ export type LpWeights = Record<string, number>;
 
 const CHANNEL_PREFIX_RE = /^\[(微信|feishu|飞书|dingtalk|钉钉|wechat|qq|telegram)[^\]]*\]\s*(.*)$/i;
 
+/** 渠道标签（QQ / 微信 / 飞书 / 钉钉…）：标题前缀与同侧栏渠道会话行共用同一份展示名。 */
+export function channelBadgeLabel(raw: string, t: Translate): string {
+	const key = String(raw ?? "").toLowerCase();
+	if (key.includes("wechat") || key.includes("微信")) return t("lpChannelWechat");
+	if (key.includes("feishu") || key.includes("飞书")) return t("lpChannelFeishu");
+	if (key.includes("dingtalk") || key.includes("钉钉")) return t("lpChannelDingtalk");
+	return key.toUpperCase();
+}
+
 export function categorizeTitle(
 	rawTitle: string,
 	flags: { fork?: boolean; scheduler?: boolean; tui?: boolean },
@@ -118,16 +127,7 @@ export function categorizeTitle(
 ): { cleanTitle: string; categoryTag: CategoryTag | null } {
 	const m = rawTitle.match(CHANNEL_PREFIX_RE);
 	if (m) {
-		const rawCh = m[1]!.toLowerCase();
-		const label =
-			rawCh.includes("微信") || rawCh === "wechat"
-				? t("lpChannelWechat")
-				: rawCh.includes("飞书") || rawCh === "feishu"
-					? t("lpChannelFeishu")
-					: rawCh.includes("钉钉") || rawCh === "dingtalk"
-						? t("lpChannelDingtalk")
-						: rawCh.toUpperCase();
-		return { cleanTitle: m[2]?.trim() || rawTitle, categoryTag: { key: "wechat", label } };
+		return { cleanTitle: m[2]?.trim() || rawTitle, categoryTag: { key: "wechat", label: channelBadgeLabel(m[1]!, t) } };
 	}
 	if (flags.fork) return { cleanTitle: rawTitle, categoryTag: { key: "fork", label: t("lpBadgeFork") } };
 	if (flags.scheduler) return { cleanTitle: rawTitle, categoryTag: { key: "scheduler", label: t("lpBadgeScheduler") } };

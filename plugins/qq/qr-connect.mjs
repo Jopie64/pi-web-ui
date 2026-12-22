@@ -10,8 +10,10 @@
  * `startQrConnect`）。本模块只负责「可选依赖 + 状态机 + 广播」，
  * 不自己拼签到接口、不缓存第二份绑定结论。
  *
- * 依赖按需安装（与 silk-wasm 同一机制）：该包 UNLICENSED，不随本仓库分发。
+ * 依赖按需安装（与 silk-wasm 同一机制，见 on-demand-dep.mjs）：该包 UNLICENSED，不随本仓库分发。
  */
+import { importOnDemand } from "./on-demand-dep.mjs";
+
 export const QR_CONNECT_DEP = "@tencent-connect/qqbot-connector@1.2.0";
 /** 只用来兜住「SDK 已经起来了但一直没回调二维码」的异常，正常路径由回调推进。 */
 const QR_FIRST_DISPLAY_TIMEOUT_MS = 20000;
@@ -169,12 +171,12 @@ export function createQrConnector({ host, onCredentials, load, log } = {}) {
 	return { start, cancel, dispose, getState, isBusy: () => state.status === "starting" || state.status === "waiting" };
 }
 
-/** 可选依赖取用：先让宿主装，再动态 import（与 voice.mjs 的 silk-wasm 同一机制）。 */
+/** 可选依赖取用：先让宿主装，再按入口文件导入（与 voice.mjs 的 silk-wasm 同一机制）。 */
 async function loadQrConnectSdk(host) {
 	if (typeof host?.ensureDeps !== "function") {
 		throw new Error("当前宿主不支持按需安装依赖（host.ensureDeps 缺失），请升级 pi-web-ui");
 	}
-	const ok = await host.ensureDeps([QR_CONNECT_DEP]);
-	if (!ok) throw new Error(`组件安装失败：${QR_CONNECT_DEP}（请检查网络或手动安装）`);
-	return import("@tencent-connect/qqbot-connector");
+	const mod = await importOnDemand(host, "@tencent-connect/qqbot-connector", QR_CONNECT_DEP);
+	if (!mod) throw new Error(`组件安装失败：${QR_CONNECT_DEP}（请检查网络或手动安装）`);
+	return mod;
 }

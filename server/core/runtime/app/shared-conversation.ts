@@ -1,12 +1,7 @@
 import type { DispatchSession } from "../engine-service.js";
 import type { PageCallRequest, PageCallResult } from "../contracts/page.js";
-import type { ServerMessage, UiState } from "../../../../shared/protocol.js";
-import {
-	buildSnapshotProduct,
-	SnapshotChannel,
-	snapshotContentKey,
-	type SnapshotProduct,
-} from "../domains/snapshots/index.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
+import { buildSnapshotProduct, SnapshotChannel, type SnapshotProduct } from "../domains/snapshots/index.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import { isUnattendedClientId } from "../client-id-utils.js";
 
@@ -17,21 +12,26 @@ export interface SharedViewerEntry {
 	conversationId: string;
 	readOnly: boolean;
 	send: FrameSender;
+	/** 观众自己这条投递流的版本号（只增不减；与宿主运行时活动对话的 rev 无关）。 */
+	rev: number;
 }
 
-function sharedOf(viewer: Pick<SharedViewerEntry, "ownerId" | "conversationId" | "readOnly">) {
-	return { owner: viewer.ownerId, conversationId: viewer.conversationId, readOnly: viewer.readOnly };
-}
-
-/** 观众看到的初始内容：主人那份快照 + 一句「这是谁在共享」。 */
-function productOf(viewer: SharedViewerEntry, state: UiState): SnapshotProduct {
-	const { messages, ...light } = state;
-	return buildSnapshotProduct({ ...light, sharedConversation: sharedOf(viewer) }, messages);
+function sharedOf(viewer: Pick<SharedViewerEntry, "ownerId" | "conversationId" | "readOnly">, controller?: string) {
+	return {
+		owner: viewer.ownerId,
+		conversationId: viewer.conversationId,
+		readOnly: viewer.readOnly,
+		...(controller ? { controller } : {}),
+	};
 }
 
 /**
- * 旁观共享会话注册表：把只读/协作旁观者管理与帧转发从 `CoreEngine` 中拆出，
- * 保持核心引擎文件体积受控，同时不绕过快照域的拼帧单源。
+ * 多端共享会话注册表：一个对话托管在某个服务端运行态（owner）里，任何端都可以附着成
+ * 只读/可写观众；所有观众共享同一份宿主快照与同一把「活跃运行 / 输入控制」锁。
+ *
+ * - 打开（open）只是登记并推一帧初始快照：**不迁移对话、不改所有权**；
+ * - 宿主状态有变（refreshOwner）就按每个观众自己的基线推差异（各自的 rev / 消息序列）；
+ * - 观众发来的输入由 `shared-conversation-dispatch.ts` 路由回宿主运行时，不另开写者。
  */
 export class SharedViewerRegistry {
 	private readonly viewers = new Map<string, SharedViewerEntry>();
@@ -40,6 +40,10 @@ export class SharedViewerRegistry {
 
 	get size(): number {
 		return this.viewers.size;
+	}
+
+	entry(viewerId: string): SharedViewerEntry | undefined {
+		return this.viewers.get(viewerId);
 	}
 
 	open(
@@ -51,16 +55,33 @@ export class SharedViewerRegistry {
 		options?: { readOnly?: boolean },
 	): boolean {
 		const ownerRt = runtimes.get(ownerId);
-		const state = ownerRt?.snapshotStateFor(convId);
-		if (!state) return false;
+		const conv = ownerRt?.registry.get(convId);
+		if (!ownerRt || !conv) return false;
 		const readOnly = options?.readOnly !== false;
-		const entry = { ownerId, conversationId: convId, readOnly, send };
+		const prev = this.viewers.get(viewerId);
+		if (prev && prev.send !== send) this.channels.delete(prev.send);
+		const entry: SharedViewerEntry = {
+			ownerId,
+			conversationId: convId,
+			readOnly,
+			send,
+			rev: prev && prev.ownerId === ownerId && prev.conversationId === convId ? prev.rev : 0,
+		};
 		this.viewers.set(viewerId, entry);
-		// 初始帧也过闸：观众手上没有基线→必然全量；之后的转发只补差异。
-		this.pushTo(entry, productOf(entry, state));
+		// 初始帧强制全量：观众手上此时还没有这条对话的基线。
+		this.pushEntry(entry, ownerRt, { force: true });
 		return true;
 	}
 
+	/** 宿主 runtime 被孤儿认领换了 clientId：附着在它上面的观众跟着改键，共享视图不断线。 */
+	remapOwner(fromOwnerId: string, toOwnerId: string): void {
+		if (fromOwnerId === toOwnerId) return;
+		for (const entry of this.viewers.values()) {
+			if (entry.ownerId === fromOwnerId) entry.ownerId = toOwnerId;
+		}
+	}
+
+	/** 解除某个观众的共享视图（客户端切回自己的对话 / 断开时调用）。 */
 	close(viewerId: string, runtimes: ReadonlyMap<string, ClientRuntime>): void {
 		const entry = this.viewers.get(viewerId);
 		if (!this.viewers.delete(viewerId)) return;
@@ -70,6 +91,8 @@ export class SharedViewerRegistry {
 	}
 
 	cleanupClient(clientId: string, runtimes: ReadonlyMap<string, ClientRuntime>): void {
+		const own = this.viewers.get(clientId);
+		if (own) this.channels.delete(own.send);
 		this.viewers.delete(clientId);
 		for (const [viewerId, viewer] of [...this.viewers.entries()]) {
 			if (viewer.ownerId === clientId) {
@@ -96,27 +119,133 @@ export class SharedViewerRegistry {
 		};
 	}
 
-	/**
-	 * 把**同一份内容**转给主人名下的旁观者：每个观众按自己的基线判全量/增量，
-	 * 只是在 light 里多注一个 `sharedConversation`（所以内容键按注入后的 light 重算，
-	 * 与观众手上那一帧同口径）。
-	 */
-	forwardSnapshot(clientId: string, product: SnapshotProduct, options: { force?: boolean } = {}): void {
+	/** 宿主运行时出了一帧快照（或任一状态变更触发 flush）：把附着在它上面的所有观众按各自基线刷新。 */
+	refreshOwner(ownerId: string, runtimes: ReadonlyMap<string, ClientRuntime>, options: { force?: boolean } = {}): void {
 		if (this.viewers.size === 0) return;
-		for (const viewer of this.viewers.values()) {
-			if (viewer.ownerId !== clientId) continue;
-			if (product.conversationId !== viewer.conversationId) continue;
-			const light = { ...product.light, sharedConversation: sharedOf(viewer) };
-			this.channelFor(viewer.send).push(
-				{ ...product, light, contentKey: snapshotContentKey(light) },
-				(message) => this.deliverTo(viewer, message),
-				options,
-			);
+		const ownerRt = runtimes.get(ownerId);
+		for (const [viewerId, entry] of [...this.viewers.entries()]) {
+			if (entry.ownerId !== ownerId) continue;
+			if (!ownerRt || !ownerRt.registry.get(entry.conversationId)) {
+				this.viewers.delete(viewerId);
+				this.channels.delete(entry.send);
+				continue;
+			}
+			this.pushEntry(entry, ownerRt, options);
 		}
 	}
 
-	private pushTo(viewer: SharedViewerEntry, product: SnapshotProduct): void {
-		this.channelFor(viewer.send).push(product, (message) => this.deliverTo(viewer, message), { force: true });
+	/** 观众重连换了帧出口（同一 clientId 刷新/重连）：把既有共享视图的帧改投新连接并补一帧全量。 */
+	rebindSender(viewerId: string, send: FrameSender, runtimes: ReadonlyMap<string, ClientRuntime>): boolean {
+		const entry = this.viewers.get(viewerId);
+		if (!entry) return false;
+		if (entry.send !== send) {
+			this.channels.delete(entry.send);
+			entry.send = send;
+		}
+		return this.refreshViewer(viewerId, runtimes, { force: true });
+	}
+
+	/** 单推某个观众的当前快照（`get_state` / 控制权交接后立即刷新）。 */
+	refreshViewer(
+		viewerId: string,
+		runtimes: ReadonlyMap<string, ClientRuntime>,
+		options: { force?: boolean } = {},
+	): boolean {
+		const entry = this.viewers.get(viewerId);
+		if (!entry) return false;
+		const ownerRt = runtimes.get(entry.ownerId);
+		if (!ownerRt || !ownerRt.registry.get(entry.conversationId)) return false;
+		this.pushEntry(entry, ownerRt, options);
+		return true;
+	}
+
+	/** 宿主运行时产出的全局帧（如 notice）也发给附着在它上面的所有观众。 */
+	broadcastToOwnerViewers(ownerId: string, msg: ServerMessage, exceptViewerId?: string): void {
+		for (const [viewerId, entry] of this.viewers) {
+			if (entry.ownerId !== ownerId || viewerId === exceptViewerId) continue;
+			this.deliverTo(entry, msg);
+		}
+	}
+
+	/**
+	 * 宿主运行时的交互帧（待答问卷 / 工具审批）也转给对应的共享观众：
+	 * 观众可像宿主自己的页面一样作答，答案按 owner/global 回到同一个等待方。
+	 */
+	relayOwnerInteraction(ownerId: string, msg: ServerMessage): void {
+		if (
+			msg.type !== "tool_approval_pending" &&
+			msg.type !== "question_pending" &&
+			msg.type !== "tool_approval_resolved" &&
+			msg.type !== "question_retracted"
+		)
+			return;
+		const convId = "conversationId" in msg ? (msg.conversationId as string | undefined) : undefined;
+		for (const entry of this.viewers.values()) {
+			if (entry.ownerId !== ownerId) continue;
+			if (convId && entry.conversationId !== convId) continue;
+			this.deliverTo(entry, { ...msg, owner: ownerId, global: true });
+		}
+	}
+
+	/** 向观众推一帧（notice 等非快照帧直接透传）。 */
+	sendFrame(viewerId: string, msg: ServerMessage): boolean {
+		const entry = this.viewers.get(viewerId);
+		if (!entry) return false;
+		try {
+			return entry.send(msg) !== false;
+		} catch {
+			return false;
+		}
+	}
+
+	/**
+	 * 轻量控制权交接：把观众升级为可写、其余不动；若当前有活跃运行且允许抢占，先让当前轮中止
+	 * （让出写锁），随后观众即可直接发送（发送本身就是等锁/抢占）。
+	 */
+	async handoff(
+		viewerId: string,
+		ownerId: string,
+		convId: string,
+		runtimes: ReadonlyMap<string, ClientRuntime>,
+		options: { preempt?: boolean } = {},
+	): Promise<boolean> {
+		const entry = this.viewers.get(viewerId);
+		if (!entry || entry.ownerId !== ownerId || entry.conversationId !== convId) return false;
+		entry.readOnly = false;
+		const ownerRt = runtimes.get(ownerId);
+		const conv = ownerRt?.registry.get(convId);
+		if (!ownerRt || !conv) return false;
+		if (options.preempt !== false && conv.phase === "running") {
+			const opened = ownerRt.options.sessions?.get(convId);
+			try {
+				await opened?.session.abort?.();
+			} catch {}
+			// 中止后的结算在喂轮 promise 的 finally 里：最多等一小会儿让相位回收，不把交接卡死。
+			await Promise.race([
+				ownerRt.turns.whenIdle(convId),
+				new Promise<void>((resolve) => {
+					const timer = setTimeout(resolve, 3_000);
+					timer.unref?.();
+				}),
+			]);
+			ownerRt.publisher.flush({ forceFull: false });
+		}
+		this.refreshViewer(viewerId, runtimes, { force: true });
+		return true;
+	}
+
+	private pushEntry(entry: SharedViewerEntry, ownerRt: ClientRuntime, options: { force?: boolean } = {}): void {
+		const state = ownerRt.snapshotStateFor(entry.conversationId);
+		if (!state) return;
+		const conv = ownerRt.registry.get(entry.conversationId);
+		const controller = conv?.controller?.holder;
+		entry.rev += 1;
+		const { messages, ...light } = state;
+		const product: SnapshotProduct = buildSnapshotProduct(
+			{ ...light, rev: entry.rev, sharedConversation: sharedOf(entry, controller) },
+			messages,
+		);
+		this.channelFor(entry.send).push(product, (message) => this.deliverTo(entry, message), options);
 	}
 
 	private channelFor(send: FrameSender): SnapshotChannel {

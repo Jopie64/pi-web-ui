@@ -13,9 +13,12 @@ import {
 	type SubagentLink,
 } from "./subagent-link.js";
 import { cleanTranscriptSessionName, cleanTranscriptUserText } from "./injected-prompt.js";
+import { CHANNEL_CUSTOM_TYPE, parseChannelMarker } from "./channel-marker.js";
 
 export interface SessionListInfo extends SessionInfo {
 	nativeCli?: NativeCliConfig;
+	/** 渠道插件 ID（`keel/channel` 转录标记）：渠道会话历史行显示 QQ 等标签。 */
+	channel?: string;
 	/** 最后一条用户消息的时刻（左栏排序的「用户创作时间」）；没有用户消息时缺省。 */
 	editedAt?: number;
 	/** 子代理家谱（子会话转录里的 `keel/subagent-link`）：历史行也带父子边。 */
@@ -41,6 +44,7 @@ export interface SessionListScanState {
 	cwd: string;
 	name?: string;
 	nativeCli?: NativeCliConfig;
+	channel?: string;
 	/** 子代理家谱（`keel/subagent-link`）；没有时缺省。 */
 	subagentLink?: SubagentLink;
 	/** 父会话的子代理登记（`keel/subagent-child`）：已删（removed）的从表里去掉。 */
@@ -58,6 +62,7 @@ const COLON = 0x3a;
 const TIMESTAMP_KEY = Buffer.from('"timestamp"');
 const SESSION_INFO_KEY = Buffer.from('"session_info"');
 const NATIVE_CLI_KEY = Buffer.from(NATIVE_CLI_ENTRY);
+const CHANNEL_KEY = Buffer.from(CHANNEL_CUSTOM_TYPE);
 const SUBAGENT_LINK_KEY = Buffer.from(SUBAGENT_LINK_CUSTOM_TYPE);
 const SUBAGENT_UNLINK_KEY = Buffer.from(SUBAGENT_UNLINK_CUSTOM_TYPE);
 const SUBAGENT_CHILD_KEY = Buffer.from(SUBAGENT_CHILD_CUSTOM_TYPE);
@@ -111,6 +116,7 @@ function applyLine(line: Buffer, st: Fields): void {
 		line.length > FAST_PATH_MIN_BYTES &&
 		line.indexOf(SESSION_INFO_KEY) < 0 &&
 		line.indexOf(NATIVE_CLI_KEY) < 0 &&
+		line.indexOf(CHANNEL_KEY) < 0 &&
 		line.indexOf(SUBAGENT_LINK_KEY) < 0 &&
 		line.indexOf(SUBAGENT_UNLINK_KEY) < 0 &&
 		line.indexOf(SUBAGENT_CHILD_KEY) < 0
@@ -139,6 +145,9 @@ function applyLine(line: Buffer, st: Fields): void {
 		if (typeof rec.parentSession === "string") st.parentSessionPath = rec.parentSession;
 	} else if (rec.type === "session_info") {
 		if (typeof rec.name === "string" && rec.name.trim()) st.name = rec.name.trim();
+	} else if (rec.type === "custom" && rec.customType === CHANNEL_CUSTOM_TYPE) {
+		const ch = parseChannelMarker(rec.data);
+		if (ch) st.channel = ch;
 	} else if (rec.type === "custom" && rec.customType === NATIVE_CLI_ENTRY) {
 		try {
 			st.nativeCli = parseNativeCliMetadata(rec.data);
@@ -213,6 +222,7 @@ function toInfo(filePath: string, fileMtime: number, f: Fields): SessionListInfo
 		cwd: f.cwd,
 		name: cleanTranscriptSessionName(f.name),
 		...(f.nativeCli ? { nativeCli: f.nativeCli } : {}),
+		...(f.channel ? { channel: f.channel } : {}),
 		...(f.subagentLink
 			? {
 					...(f.subagentLink.parentSessionFile ? { subagentParentSessionFile: f.subagentLink.parentSessionFile } : {}),

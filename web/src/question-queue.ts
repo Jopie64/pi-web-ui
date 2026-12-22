@@ -3,7 +3,8 @@ import type { ClientMessage, UiPendingQuestion, UiQueuedQuestion } from "./types
 export type QuestionQueueMode = "queue" | "all" | "manual";
 
 export function questionNavigation(question: QueueQuestion): ClientMessage | undefined {
-	// 问卷永远只挂在**持有者**那个页面里：带 owner 跳过去（服务端按持有者引擎路由，必要时接手）。
+	// 问卷挂在持有者的对话运行态里：带 owner 跳过去——服务端会把本页附着为该对话的共享视图
+	// （对话所有权不迁移，仍由持有者托管），本页即可直接查看并作答。
 	if (question.owner) return { type: "navigate_question", id: question.id, owner: question.owner };
 	const id = question.conversationId ?? question.rootConversationId;
 	return id ? { type: "switch_conversation", id } : undefined;

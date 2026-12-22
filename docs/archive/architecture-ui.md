@@ -67,7 +67,7 @@ React + Capacitor 手机客户端、Hub 账号隔离推送与设备切换见 [`m
 
 **排序键与「最近活动」是两个字段，别混用**：`SessionSummary.modified` / `ConversationSummary.modified` 是最近活动时间（引擎每吐一段、每个工具结果都会推高它，行上显示「多久前」用它）；排序只认 `editedAt`（缺省回落 `modified`，照顾还没发这个字段的旧引擎）。拿活动时间排序，后果就是「多个对话同时在跑时，谁刚出了一段就跳到最上面，用户来回切换时左栏自己重排」。`editedAt` 的推导单源是 `server/core/runtime/domains/history/edited-at.ts`（universal 侧）/ `session-list-scan.ts` 的 `lastUserMessageTime`（pi 转录扫描）：**只认用户消息的时刻**，`assistant` / `toolResult` / 系统提示都不算。
 
-**「打开」不是「编辑」，回合收尾也不是**：`ConversationSummary.modified` / `editedAt` 只由 `ConversationMeta.lastEditedAt` 出（`beginTurn` / 带时间的改名），物化时刻与 `endTurn` 都不写 —— 点开一条已关闭的会话、或引擎把这一回合说完，都不能把行顶到最上面（`Conversation.endTurn` 只推进 `lastActiveAt`）。`ConversationMeta.lastActiveAt` 是另一回事（驻留位 / 腾位 / 别处排序的判据），它由 `createdAt` 播种、物化即算活跃，**不能**拿来当修改时间（拿它当就是「打开历史会话 = 刚编辑过」，一打开就置顶）。流式输出、工具调用、子代理创建/结束、后台通知、问卷、错误、常驻标记、打开/切换会话都不带编辑时间。只有用户成功发送消息（含插队、排队与附件消息）才额外把对应会话提升到顶部。
+**「打开」不是「编辑」，回合收尾也不是**：`ConversationSummary.modified` / `editedAt` 只由 `ConversationMeta.lastEditedAt` 出（`beginTurn` / 带时间的改名），物化时刻与 `endTurn` 都不写 —— 点开一条已关闭的会话、或引擎把这一回合说完，都不能把行顶到最上面（`Conversation.endTurn` 只推进 `lastActiveAt`）。`ConversationMeta.lastActiveAt` 是另一回事（腾位 / 机器人选择 / 别处排序的判据），它由 `createdAt` 播种、物化即算活跃，**不能**拿来当修改时间（拿它当就是「打开历史会话 = 刚编辑过」，一打开就置顶）。流式输出、工具调用、子代理创建/结束、后台通知、问卷、错误、常驻标记、打开/切换会话都不带编辑时间。只有用户成功发送消息（含插队、排队与附件消息）才额外把对应会话提升到顶部。
 
 **排序身份也只走 `session-identity.ts`**：`conversation-order` 的别名表由 `sessionIdentityKeys` 映射到历史命名空间（`conv:`→`conversation:`、`sid:`→`session:`、`file:` 不变），不再自己写一份键规则——私有键表在「裸 token 当 path」（universal）与「从规范文件名推导 uuid」上与单源分叉，表现就是同一条会话在运行/历史两种表示下各排一个位置。占位 `sessionId`（引擎先拿对话 id 当 sessionId）不当身份，不落盘。跨端行去重同理只认 `file:`/`sid:`（`conv:` 是持有方内部编号，不同客户端会撞号），路径先归一化再比。
 

@@ -35,6 +35,8 @@ export interface ToolGateReplayInput {
 	delegateMode?: boolean;
 	/** 会话里已经有转录？只有「从转录恢复」的会话才用当前活跃集给已加载集合播种。 */
 	hasTranscript?: boolean;
+	/** 会话级工具白名单（profile.tools）：存在时作为最终口径重设活动工具集。 */
+	allowedTools?: readonly string[];
 }
 
 export interface ToolGateReplayResult {
@@ -115,6 +117,14 @@ export function replayToolGate(input: ToolGateReplayInput): ToolGateReplayResult
 	applyAgentToolsGating(session, disabled, preset, {
 		forceActive: [...(lazy && preset !== "ask" ? [LOAD_TOOLS_TOOL_NAME, ...loaded] : []), ...activeDeferredMcp],
 	});
+	if (input.allowedTools) {
+		const allowed = new Set(input.allowedTools);
+		const whitelisted = session
+			.getAllTools()
+			.map((tool) => tool.name)
+			.filter((name) => allowed.has(name));
+		session.setActiveToolsByName(whitelisted);
+	}
 	return { active: session.getActiveToolNames(), lazy, onDemand, loaded: [...loaded] };
 }
 
@@ -135,6 +145,7 @@ export interface AutoActivateLazyToolInput extends ToolGateReplayInput {
 export function autoActivateLazyTool(input: AutoActivateLazyToolInput): boolean {
 	const name = input.toolName;
 	if (!name || isNeverLazyTool(name)) return false;
+	if (input.allowedTools && !input.allowedTools.includes(name)) return false;
 	if (!lazyEffectiveOf(input.settings)) return false;
 	const onDemand = lazyOnDemandOf(input.settings);
 	if (!onDemand.includes(name)) return false;

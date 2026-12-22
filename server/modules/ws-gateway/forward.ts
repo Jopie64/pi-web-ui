@@ -245,9 +245,8 @@ export function createForwarder(
 					}
 					break;
 				case "open_shared_conversation": {
-					// 只读共享视图在本仓**没有任何引擎实现**（它随老 agent-service 下线，协议与前端入口一直在）。
-					// 所以这里不再报「不可用」了事：那句「打开那边的对话」的真实意图是接手（接手后就是普通对话），
-					// 路由到同一套持有者引擎口径；接手不了时由它给出可操作的说明。
+					// 多端共享：附着到持有方托管的对话上看实时快照，可写视图还能直接发送（同一把活跃运行 / 输入锁）。
+					// 不迁移对话所有权；引擎未实现共享视图时退回旧的接手机制。
 					if (
 						service.openSharedConversation?.(cid, msg.owner, msg.id, sendShared, {
 							readOnly: msg.readOnly === true,
@@ -260,9 +259,9 @@ export function createForwarder(
 						send({
 							type: "notice",
 							level: "warning",
-							text: "这条对话不在本服务器的任何页面里开着（原生 CLI / 远端设备），只读共享视图暂未提供 —— 请在原窗口查看",
+							text: "这条对话不在本服务器的任何页面里开着（原生 CLI / 远端设备）—— 请在原窗口查看",
 							textEn:
-								"That conversation is not open in any page on this server (native CLI / remote device) and read-only shared views are not implemented yet — check it in the original window.",
+								"That conversation is not open in any page on this server (native CLI / remote device) — check it in the original window.",
 						});
 						return;
 					}
@@ -270,84 +269,11 @@ export function createForwarder(
 						send({
 							type: "notice",
 							level: "info",
-							text: "只读共享视图暂未提供，已改为由本页接手打开（之后本页就是这条对话的发送方）",
-							textEn:
-								"Read-only shared views are not implemented; opening it here instead — this page becomes the sender for that conversation.",
+							text: "当前引擎不支持共享查看，已改为由本页接管打开",
+							textEn: "This engine does not support shared viewing; opening it here instead and taking control.",
 						});
 					}
 					void service.takeOverConversation?.(cid, msg.owner, msg.id);
-					return;
-				}
-				case "open_scheduled_conversation": {
-					// 定时任务的对话就是一条普通对话：直接打开（走 switch_session，不再另做
-					// 「另一处 / 只读共享」）。打开前服务端会让后台持有方放手，避免两个 writer；
-					// 正在跑那一轮则拒绝，等它结束再开。
-					const taskId = String(msg.taskId ?? "").trim();
-					const owner = `scheduler:${taskId.replace(/[^A-Za-z0-9_-]/g, "") || "task"}`;
-					const task = taskId ? scheduler.list().find((t) => t.id === taskId) : undefined;
-					const recorded = new Set<string>();
-					if (task) {
-						for (const h of [task.lastRun, ...task.history]) {
-							if (h?.sessionFile) recorded.add(resolve(h.sessionFile));
-						}
-						if (task.sessionFile) recorded.add(resolve(task.sessionFile));
-					}
-					const convId = String(msg.conversationId ?? "").trim();
-					const live = convId ? service.scheduledConversationFile?.(owner, convId) : undefined;
-					// sessionFile 只认该任务运行记录或该任务后台活会话里真的记过的那个（不让这条消息变成任意会话打开器）。
-					let sessionFile = String(msg.sessionFile ?? "").trim();
-					if (sessionFile) {
-						const resolved = resolve(sessionFile);
-						const matchesLive = Boolean(live && resolve(live) === resolved);
-						if (!recorded.has(resolved) && !matchesLive) sessionFile = "";
-					}
-					if (!sessionFile && live) {
-						sessionFile = live;
-					}
-					if (!sessionFile && task && convId) {
-						for (const h of [task.lastRun, ...task.history]) {
-							if (h?.conversationId === convId && h.sessionFile) {
-								sessionFile = h.sessionFile;
-								break;
-							}
-						}
-						if (!sessionFile && task.conversationId === convId && task.sessionFile) {
-							sessionFile = task.sessionFile;
-						}
-					}
-					if (sessionFile) {
-						const rel = service.releaseScheduledConversation?.(sessionFile);
-						if (rel?.status === "running") {
-							if (
-								rel.ownerId &&
-								rel.conversationId &&
-								service.openSharedConversation?.(cid, rel.ownerId, rel.conversationId, sendShared, {
-									readOnly: true,
-								})
-							) {
-								return;
-							}
-							const label = rel.title || task?.name || taskId;
-							send({
-								type: "notice",
-								level: "warning",
-								text: `该定时任务正在运行中（「${label}」），请等这一轮结束后再打开`,
-								textEn: `This scheduled task is currently running ("${label}"). Wait for the current run to finish before opening.`,
-							});
-							return;
-						}
-						// 文件已定位，接下来「打开这条转录」走唯一的路由入口（`dispatch` → broker 跨引擎路由）：
-						// 直接拿当前活动引擎的 `cs` 调 `switch_session` 会在页面停在别的引擎（如 keel）时
-						// 在错引擎里找 pi 的转录，落得「未能找到目标会话」（定时任务对话看不了）。
-						dispatch({ type: "switch_session", path: sessionFile });
-						return;
-					}
-					send({
-						type: "notice",
-						level: "warning",
-						text: "这次运行还没有可打开的对话（既没有存活会话，也没记录会话文件）",
-						textEn: "This run has no conversation to open: the live session is gone and no session file was recorded.",
-					});
 					return;
 				}
 				case "take_over_conversation":

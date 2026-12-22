@@ -2179,31 +2179,10 @@ svg.status-spinner-right {
 	}
 }
 
-/* 行归属标记 —— 「打开的对话」与「历史会话」此前样式相同，看不出 hover 叉是「移出」还是「删除」。 */
-.lp-row[data-row-kind="history"] .conv-title-row::before {
-	content: "历史";
-	flex-shrink: 0;
-	font-size: var(--fs-10);
-	line-height: 14px;
-	padding: 0 4px;
-	border-radius: 3px;
-	border: 1px solid var(--border);
-	color: var(--text-faint);
-	background: transparent;
-	font-weight: 600;
-}
-.lp-row[data-row-kind="conversation"]:not(:has(.elsewhere-item)) .conv-title-row::before {
-	content: "打开";
-	flex-shrink: 0;
-	font-size: var(--fs-10);
-	line-height: 14px;
-	padding: 0 4px;
-	border-radius: 3px;
-	border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
-	color: var(--accent);
-	background: color-mix(in srgb, var(--accent) 10%, transparent);
-	font-weight: 600;
-}
+/* 行归属（「打开」= 运行中对话 / 「历史」= 磁盘会话）不再用行内文字徽标常驻刷屏——
+   左栏绝大多数行都是历史行，满屏「历史」信息增益为零；× 的语义由图标（× 移出 / 垃圾桶删除）
+   与按钮 title 说明：`dismissConversation`「从运行列表移出（历史记录保留）」vs
+   `deleteSession`「删除该对话记录（不可恢复）」。判定单源仍是 `data-row-kind`。 */
 @media (hover: hover) {
 	.lp-row:has(:focus-visible) .session-item .conv-meta-zone > *:not(.subagents-toggle-badge) {
 		visibility: hidden;
@@ -2217,9 +2196,6 @@ svg.status-spinner-right {
 /* 子代理历史行缩进（挂在父会话行下面显示层级，不加载进运行列表）。 */
 .lp-row.lp-sub[data-row-kind="history"] .session-item {
 	padding-left: calc(8px + var(--depth, 0) * 12px);
-}
-.lp-row.lp-sub[data-row-kind="history"] .conv-title-row::before {
-	content: "子代理";
 }
 
 /* 项目收起时，历史块已是 0 高（grid 0fr）但仍是 flex 子项——容器 gap:1px 对每个不可见块都留 1px，

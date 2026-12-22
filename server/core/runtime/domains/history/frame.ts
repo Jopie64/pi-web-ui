@@ -78,6 +78,7 @@ export function sessionSummaryOf(
 		cwd: entry.cwd,
 		// CLI 转录要带引擎配置：左栏靠它把这一行当 CLI 行（reconnect / stop / 相位都得先认出它是 CLI）。
 		...(entry.nativeCli ? { nativeCli: entry.nativeCli } : {}),
+		...(entry.channel ? { channel: entry.channel } : {}),
 		// 子代理家谱（子会话转录里的 `keel/subagent-link`）：历史行也带父子边，重启后能认亲。
 		...(entry.subagentParentSessionFile ? { subagentParentSessionFile: entry.subagentParentSessionFile } : {}),
 		...(entry.subagentParentSessionId ? { subagentParentSessionId: entry.subagentParentSessionId } : {}),
@@ -153,6 +154,7 @@ export interface ConversationFrameFact {
 	 * 不是 CLI 对话就不给（不编默认相位）。
 	 */
 	nativeCli?: NativeCliConversation;
+	channel?: string;
 	botId?: string;
 	botName?: string;
 }
@@ -213,6 +215,7 @@ function summaryOfConversation(
 		isSubagent,
 		independent: true,
 		...(fact.nativeCli ? { nativeCli: fact.nativeCli } : {}),
+		...(fact.channel ? { channel: fact.channel } : {}),
 		// 行归属单源：客户端不要再按 sessionFile / pinned 猜（猜错就是重复行）。
 		rowKind: conversationRowKind({
 			isStreaming: fact.isStreaming,

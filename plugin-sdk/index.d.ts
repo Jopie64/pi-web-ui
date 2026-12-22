@@ -253,10 +253,51 @@ export interface PluginChatAttachment {
 	fileData?: string;
 }
 
+export type ConversationDeliveryKind = "progress" | "interaction" | "result";
+export type ConversationDeliveryProgressMode = "silent" | "milestones" | "streaming";
+export type ConversationDeliveryStage = "heartbeat" | "tool" | "delta" | "question" | "final";
+
+export interface ConversationDeliveryProgressPolicy {
+	mode: ConversationDeliveryProgressMode;
+	heartbeatMs?: number;
+	minIntervalMs?: number;
+}
+
+export interface ConversationDeliverySpec {
+	channel: string;
+	target: unknown;
+	followSession?: boolean;
+	progress?: ConversationDeliveryProgressPolicy;
+}
+
+export interface ConversationDeliveryPayload {
+	kind: ConversationDeliveryKind;
+	conversationId: string;
+	sessionFile?: string;
+	runId: string;
+	source: "plugin" | "external";
+	stage?: ConversationDeliveryStage;
+	text: string;
+	stopReason?: "stop" | "toolUse" | "error" | "aborted";
+	errorMessage?: string;
+	toolName?: string;
+	at: number;
+}
+
+export interface ConversationAgentProfile {
+	promptPreset?: string;
+	systemPrompt?: string;
+	promptMode?: "append" | "replace";
+	tools?: string[];
+	skills?: string[];
+}
+
 export interface PluginChatRequest {
 	text: string;
 	accountId?: string;
 	conversationId?: string;
+	/** 通用投递：宿主在起轮瞬间绑定会话与渠道目标，统一投递过程/交互/结果。 */
+	delivery?: ConversationDeliverySpec;
 	/**
 	 * 稳定身份 = 会话文件路径（从上次 `chat()` 的回包拿）。想让同一个聊天对象始终落在同一段对话、
 	 * 重启也不变，就把它一起存盘并在下次回传；没开着时宿主会先续开。
@@ -265,7 +306,25 @@ export interface PluginChatRequest {
 	cwd?: string;
 	model?: string;
 	thinkingLevel?: string;
+	/** 会话级智能体档案：传对象 = 设置/覆盖；null = 清空回到全局；省略 = 保持不变。 */
+	agentProfile?: ConversationAgentProfile | null;
 	attachments?: PluginChatAttachment[];
+}
+
+/** 立刻新开一条对话（不发消息）的请求：插件 `/new` 用它把新会话立即建出来。 */
+export interface PluginNewChatRequest {
+	accountId?: string;
+	cwd?: string;
+	title?: string;
+	model?: string;
+	thinkingLevel?: string;
+	agentProfile?: ConversationAgentProfile | null;
+}
+
+export interface PluginAgentOptions {
+	promptPresets: Array<{ name: string }>;
+	tools: Array<{ name: string; group?: string; defaultOn?: boolean }>;
+	skills: Array<{ name: string; description?: string }>;
 }
 
 export interface PluginWorkItem {
@@ -394,8 +453,12 @@ export interface PluginDeliveryStats {
 }
 
 export interface PluginDeliveryApi {
-	/** 注册发送器；返回注销函数（插件反激活时调用）。 */
-	register(input: { channel: string; send: (item: PluginDeliveryItem) => Promise<void> }): () => void;
+	/** 注册发送器；返回注销函数（插件反激活时调用）。`classify` 供队列重试/死信判定复用。 */
+	register(input: {
+		channel: string;
+		send: (item: PluginDeliveryItem) => Promise<void>;
+		classify?: (err: unknown) => PluginDeliveryErrorClass | null;
+	}): () => void;
 	/** 立即尝试一次：可重试失败会转为后台队列（返回 queued），不可重试会抛错。 */
 	send(req: PluginDeliveryRequest): Promise<PluginDeliveryOutcome>;
 	stats(): PluginDeliveryStats;
@@ -652,6 +715,12 @@ export interface PluginHost {
 		/** 会话文件：下次聊同一段对话就回传它（稳定身份，重启不变）。 */
 		sessionId?: string;
 		runId?: string;
+	}>;
+	/** 立刻新开一条对话（不发消息）；返回的 `sessionId` 存下来，下一条消息就能续上它。 */
+	newChat?(req?: PluginNewChatRequest): Promise<{
+		conversationId: string;
+		clientId: string;
+		sessionId?: string;
 	}>;
 	chatWait(
 		req: PluginChatRequest,

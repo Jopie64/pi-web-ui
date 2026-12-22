@@ -240,6 +240,7 @@ export class SessionRegistry {
 							...this.promptRender,
 							conversationId: conv.id,
 							botId: () => conv.meta.botId,
+							agentProfile: () => conv.meta.agentProfile,
 						},
 					}
 				: {}),

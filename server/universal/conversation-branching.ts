@@ -118,8 +118,12 @@ export async function editUniversalMessage(
 	messageId: string,
 	text: string,
 	attachments?: PromptAttachment[],
+	conversationId?: string,
 ): Promise<void> {
-	if (host.isStreaming()) {
+	const conv =
+		(conversationId ? host.resolveConversationAcrossProjects(conversationId).conv : undefined) ??
+		host.activeConversation();
+	if (host.activeTurns().has(conv.id)) {
 		host.notice("warning", "当前轮次正在生成中，请等待完成或点击停止", "Generation in progress, please wait or abort");
 		return;
 	}
@@ -132,7 +136,6 @@ export async function editUniversalMessage(
 		return;
 	}
 
-	const conv = host.activeConversation();
 	const idx = conv.messages.findIndex((m) => m.id === messageId);
 	if (idx < 0) {
 		host.notice("warning", "找不到要编辑的消息", "Message to edit not found");

@@ -50,6 +50,8 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | **独立 keel 引擎**（目标形态设计稿） | `keel-engine/src/index.ts`★ | [`architecture-keel-engine-target.md`](docs/archive/architecture-keel-engine-target.md) |
 | 统一 TTS / 系统语音 / 插件音色 / QQ 语音 | `server/tts-service.ts`★ | [`architecture-tts.md`](docs/archive/architecture-tts.md) |
 | 子代理 / 通信 / 工作树 / 过户 | `server/core/runtime/app/subagent-settlement.ts`★ | [`architecture-runtime.md`](docs/archive/architecture-runtime.md) · [`root-cause-boundaries.md`](docs/archive/root-cause-boundaries.md) |
+| 通用对话投递（过程/交互/结果）/ 渠道会话禁止过户 | `server/core/runtime/conversation-delivery.ts`★ | [`architecture-runtime.md`](docs/archive/architecture-runtime.md) |
+| 多端共享会话 / 输入控制权租约（pi + 通用引擎） | `server/core/runtime/app/shared-conversation.ts`★ · `server/universal/shared-seat-view.ts` | [`design/2026-12-22-shared-conversation-control-lease.md`](design/2026-12-22-shared-conversation-control-lease.md) |
 | 目标模式 2.0 / 委派 / 计划模式 | `server/goal-run-rounds.ts` | [`goal-conversation-design.md`](docs/archive/goal-conversation-design.md) |
 | 无人值守 / 常驻执行者 / `alwaysOn` 插件 | `server/background-executors.ts`★ | [`unattended-operation.md`](docs/archive/unattended-operation.md) |
 | 沙盒工作区 | — | [`architecture-sandbox.md`](docs/archive/architecture-sandbox.md) |

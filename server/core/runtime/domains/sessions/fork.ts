@@ -38,8 +38,8 @@ export interface SessionForkHandlers {
  * 2. **失败真回滚**：派生出来的文件与证据目录全部删掉，重绑原语自己会把候选对话撤掉，活动指针回到原处。
  *
  * 与老实现的差异（都不改磁盘语义，只影响界面）：老树 `forkFrom`（内存里的分叉角标）需要内核对话聚合里
- * 有对应字段，本引擎没有；分叉关系只留在转录头部的 `parentSession`。老树还有 `maxOpenConversations`
- * 上限与「把旧对话留在运行列表」两条策略，重绑原语口径是「同一时刻只开一份」。
+ * 有对应字段，本引擎没有；分叉关系只留在转录头部的 `parentSession`。老树还有「把旧对话留在运行列表」
+ * 的策略，重绑原语口径是「同一时刻只开一份」。
  */
 export function createSessionForks(options: SessionForkOptions): SessionForkHandlers {
 	const notice = options.notice;

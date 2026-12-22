@@ -3,6 +3,7 @@
  */
 import { randomUUID } from "node:crypto";
 import type { ServerMessage } from "../../shared/protocol.js";
+import type { PluginRunEvent } from "../core/runtime/contracts/plugin.js";
 import type { AgentEventSink } from "./driver-base.js";
 import type { UniversalSessionStore } from "./session-store.js";
 import { makeTurnErrorMessage, type ActiveUniversalTurn } from "./turn-plan.js";
@@ -24,6 +25,8 @@ export interface TurnAbortHost {
 	flushSnapshot(): void;
 	refreshSessions(): Promise<void>;
 	send(msg: ServerMessage): void;
+	clientId?: string;
+	onRunEvent?: (event: PluginRunEvent) => void;
 }
 
 /**
@@ -91,6 +94,17 @@ export function emitUniversalDelta(
 		usage: null,
 		assistantMessageEvent,
 	});
+	if (assistantMessageEvent.type === "text_delta" && assistantMessageEvent.delta) {
+		host.onRunEvent?.({
+			type: "message_delta",
+			conversationId: turn.conv.id,
+			...(host.clientId ? { clientId: host.clientId } : {}),
+			...(turn.conv.driverSessionId ? { sessionId: turn.conv.driverSessionId } : {}),
+			runId: turn.runId,
+			delta: assistantMessageEvent.delta,
+			at: Date.now(),
+		});
+	}
 }
 
 export async function abortUniversalConversation(host: TurnAbortHost, conversationId: string): Promise<void> {

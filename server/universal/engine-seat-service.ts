@@ -19,7 +19,9 @@ import { PlanStore } from "../core/runtime/domains/goals/plan-store.js";
 import type { DispatchSession, EngineService } from "../engine-service.js";
 import type {
 	AgentEngineCapabilities,
+	ClientMessage,
 	ElsewhereRunning,
+	QuestionAnswer,
 	ServerMessage,
 	ToolBridgeEngineId,
 	UiMessage,
@@ -37,12 +39,8 @@ import type { SchedulerStore } from "../scheduler-tasks.js";
 import type { ClaimStore } from "../claim-store.js";
 import { getAppVersion } from "../pkg-info.js";
 import { UniversalSessionStore } from "./session-store.js";
-import {
-	isSeatHeldByOther,
-	listSeatElsewhere,
-	takeOverSeatConversation,
-	type SeatTakeoverDeps,
-} from "./seat-takeover.js";
+import { isSeatHeldByOther, listSeatElsewhere } from "./seat-takeover.js";
+import { SharedSeatViews } from "./shared-seat-view.js";
 import { UniversalSession } from "./universal-session.js";
 import type { BaseAgentDriver } from "./driver-base.js";
 import { pick } from "../i18n.js";
@@ -77,6 +75,8 @@ export abstract class EngineSeatService implements EngineService {
 	protected readonly planStore: PlanStore;
 	protected readonly fallbackCapabilities: AgentEngineCapabilities;
 	protected readonly sessions = new Map<string, UniversalSession>();
+	private readonly sharedViews: SharedSeatViews;
+	private readonly sharedCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 	private quiesced = false;
 	private quiescedSince?: number;
@@ -112,9 +112,14 @@ export abstract class EngineSeatService implements EngineService {
 		this.store = new UniversalSessionStore(opts.dataDir, opts.engine);
 		this.planStore = new PlanStore({ file: join(opts.dataDir, `plans-${opts.engine}.json`) });
 		this.fallbackCapabilities = opts.capabilities;
+		this.sharedViews = new SharedSeatViews({ sessions: () => this.sessions });
 	}
 
-	async attach(clientId: string, send: (msg: ServerMessage) => void): Promise<DispatchSession> {
+	async attach(
+		clientId: string,
+		send: (msg: ServerMessage) => void,
+		sendShared?: (msg: ServerMessage) => void,
+	): Promise<DispatchSession> {
 		let session = this.sessions.get(clientId);
 		if (!session) {
 			const effectiveCwd = this.attachCwd(clientId);
@@ -144,8 +149,11 @@ export abstract class EngineSeatService implements EngineService {
 				claimStore: () => this.claimStore,
 				parallelPeersProvider: () => this.parallelPeersProvider,
 			});
+			session.observe((msg) => this.sharedViews.onOwnerSignal(clientId, msg));
 			this.sessions.set(clientId, session);
 		}
+		this.sharedViews.bindSender(clientId, sendShared ?? send);
+		this.clearSharedCleanup(clientId);
 		session.attachSink(send);
 		return session;
 	}
@@ -168,13 +176,39 @@ export abstract class EngineSeatService implements EngineService {
 	/** 无 `send` = 整个席位下线（不只是摘一个 sink）：两个引擎必须同语义，否则会留幽灵会话。 */
 	detach(clientId: string, send?: (msg: ServerMessage) => void): void {
 		const session = this.sessions.get(clientId);
-		if (!session) return;
-		if (send) {
-			session.detachSink(send);
+		if (!session) {
+			if (!send) {
+				this.clearSharedCleanup(clientId);
+				this.sharedViews.cleanupClient(clientId);
+			}
 			return;
 		}
+		if (send) {
+			session.detachSink(send);
+			if (session.sinkCount() === 0) this.armSharedCleanup(clientId);
+			return;
+		}
+		this.clearSharedCleanup(clientId);
+		this.sharedViews.cleanupClient(clientId);
 		session.dispose();
 		this.sessions.delete(clientId);
+	}
+
+	private clearSharedCleanup(clientId: string): void {
+		const timer = this.sharedCleanupTimers.get(clientId);
+		if (!timer) return;
+		clearTimeout(timer);
+		this.sharedCleanupTimers.delete(clientId);
+	}
+
+	private armSharedCleanup(clientId: string): void {
+		if (this.sharedCleanupTimers.has(clientId)) return;
+		const timer = setTimeout(() => {
+			this.sharedCleanupTimers.delete(clientId);
+			if ((this.sessions.get(clientId)?.sinkCount() ?? 0) === 0) this.sharedViews.cleanupViewer(clientId);
+		}, 60_000);
+		timer.unref?.();
+		this.sharedCleanupTimers.set(clientId, timer);
 	}
 
 	get(clientId: string): DispatchSession | undefined {
@@ -421,8 +455,11 @@ export abstract class EngineSeatService implements EngineService {
 	}
 
 	async disposeAll(): Promise<void> {
+		for (const timer of this.sharedCleanupTimers.values()) clearTimeout(timer);
+		this.sharedCleanupTimers.clear();
 		for (const session of this.sessions.values()) session.dispose();
 		this.sessions.clear();
+		this.sharedViews.dispose();
 		await this.store.flush();
 	}
 
@@ -430,22 +467,169 @@ export abstract class EngineSeatService implements EngineService {
 
 	/** 引擎内部的跨页会话表：本引擎里别的席位还开着的对话（与 pi 的「另一处」行同一份语义）。 */
 	listExternalRunning(excludeClientId: string): ElsewhereRunning[] {
-		return listSeatElsewhere(this.sessions, excludeClientId);
+		return listSeatElsewhere(this.sessions, excludeClientId).map((row) => ({
+			...row,
+			engine: this.engine as ElsewhereRunning["engine"],
+		}));
 	}
 
+	/**
+	 * 轻量控制权交接（原「过户」）：附着为可写共享视图，对话仍留在宿主席位里（不迁移）。
+	 */
 	async takeOverConversation(targetId: string, ownerId: string, convId: string): Promise<boolean> {
-		return takeOverSeatConversation(this.seatTakeoverDeps(), targetId, ownerId, convId);
+		if (!this.sharedViews.attach(targetId, ownerId, convId, { readOnly: false })) {
+			this.sharedViews.sendClient(targetId, {
+				type: "notice",
+				level: "warning",
+				text: "这条对话已不存在（原持有方已关闭）",
+				textEn: "That conversation is gone (its owner closed it).",
+			});
+			return false;
+		}
+		const owner = this.sessions.get(ownerId);
+		if (owner?.heldConversationStreaming(convId)) {
+			await Promise.race([
+				owner.abort(convId).catch(() => {}),
+				new Promise<void>((resolve) => {
+					const timer = setTimeout(resolve, 3_000);
+					timer.unref?.();
+				}),
+			]);
+			this.sharedViews.refreshOwner(ownerId, { force: false });
+		}
+		this.sharedViews.sendClient(targetId, {
+			type: "notice",
+			level: "info",
+			text: "已接管控制权：对话仍由原持有方托管，可直接继续发送。",
+			textEn: "Control handed over: the conversation stays hosted by its owner; keep chatting here.",
+		});
+		return true;
 	}
 
-	private seatTakeoverDeps(): SeatTakeoverDeps {
-		return {
-			sessions: this.sessions,
-			notifyChanged: (excludeClientId?: string) => {
-				for (const [clientId, session] of this.sessions) {
-					if (clientId !== excludeClientId) session.republishConversations();
-				}
-			},
-		};
+	openSharedConversation(
+		viewerId: string,
+		ownerId: string,
+		convId: string,
+		send: (msg: ServerMessage) => void,
+		options?: { readOnly?: boolean },
+	): boolean {
+		return this.sharedViews.open(viewerId, ownerId, convId, send, options);
+	}
+
+	closeSharedConversation(viewerId: string): void {
+		if (!this.sharedViews.close(viewerId)) return;
+		this.sessions.get(viewerId)?.flushSnapshot(true);
+	}
+
+	sharedConversationTarget(viewerId: string) {
+		return this.sharedViews.target(viewerId);
+	}
+
+	dispatchSharedConversationMessage(viewerId: string, msg: ClientMessage): boolean {
+		return this.sharedViews.dispatch(viewerId, msg);
+	}
+
+	resolveSharedQuestion(
+		viewerId: string,
+		id: string,
+		answers: QuestionAnswer[],
+		cancelled?: boolean,
+		cancelReason?: string,
+	): boolean {
+		return this.sharedViews.resolveQuestion(viewerId, id, answers, cancelled, cancelReason);
+	}
+
+	resolveSharedToolApproval(
+		viewerId: string,
+		id: string,
+		decision: "approve" | "deny" | "edit",
+		editedParams?: unknown,
+		reason?: string,
+		scope?: "once" | "category" | "all",
+	): boolean {
+		return this.sharedViews.resolveToolApproval(viewerId, id, decision, editedParams, reason, scope);
+	}
+
+	resolveGlobalQuestion(
+		id: string,
+		answers: QuestionAnswer[],
+		cancelled?: boolean,
+		cancelReason?: string,
+		owner?: string,
+	): boolean {
+		const ownerSession = owner ? this.sessions.get(owner) : undefined;
+		if (ownerSession?.resolveQuestion(id, answers, cancelled, cancelReason)) return true;
+		if (owner) return false;
+		for (const session of this.sessions.values()) {
+			if (session.resolveQuestion(id, answers, cancelled, cancelReason)) return true;
+		}
+		return false;
+	}
+
+	resolveGlobalToolApproval(
+		id: string,
+		decision: "approve" | "deny" | "edit",
+		editedParams?: unknown,
+		reason?: string,
+		scope?: "once" | "category" | "all",
+		owner?: string,
+	): boolean {
+		const params = editedParams as Record<string, unknown> | undefined;
+		const ownerSession = owner ? this.sessions.get(owner) : undefined;
+		if (ownerSession?.resolveToolApproval(id, decision, params, reason, scope)) return true;
+		if (owner) return false;
+		for (const session of this.sessions.values()) {
+			if (session.resolveToolApproval(id, decision, params, reason, scope)) return true;
+		}
+		return false;
+	}
+
+	async peekElsewhereQuestion(targetId: string, ownerId: string, convId: string): Promise<void> {
+		const owner = this.sessions.get(ownerId);
+		const conv = owner?.heldConversations().find((item) => item.id === convId);
+		const question = owner?.pendingQuestions().find((item) => item.conversationId === convId);
+		if (!owner || !conv || !question) {
+			this.sharedViews.sendClient(targetId, {
+				type: "notice",
+				level: "warning",
+				text: "那张问卷已不在（对方刚回答/取消或对话已结束）",
+				textEn: "That question is gone (just answered/cancelled there, or the run ended).",
+			});
+			return;
+		}
+		this.sharedViews.sendClient(targetId, {
+			type: "elsewhere_question",
+			owner: ownerId,
+			convId,
+			id: question.id,
+			questions: question.questions,
+			...(conv.title ? { conversationTitle: conv.title } : {}),
+		});
+	}
+
+	async navigateQuestion(targetId: string, id: string, ownerId?: string): Promise<void> {
+		const candidates = ownerId ? [ownerId] : [...this.sessions.keys()];
+		for (const oid of candidates) {
+			if (oid === targetId) continue;
+			const owner = this.sessions.get(oid);
+			const question = owner?.pendingQuestions().find((item) => item.id === id);
+			if (!question?.conversationId) continue;
+			if (this.sharedViews.attach(targetId, oid, question.conversationId, { readOnly: false })) {
+				this.sharedViews.sendClient(targetId, {
+					type: "notice",
+					level: "info",
+					text: "已打开对话共享视图（对话仍在原持有方，可直接继续聊）。",
+					textEn: "Opened the shared conversation view (the conversation stays with its owner; keep chatting here).",
+				});
+				return;
+			}
+		}
+		this.sharedViews.sendClient(targetId, {
+			type: "notice",
+			level: "warning",
+			text: "问卷已结束，无法定位来源",
+			textEn: "The question has ended; its source is no longer available.",
+		});
 	}
 
 	noteSocketOpen(): void {

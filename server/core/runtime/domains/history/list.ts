@@ -19,6 +19,8 @@ export interface HistoryEntry {
 	messageCount: number;
 	/** CLI 转录的引擎配置：左栏据此把这一行当 CLI 行（扫描时从转录条目里读出来）。 */
 	nativeCli?: NativeCliConfig;
+	/** 渠道插件 ID（`keel/channel` 转录标记）：渠道会话历史行显示 QQ 等标签。 */
+	channel?: string;
 	/** 子代理家谱（子会话转录里的 `keel/subagent-link`）：历史行也带父子边。 */
 	subagentParentSessionFile?: string;
 	subagentParentSessionId?: string;
@@ -73,6 +75,7 @@ function entryOf(info: SessionListInfo): HistoryEntry {
 		// 老索引里读回来的扫描状态可能没有这个字段：缺了就按 0 条算，别出 `undefined`。
 		messageCount: info.messageCount ?? 0,
 		...(info.nativeCli ? { nativeCli: info.nativeCli } : {}),
+		...(info.channel ? { channel: info.channel } : {}),
 		// 子代理家谱（`keel/subagent-link` 扫描所得）：历史行也带上父子边。
 		...(info.subagentParentSessionFile ? { subagentParentSessionFile: info.subagentParentSessionFile } : {}),
 		...(info.subagentParentSessionId ? { subagentParentSessionId: info.subagentParentSessionId } : {}),

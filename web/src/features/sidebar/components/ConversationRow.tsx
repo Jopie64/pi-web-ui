@@ -8,7 +8,7 @@ import type { ConversationSummary, EngineId, SessionSummary } from "../../../typ
 import type { UiSlotEntry } from "../../../ui-slots";
 import { clearConversationUnread } from "../../../unread-conversations";
 import { normalizeSessionPathKey } from "../../../use-chat";
-import { categorizeTitle, type SessionMenuTarget } from "../model";
+import { categorizeTitle, channelBadgeLabel, type SessionMenuTarget } from "../model";
 import type { RowConv } from "../project-tree";
 import { rowErrorTitle, rowIsActive, rowStatusOf, type RowActivityFacts, type RowStatusKind } from "../row-status";
 import {
@@ -124,14 +124,18 @@ export function ConversationRow({
 		const isPseudo = Boolean((c as RowConv).pseudo);
 		const isOffline = Boolean((c as RowConv).ownerOffline) && !isPseudo;
 		const isScheduler = Boolean(typeof elseOwner === "string" && elseOwner.startsWith("scheduler:"));
+		const isPlugin = Boolean(typeof elseOwner === "string" && elseOwner.startsWith("plugin:"));
+		const pluginId = isPlugin ? (String(elseOwner).split(":")[1] ?? "") : "";
+		const channelKey = c.channel ?? pluginId;
+		const channelLabel = channelKey ? channelBadgeLabel(channelKey, t) : "";
+		const engineGlyph = c.engine ?? (channelKey || isPlugin ? "pi" : undefined);
 		const isShared = (c as RowConv).independent === false;
 		const isSubagentRow = Boolean(c.isSubagent);
-		// 子代理行没有单独的接管动作：点它 = 接管它的父对话（子代理随父对话一起搬）。
+		// 子代理行点开看它所属的父对话（共享视图）；对话状态仍在宿主运行态里。
 		const subagentParentId = isSubagentRow ? ((c as RowConv).parentId ?? undefined) : undefined;
-		const canOpenDirectly = Boolean(elseOwner && elseConvId) && (isScheduler || isShared);
-		const canTakeover =
-			Boolean(elseOwner && elseConvId) && !isScheduler && (!isSubagentRow || Boolean(subagentParentId));
-		const canClick = canOpenDirectly || canTakeover;
+		const sharedConvId = (subagentParentId ?? elseConvId) as string | undefined;
+		// 任何端都可以附着到别处托管的对话上（共享视图：可直接看、可直接继续聊，不迁移所有权）。
+		const canClick = Boolean(elseOwner && (isScheduler ? elseConvId : sharedConvId));
 		const active = sharedConversationOwner === elseOwner && activeConversationId === elseConvId;
 		// 事实先采集，优先级由 `row-status` 单源裁定（这一族与运行/历史行共用同一张表）。
 		const elseFacts: RowActivityFacts = {
@@ -149,18 +153,16 @@ export function ConversationRow({
 				sessionId: c.sessionId,
 				sessionFile: c.sessionFile,
 			});
-		const confirming = !isScheduler && !isSubagentRow && confirmTakeover === c.id;
+		const confirming = false;
 		const tooltip = isSubagentRow
 			? `${t("subagentBadge")}\n${c.cwd}`
 			: isShared
 				? c.cwd
 				: isScheduler
 					? `${t("schedulerViewTip")}\n${c.cwd}`
-					: confirming
-						? t("takeoverConfirm")
-						: isPseudo
-							? `${t("lpOpenOnDesktopTip")}\n${c.cwd}`
-							: `${t(isOffline ? "elsewhereOfflineTip" : "elsewhereTip")}\n${c.cwd}`;
+					: isPlugin
+						? `${t("channelConversationViewTip")}\n${c.cwd}`
+						: `${t(isOffline ? "elsewhereOfflineTip" : "sharedConversationViewTip")}\n${c.cwd}`;
 
 		const { cleanTitle, categoryTag } = categorizeTitle(
 			c.title,
@@ -205,7 +207,7 @@ export function ConversationRow({
 						canClick
 							? () => {
 									if (isScheduler) {
-										// 定时任务的对话不进过户（报告要落回绑定的对话）：走面板那套「查看对话」。
+										// 定时任务的对话进面板那套「查看对话」。
 										panelSend({
 											type: "open_scheduled_conversation",
 											taskId: (elseOwner as string).replace(/^scheduler:(?:wake-)?/, ""),
@@ -213,32 +215,27 @@ export function ConversationRow({
 										});
 										return;
 									}
-									if (isSubagentRow || isPseudo) {
-										panelSend({
-											type: "take_over_conversation",
-											owner: elseOwner as string,
-											id: (subagentParentId ?? elseConvId) as string,
-										});
-										return;
-									}
-									if (!confirming) {
-										setConfirmTakeover(c.id);
-										return;
-									}
-									setConfirmTakeover(null);
+									// 可写共享视图：附着到宿主对话上看实时快照并可直接发送；所有权不迁移。
 									panelSend({
-										type: "take_over_conversation",
+										type: "open_shared_conversation",
 										owner: elseOwner as string,
-										id: elseConvId as string,
+										id: sharedConvId as string,
+										readOnly: false,
 									});
 								}
 							: undefined
 					}
 				>
+					{engineGlyph && <EngineGlyph engine={engineGlyph} />}
 					{active && <span className="conv-current-badge">{t("current")}</span>}
 					<span className="conv-title-text" title={c.title}>
 						{confirming ? t("takeoverConfirm") : cleanTitle}
 					</span>
+					{channelLabel && (
+						<span className="lp-cli-badge" title={t("channelConversationViewTip")}>
+							{channelLabel}
+						</span>
+					)}
 
 					<span className="conv-meta-zone">
 						{hasKids && (
@@ -277,7 +274,7 @@ export function ConversationRow({
 
 						{isScheduler ? (
 							<span className="category-badge-pill scheduler">{t("scheduledTaskBadge")}</span>
-						) : !isShared ? (
+						) : !isShared && !isPlugin ? (
 							<span className="category-badge-pill elsewhere">
 								{isPseudo ? t("elsewherePseudoBadge") : t("elsewhereBadge")}
 							</span>
@@ -487,6 +484,11 @@ export function ConversationRow({
 							</span>
 						)}
 						{c.nativeCli && <span className="lp-cli-badge">CLI</span>}
+						{!c.nativeCli && c.channel && (
+							<span className="lp-cli-badge" title={t("channelConversationViewTip")}>
+								{channelBadgeLabel(c.channel, t)}
+							</span>
+						)}
 
 						<span className="conv-meta-zone">
 							{hasKids && (

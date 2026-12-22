@@ -118,6 +118,8 @@ export interface ActiveUniversalTurn {
 	manualCompact?: boolean;
 	/** In-flight ACP compaction; cleared by its terminal frame or by turn end. */
 	compaction?: ActiveCompaction;
+	/** 本轮输入控制端（发起本次 prompt 的端点；本地 = host.clientId，共享观众 = 观众 clientId）。 */
+	controllerId?: string;
 	/**
 	 * 「本步已经重试过几次」：只服务收尾那个错误气泡上的「已重试 N 次后失败」。
 	 * 一旦本步真的吐了内容或开始跑工具就清掉——那说明那几次重试已经成功过了。

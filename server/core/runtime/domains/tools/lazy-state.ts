@@ -92,7 +92,7 @@ export function lazyCatalogResolve(probe: LazyCatalogProbe): LazyCatalogInput | 
 	const loaded = loadedLazyToolsOf(probe.session, probe.active, onDemand);
 	const tools = lazyCatalogInput({
 		all: probe.all,
-		allowed: probe.all,
+		allowed: probe.allowed ?? probe.all,
 		onDemand,
 		loaded,
 		deferred: probe.deferred,

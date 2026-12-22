@@ -47,6 +47,8 @@ import type {
 	PluginConversationListItem,
 	PluginConversationSnapshot,
 	PluginEffectStack,
+	PluginNewChatRequest,
+	PluginNewChatResult,
 	PluginMarkerDef,
 	PluginRunEvent,
 	PluginToolEvent,
@@ -93,6 +95,7 @@ export interface PluginHostDeps {
 	canRead(): boolean;
 	canWrite(): boolean;
 	sendChat(req: PluginChatRequest): Promise<PluginChatResult>;
+	newChat(req: PluginNewChatRequest): Promise<PluginNewChatResult>;
 	workItemsCall<T>(method: keyof PluginWorkItems, args: Record<string, unknown>): Promise<T>;
 	secrets: PluginSecrets;
 	workspaceFs: WorkspaceFS;
@@ -189,6 +192,7 @@ export function createPluginHost(deps: PluginHostDeps): PluginHost {
 		},
 		getActiveConversation: (opts) => deps.manager.getActiveConversation(opts),
 		chat: (req) => deps.sendChat(req),
+		newChat: (req) => deps.newChat(req ?? {}),
 		workItems: {
 			rooms: () => deps.workItemsCall("rooms", {}),
 			ingest: (input) => deps.workItemsCall("ingest", { ...input }),
@@ -216,9 +220,13 @@ export function createPluginHost(deps: PluginHostDeps): PluginHost {
 				if (!deps.can("chat")) throw new Error(`插件未声明能力 "chat"（manifest.permissions）——出站发送被拒`);
 			};
 			return {
-				register: (input: { channel: string; send: (item: PluginDeliveryItem) => Promise<void> }) => {
+				register: (input: {
+					channel: string;
+					send: (item: PluginDeliveryItem) => Promise<void>;
+					classify?: (err: unknown) => import("./plugin-delivery.js").DeliveryErrorClass | null;
+				}) => {
 					requireChat();
-					queue.registerSender(String(input?.channel ?? ""), input.send);
+					queue.registerSender(String(input?.channel ?? ""), input.send, input?.classify);
 					return () => queue.unregisterSender(String(input?.channel ?? ""));
 				},
 				send: (req: PluginDeliveryRequest) => {

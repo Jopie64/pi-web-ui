@@ -87,6 +87,7 @@ export function createToolGating(deps: ToolGatingDeps): ToolGating {
 	/** 与 `replayToolGate` 同一批输入，判定的备料只在这里算一次。 */
 	const gatingInput = (conv: Conversation, session: GatingSession) => {
 		const settings = settingsOf();
+		const allowedTools = conv.meta.agentProfile?.tools;
 		return {
 			session,
 			settings,
@@ -94,6 +95,7 @@ export function createToolGating(deps: ToolGatingDeps): ToolGating {
 			planMode: deps.chatModes.planModeOf(conv.id),
 			delegateMode: deps.chatModes.delegateModeOf(conv.id),
 			hasTranscript: hasTranscript(session),
+			...(Array.isArray(allowedTools) ? { allowedTools } : {}),
 		};
 	};
 
@@ -147,7 +149,12 @@ export function createToolGating(deps: ToolGatingDeps): ToolGating {
 				const active = host.getActiveToolNames();
 				const loaded = loadedLazyToolsOf(host, hasTranscript(host) ? active : [], onDemand);
 				const all = host.getAllTools().map((tool) => tool.name);
-				return pendingLazyToolNames({ all, active, onDemand, loaded }).map((name) => infoOf(host, name));
+				const allowedSet = Array.isArray(conv.meta.agentProfile?.tools)
+					? new Set(conv.meta.agentProfile.tools)
+					: undefined;
+				return pendingLazyToolNames({ all, active, onDemand, loaded })
+					.filter((name) => !allowedSet || allowedSet.has(name))
+					.map((name) => infoOf(host, name));
 			},
 			listLoaded: () => {
 				const host = live();
@@ -175,6 +182,10 @@ export function createToolGating(deps: ToolGatingDeps): ToolGating {
 						delegateMode: input.delegateMode,
 					}),
 				);
+				if (Array.isArray(conv.meta.agentProfile?.tools)) {
+					const allowedSet = new Set(conv.meta.agentProfile.tools);
+					for (const name of all) if (!allowedSet.has(name)) disabled.add(name);
+				}
 				const plan = planLazyTools({
 					names,
 					all,

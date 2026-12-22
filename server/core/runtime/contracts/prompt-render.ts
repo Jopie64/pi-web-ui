@@ -31,6 +31,8 @@ export interface PromptRenderInput {
 	conversationId: string;
 	/** Bot 私聊的 Bot ID（仅 `kind: "bot"` 时提供，用于宿主查询 Bot 配置与提示词开关）。 */
 	botId?: string;
+	/** 会话级智能体档案（提示词 / 工具 / 技能）；未设置 = 沿用全局设置。 */
+	agentProfile?: import("./agent-profile.js").ConversationAgentProfile;
 	tools?: LazyCatalogInput;
 }
 
@@ -52,6 +54,8 @@ export interface LazyCatalogProbe {
 	/** 名单里不列进目录的名字（MCP 延迟暴露）。 */
 	deferred: readonly string[];
 	settings: LazySettingsSnapshot;
+	/** 会话级工具白名单（profile.tools）；存在时目录/常驻集只从它里面选。 */
+	allowed?: readonly string[];
 }
 
 /** 目录口径（实现在 `domains/tools/lazy-state.ts`）：`undefined` = 这一帧不覆写提示词。 */
@@ -69,6 +73,9 @@ export interface PromptRenderHost {
 export type PromptRenderBinding = PromptRenderHost & {
 	conversationId: string;
 	botId?: string | (() => string | undefined);
+	agentProfile?:
+		| import("./agent-profile.js").ConversationAgentProfile
+		| (() => import("./agent-profile.js").ConversationAgentProfile | undefined);
 };
 
 /**

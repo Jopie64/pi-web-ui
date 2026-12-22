@@ -209,10 +209,11 @@ export class MultiEngineBroker {
 				return;
 			}
 			const tagged: ConversationSummary[] = msg.conversations.map((c) => ({ ...c, engine }));
+			const taggedElsewhere = (msg.elsewhere ?? []).map((w) => ({ ...w, engine }));
 			this.conversationsByEngine.set(engine, {
 				conversations: tagged,
 				activeId: msg.activeId,
-				...(msg.elsewhere ? { elsewhere: msg.elsewhere } : {}),
+				...(taggedElsewhere.length > 0 ? { elsewhere: taggedElsewhere } : {}),
 			});
 			const isForeground = (this.cliOverlayActive ? "pi" : this.activeEngine) === engine;
 			this.options.sessionIndex?.syncEngineConversations(engine, tagged, msg.activeId, isForeground);

@@ -201,7 +201,6 @@ export class ClientRuntime {
 			hasSentHistoryRow: (file) => this.historyRoots.hasSentHistoryFile(file),
 			...(this.options.retainEvidence ? { retainEvidence: (conv) => this.options.retainEvidence?.(conv) ?? {} } : {}),
 			turnInFlight: (conversationId) => this.turnInFlight.has(conversationId),
-			clock: () => this.options.clock.now(),
 			...(this.options.nativeCliState
 				? {
 						nativeCliOf: (conversationId: ConversationId) => this.nativeCliOf(conversationId),
@@ -227,7 +226,9 @@ export class ClientRuntime {
 			hasExternalSubagentChild: this.options.hasExternalSubagentChild,
 			...(this.options.elsewhere ? { elsewhere: this.options.elsewhere } : {}),
 			...(this.options.findSessionOwner ? { findSessionOwner: this.options.findSessionOwner } : {}),
-			...(this.options.takeOverElsewhere ? { takeOverElsewhere: this.options.takeOverElsewhere } : {}),
+			...(this.options.attachSharedConversation
+				? { attachSharedConversation: this.options.attachSharedConversation }
+				: {}),
 			notice: (level, text, textEn) => {
 				if (this.disposed || this.options.transport.isClosed()) return;
 				this.options.transport.send({ type: "notice", level, text, textEn });
@@ -429,7 +430,9 @@ export class ClientRuntime {
 		const conv = this.registry.get(convId);
 		if (!conv) return undefined;
 		const view = this.snapshotView();
-		return buildSnapshotState(0, view.env, this.conversationView(conv));
+		// 共享视图看的是这条对话自己的 cwd（宿主 runtime 的工作区可能不是它，如插件多会话 /cwd）。
+		const env = conv.meta.cwd ? { ...view.env, cwd: conv.meta.cwd } : view.env;
+		return buildSnapshotState(0, env, this.conversationView(conv));
 	}
 
 	/**
@@ -476,6 +479,17 @@ export class ClientRuntime {
 	/** 删除或撤回队列中的一条后，由同一提交面重建 SDK 两条队列。 */
 	async removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string): Promise<void> {
 		await this.turnSubmission.removeQueued(kind, text, index, id);
+	}
+
+	/** 按对话撤回队列中的一条（多端共享视图：不切宿主活动对话）。 */
+	async removeQueuedFor(
+		conversationId: string,
+		kind: "steer" | "followUp",
+		text: string,
+		index?: number,
+		id?: string,
+	): Promise<void> {
+		await this.turnSubmission.removeQueued(kind, text, index, id, conversationId);
 	}
 
 	/** 压缩门开（`compaction_end` / 压缩失败）后排空该对话的排队消息（多条合并成一条）；返回是否排空了一条。 */

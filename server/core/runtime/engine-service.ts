@@ -10,6 +10,7 @@ import type { MobileNotificationEvent } from "./mobile-notification-events.js";
 import type {
 	PluginChatRequest,
 	PluginConversationQuery,
+	PluginNewChatRequest,
 	PluginConversationSnapshot,
 	PluginRunEvent,
 } from "./contracts/plugin.js";
@@ -71,12 +72,24 @@ export interface DispatchSession {
 		attachments?: PromptAttachment[];
 		queue?: boolean;
 		clientId?: string;
+		controllerId?: string;
 	}): Promise<void>;
+	/** 向指定对话投递一轮（多端共享视图）：不切宿主活动对话，直接以目标对话作为本轮输入。 */
+	submitPromptToConversation?(
+		conversationId: string,
+		req: {
+			text: string;
+			attachments?: PromptAttachment[];
+			queue?: boolean;
+			clientId?: string;
+			controllerId?: string;
+		},
+	): Promise<void>;
 	removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string): void;
 	saveDraft?(sessionId: string, text: string, ts: number, attachments?: QueuedPromptAttachment[]): void;
 	abort(): Promise<void>;
 	abortBash(conversationId?: string): Promise<void>;
-	retryLast(): Promise<void>;
+	retryLast(conversationId?: string): Promise<void>;
 	killBackgroundServer(taskId?: string): Promise<boolean>;
 	killAllBackgroundServers(): Promise<string[]>;
 	listBgServers(): Promise<void>;
@@ -116,7 +129,12 @@ export interface DispatchSession {
 		conversationId?: string,
 	): import("../../../shared/protocol.js").NativeCliConversation | undefined;
 	deleteMessage?(messageId: string, conversationId?: string): Promise<void>;
-	editMessage(messageId: string, text: string, attachments?: PromptAttachment[]): Promise<void>;
+	editMessage(
+		messageId: string,
+		text: string,
+		attachments?: PromptAttachment[],
+		conversationId?: string,
+	): Promise<void>;
 	forkSession?(messageId: string, position?: "before" | "at", targetConvId?: string): Promise<void>;
 	flushSnapshot(forceFull?: boolean): void;
 	/**
@@ -200,10 +218,10 @@ export interface DispatchSession {
 	 * 切换当前对话的模型。
 	 * `options.remember === false`：只改这条会话，**不写项目记忆**（插件自己的会话级模型选择走这条）。
 	 */
-	setModel(modelId: string, options?: { remember?: boolean }): Promise<void>;
+	setModel(modelId: string, options?: { remember?: boolean; conversationId?: string }): Promise<void>;
 	setDefaultModel?(modelId: string): Promise<void>;
 	clearDefaultModel?(): void;
-	setThinking(level: string): void;
+	setThinking(level: string, conversationId?: string): void;
 	setCwd(path: string): Promise<void>;
 	setWorkspaceRoots(roots?: string[]): Promise<void>;
 	completePath(path: string): Promise<void>;
@@ -608,6 +626,13 @@ export interface EngineService {
 	onClientModelChanged?: ((snap: PluginConversationSnapshot) => void) | undefined;
 	chatFromPlugin?:
 		((pluginId: string, req: PluginChatRequest) => Promise<{ conversationId: string; clientId: string }>) | undefined;
+	/** 立刻开一条新对话（不发消息）：插件 `/new` 后网页侧栏马上见行。 */
+	newChatFromPlugin?:
+		| ((
+				pluginId: string,
+				req: PluginNewChatRequest,
+		  ) => Promise<{ conversationId: string; clientId: string; sessionId?: string }>)
+		| undefined;
 	abortPluginRun?: ((runId: string) => Promise<{ ok: boolean; error?: string }>) | undefined;
 	pluginToolsProvider?: ((cwd?: string) => unknown[]) | undefined;
 	pluginCommandsProvider?: (() => unknown[]) | undefined;

@@ -114,6 +114,7 @@ export interface PiEngineDeps {
 	resolveClientEngine: (clientId: string) => EngineId;
 	acpPool: AcpEnginePool;
 	externalSubagents?: CoreEngineOptions["externalSubagents"];
+	conversationDelivery?: CoreEngineOptions["conversationDelivery"];
 }
 
 export function createPiEngine(deps: PiEngineDeps): EngineService {
@@ -142,8 +143,10 @@ export function createPiEngine(deps: PiEngineDeps): EngineService {
 		resolveClientEngine,
 		acpPool,
 		externalSubagents,
+		conversationDelivery,
 	} = deps;
 	return new CoreEngine(CWD, {
+		...(conversationDelivery ? { conversationDelivery } : {}),
 		// `serviceStatus().version`（`keel server status` 的「版本」行）= keel 自身版本，
 		// 与通用引擎（`UniversalService` 的 `getAppVersion()`）同一语义；SDK 版本另有 `piVersion`。
 		version: appVersion(),
@@ -313,9 +316,20 @@ export function createPiEngine(deps: PiEngineDeps): EngineService {
 				),
 			// 把文件/图片呈现给用户（与桥接共用同一个工具定义）。
 			presentFiles: ({ cwd, lang }) => makePresentFilesTool(cwd, { getLang: lang as () => ServerLang }),
-			// 技能：目录来自磁盘发现，减去该客户端设置里禁用的那些。
-			skill: ({ cwd, clientId, lang }) =>
-				makeSkillTool({ listSkills: () => skillCatalogFor(clientId, cwd) }, lang as () => ServerLang),
+			// 技能：目录来自磁盘发现，减去该客户端设置里禁用的那些；会话有技能白名单时再按白名单过滤。
+			skill: ({ cwd, clientId, lang, agentProfile }) => {
+				return makeSkillTool(
+					{
+						listSkills: () => {
+							const all = skillCatalogFor(clientId, cwd);
+							const profile = agentProfile?.();
+							const allowed = Array.isArray(profile?.skills) ? new Set(profile.skills) : undefined;
+							return allowed ? all.filter((skill) => allowed.has(skill.name)) : all;
+						},
+					},
+					lang as () => ServerLang,
+				);
+			},
 			// 浏览器两件（定义在宿主）：与内核的 `browser_page` 共用同一支 pageCall。
 			browserScript: ({ conversationId, lang }, pageCall) => makeBrowserScriptTool({ pageCall, lang }, conversationId),
 			browserDesign: ({ conversationId, lang }, pageCall) => makeBrowserDesignTool({ pageCall, lang }, conversationId),

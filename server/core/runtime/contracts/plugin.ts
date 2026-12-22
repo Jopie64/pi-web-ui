@@ -1,4 +1,5 @@
 import type { PromptAttachment, UiMessage } from "../../../../shared/protocol.js";
+import type { ConversationAgentProfile } from "./agent-profile.js";
 
 /**
  * 插件侧的窄类型（内核只声明「插件能看到 / 发起什么」，实现归宿主 `server/plugins.ts`）。
@@ -8,6 +9,45 @@ import type { PromptAttachment, UiMessage } from "../../../../shared/protocol.js
  * 所以这里的字段必须与宿主定义**逐字一致**（参数位置的结构兼容是反变的，
  * 少一个必填字段，宿主就实现不了这个契约）。
  */
+
+/** 通用投递：过程 / 交互 / 结果三类信封（宿主 `ConversationDeliveryRouter` 产出）。 */
+export type ConversationDeliveryKind = "progress" | "interaction" | "result";
+export type ConversationDeliveryProgressMode = "silent" | "milestones" | "streaming";
+export type ConversationDeliveryStage = "heartbeat" | "tool" | "delta" | "question" | "final";
+
+export interface ConversationDeliveryProgressPolicy {
+	mode: ConversationDeliveryProgressMode;
+	/** 超过该毫秒数仍未结束时触发一次长耗时心跳（仅 milestones / streaming）。 */
+	heartbeatMs?: number;
+	/** 过程投递最小间隔，防止触发平台限流。 */
+	minIntervalMs?: number;
+}
+
+export interface ConversationDeliverySpec {
+	/** 渠道标识，对应 host.delivery.register 的 channel。 */
+	channel: string;
+	/** 平台侧投递目标（由插件定义、宿主透传）。 */
+	target: unknown;
+	/** 是否同时订阅同一 sessionFile 上由其他端（如 Web）发起的轮次。 */
+	followSession?: boolean;
+	progress?: ConversationDeliveryProgressPolicy;
+}
+
+export interface ConversationDeliveryPayload {
+	kind: ConversationDeliveryKind;
+	conversationId: string;
+	sessionFile?: string;
+	runId: string;
+	/** 触发来源：插件本轮发起 or 其他端（如 web）发起。 */
+	source: "plugin" | "external";
+	/** progress 细分：heartbeat / tool / delta；interaction 为 question；result 为 final。 */
+	stage?: ConversationDeliveryStage;
+	text: string;
+	stopReason?: "stop" | "toolUse" | "error" | "aborted";
+	errorMessage?: string;
+	toolName?: string;
+	at: number;
+}
 
 /** 插件发起的一次对话请求。 */
 export interface PluginChatRequest {
@@ -33,6 +73,24 @@ export interface PluginChatRequest {
 	title?: string;
 	model?: string;
 	thinkingLevel?: string;
+	/** 会话级智能体档案：传对象 = 设置/覆盖；传 null = 清空回到全局；不传 = 保持不变。 */
+	agentProfile?: ConversationAgentProfile | null;
+	/** 通用投递：宿主在起轮瞬间绑定 (sessionFile/runId) → 渠道目标，统一投递过程/交互/结果。 */
+	delivery?: ConversationDeliverySpec;
+}
+
+/**
+ * 插件请求「立刻新开一条对话」：只建会话并切到它，不发消息。
+ * 与 `PluginChatRequest` 的区别：没有 `text` / `delivery` / 旧会话句柄——它的语义就是一条全新的空白上下文。
+ */
+export interface PluginNewChatRequest {
+	accountId?: string;
+	cwd?: string;
+	title?: string;
+	model?: string;
+	thinkingLevel?: string;
+	/** 会话级智能体档案：传对象 = 设置/覆盖；传 null = 清空回到全局；不传 = 保持不变。 */
+	agentProfile?: ConversationAgentProfile | null;
 }
 
 /** 插件按「哪个客户端 / 哪条对话」查当前可见面。 */
@@ -80,20 +138,39 @@ export interface PluginToolEvent {
 /** 插件订阅的运行事件（`onRunEvent` 的回包）。 */
 export interface PluginRunEvent {
 	sessionId?: string;
+	/** 稳定会话文件路径（与 chat 回包的 sessionId 同形）；路由锚点，不依赖 clientId。 */
+	sessionFile?: string;
 	type:
-		"run_start" | "run_end" | "turn_start" | "turn_end" | "turn_first_token" | "message" | "tool_start" | "tool_end";
+		| "run_start"
+		| "run_end"
+		| "turn_start"
+		| "turn_end"
+		| "turn_first_token"
+		| "message"
+		| "message_delta"
+		| "tool_start"
+		| "tool_end"
+		| "approval_request";
 	conversationId?: string;
 	clientId?: string;
+	/** 本轮发起端的端点身份（输入控制权持有人）；与宿主运行时 clientId 解耦，用于多端共享路由。 */
+	controllerId?: string;
 	runId?: string;
 	at: number;
 	task?: string;
 	message?: UiMessage;
+	/** `message_delta` 的增量正文。 */
+	delta?: string;
+	/** `run_end` 的最终 assistant 正文（宿主据此收口结果投递）。 */
+	text?: string;
 	toolCallId?: string;
 	toolName?: string;
 	argsText?: string;
 	resultText?: string;
 	durationMs?: number;
 	isError?: boolean;
+	/** `approval_request` 的人类可读原因。 */
+	reason?: string;
 	/**
 	 * 这一轮的结局（`run_end` 携带）：正常 `stop` / 工具调用 `toolUse` / 失败 `error` / 中止 `aborted`。
 	 * 插件只凭它区分「真的完成但没正文」与「失败/中止」，不要自己猜。

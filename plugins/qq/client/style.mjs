@@ -339,6 +339,27 @@ export const QQ_CSS = `
 .qq-panel, .qq-panel * { min-width: 0; }
 .qq-wrap { overflow-wrap: anywhere; word-break: break-word; }
 
+/* QQ 专属智能体：工具/技能白名单列表 */
+.qq-agent-choices {
+  display: grid;
+  gap: 4px;
+  max-height: 140px;
+  overflow: auto;
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: var(--qq-radius-sm);
+  background: var(--qq-surface-1);
+}
+.qq-agent-choices[hidden] { display: none; }
+.qq-agent-choices label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.qq-agent-choices .qq-faint { padding: 2px 0; }
+
 @media (max-width: 720px) {
   .qq-head { padding: 18px 20px 12px; }
   .qq-body { padding: 6px 20px 18px; gap: 22px; }

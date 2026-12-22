@@ -7,7 +7,7 @@
 import type { EngineId } from "../../../shared/protocol.js";
 import type { BackgroundTaskService } from "../../background-task-service.js";
 import type { EngineHolder } from "../../engine-owner-route.js";
-import { resolveOwnerRoute } from "../../engine-owner-route.js";
+import { findEngineHoldingClient, resolveOwnerRoute } from "../../engine-owner-route.js";
 import type { EngineService } from "../../engine-service.js";
 import type { OwnerRouting } from "../owner-routing/index.js";
 
@@ -45,6 +45,13 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
 		refuseOwnerRoute,
 		engineFollowerHooks,
 	} = deps;
+
+	/** 一个观众同一时刻只附着一条共享对话：新附着落到某引擎后，关掉其它引擎上的旧视图。 */
+	const closeOtherSharedViews = (viewerId: string, keep: EngineService): void => {
+		for (const s of activeEngines()) {
+			if (s !== keep) s.closeSharedConversation?.(viewerId);
+		}
+	};
 
 	return {
 		attach(clientId, send, sendShared) {
@@ -144,18 +151,16 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
 			return ensureEngine(resolveClientEngine(clientId)).setLocale(clientId, locale);
 		},
 		openSharedConversation(viewerId, ownerId, convId, send, options) {
-			return (
-				ensureEngine(resolveClientEngine(viewerId)).openSharedConversation?.(
-					viewerId,
-					ownerId,
-					convId,
-					send,
-					options,
-				) ?? false
-			);
+			// 共享视图的持有者 runtime 可能在另一个引擎里（如 plugin:* 会话住在 pi 引擎）：
+			// 按 owner 路由到持有者，别拿观众当前活动引擎去找。
+			const holder = findEngineHoldingClient(engineHolders(), ownerId, convId);
+			const svc = holder?.service ?? ensureEngine(resolveClientEngine(viewerId));
+			const opened = svc.openSharedConversation?.(viewerId, ownerId, convId, send, options) ?? false;
+			if (opened) closeOtherSharedViews(viewerId, svc);
+			return opened;
 		},
 		closeSharedConversation(viewerId) {
-			ensureEngine(resolveClientEngine(viewerId)).closeSharedConversation?.(viewerId);
+			for (const s of activeEngines()) s.closeSharedConversation?.(viewerId);
 		},
 		scheduledConversationFile(ownerId, convId) {
 			// 定时任务持有方固定在 pi 引擎（无头执行只有 pi 支持）。
@@ -178,21 +183,24 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
 			);
 		},
 		sharedConversationTarget(viewerId) {
-			return ensureEngine(resolveClientEngine(viewerId)).sharedConversationTarget?.(viewerId);
+			for (const s of activeEngines()) {
+				const target = s.sharedConversationTarget?.(viewerId);
+				if (target) return target;
+			}
+			return undefined;
 		},
 		dispatchSharedConversationMessage(viewerId, msg) {
-			return ensureEngine(resolveClientEngine(viewerId)).dispatchSharedConversationMessage?.(viewerId, msg) ?? false;
+			// 共享视图可能托管在非当前活动引擎里：按观众实际附着的那个引擎分发。
+			for (const s of activeEngines()) {
+				if (s.dispatchSharedConversationMessage?.(viewerId, msg)) return true;
+			}
+			return false;
 		},
 		resolveSharedQuestion(viewerId, id, answers, cancelled, cancelReason) {
-			return (
-				ensureEngine(resolveClientEngine(viewerId)).resolveSharedQuestion?.(
-					viewerId,
-					id,
-					answers,
-					cancelled,
-					cancelReason,
-				) ?? false
-			);
+			for (const s of activeEngines()) {
+				if (s.resolveSharedQuestion?.(viewerId, id, answers, cancelled, cancelReason)) return true;
+			}
+			return false;
 		},
 		resolveGlobalQuestion(id, answers, cancelled, cancelReason, owner) {
 			for (const s of activeEngines()) {
@@ -201,7 +209,10 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
 			return false;
 		},
 		resolveSharedToolApproval(viewerId, ...args) {
-			return ensureEngine(resolveClientEngine(viewerId)).resolveSharedToolApproval?.(viewerId, ...args) ?? false;
+			for (const s of activeEngines()) {
+				if (s.resolveSharedToolApproval?.(viewerId, ...args)) return true;
+			}
+			return false;
 		},
 		resolveGlobalToolApproval(id, decision, editedParams, reason, scope, owner) {
 			for (const s of activeEngines()) {
@@ -218,6 +229,7 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
 				return false;
 			}
 			const moved = await route.holder.service.takeOverConversation!(targetId, ownerId, convId);
+			if (moved) closeOtherSharedViews(targetId, route.holder.service);
 			// 真的搬过去了就把目标页切到这台引擎（对话在后台引擎里等于「过户后还是看不到」）。
 			if (moved && route.holder.engine !== resolveClientEngine(targetId)) {
 				engineFollowerHooks.get(targetId)?.(route.holder.engine);
@@ -251,10 +263,15 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
 			// 问卷只可能挂在持有者引擎的等待表里；带 owner 就按它路由，没带才退回目标页活动引擎的老口径。
 			const route = ownerId ? resolveOwnerRoute(engineHolders(), ownerId, targetId, "navigateQuestion") : undefined;
 			if (route?.kind === "ok") {
-				return route.holder.service.navigateQuestion?.(targetId, id) ?? Promise.resolve();
+				const svc = route.holder.service;
+				return Promise.resolve(svc.navigateQuestion?.(targetId, id, ownerId)).then(() => {
+					if (svc.sharedConversationTarget?.(targetId)) closeOtherSharedViews(targetId, svc);
+				});
 			}
 			const targetSvc = ensureEngine(resolveClientEngine(targetId));
-			return targetSvc.navigateQuestion?.(targetId, id) ?? Promise.resolve();
+			return Promise.resolve(targetSvc.navigateQuestion?.(targetId, id, ownerId)).then(() => {
+				if (targetSvc.sharedConversationTarget?.(targetId)) closeOtherSharedViews(targetId, targetSvc);
+			});
 		},
 		answerElsewhereQuestion(targetId, ownerId, id, answers, cancelled, cancelReason) {
 			const route = resolveOwnerRoute(engineHolders(), ownerId, targetId, "answerElsewhereQuestion");
@@ -277,6 +294,13 @@ export function createEngineService(deps: EngineServiceDeps): EngineService {
 				return Promise.reject(new Error("当前引擎不支持无头调用（仅标准 pi 引擎）"));
 			}
 			return piSvc.chatFromPlugin(pluginId, req);
+		},
+		newChatFromPlugin(pluginId, req) {
+			const piSvc = ensureEngine("pi");
+			if (!piSvc.newChatFromPlugin) {
+				return Promise.reject(new Error("当前引擎不支持新建对话（仅标准 pi 引擎）"));
+			}
+			return piSvc.newChatFromPlugin(pluginId, req);
 		},
 	};
 }

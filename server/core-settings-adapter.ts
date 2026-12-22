@@ -53,6 +53,7 @@ import { isRemoteWorkspaceUri, restoreWorkspaceUriFromSessionDir } from "./core/
 import { getPkgRoot } from "./pkg-info.js";
 import { appendConstraints, buildPlatformConstraints } from "./platform-constraints.js";
 import { getSharedMemoryService } from "./memory/index.js";
+import type { ConversationAgentProfile } from "./core/runtime/contracts/agent-profile.js";
 
 export interface CoreSettingsAdapterOptions extends CoreSettingsSinks {
 	/** 设置落盘（`client-state.json` 的唯一写入者）：宿主进程里共用一个实例。 */
@@ -174,7 +175,7 @@ export function createCoreSettingsService(options: CoreSettingsAdapterOptions): 
 	return { service, host, approvalRules, stateStore: options.stateStore, clientId: options.clientId };
 }
 
-function computePromptSnapshot(
+export function computePromptSnapshot(
 	options: CoreSettingsAdapterOptions,
 	sessionArg?: unknown,
 	target?: {
@@ -186,6 +187,8 @@ function computePromptSnapshot(
 		skipGlobalPrompt?: boolean;
 		/** Bot 技能白名单：存在时仅保留白名单内的技能。 */
 		allowedSkills?: readonly string[];
+		/** 会话级智能体档案（提示词 / 技能白名单）；未设置时与全局完全一致。 */
+		agentProfile?: ConversationAgentProfile;
 	},
 ): {
 	full: string;
@@ -231,9 +234,13 @@ function computePromptSnapshot(
 		// 按需开：目录只列名单工具（不重复列常驻），常驻集当基线；按需关：目录=全量，基线=活跃集。
 		const allNames: string[] =
 			typeof session.getAllTools === "function" ? session.getAllTools().map((t: any) => t.name) : active;
+		const profileAllowedTools = Array.isArray(target?.agentProfile?.tools) ? target.agentProfile.tools : undefined;
+		const profileAllowedSet = profileAllowedTools ? new Set(profileAllowedTools) : undefined;
 		const partition =
 			target?.tools ??
-			(lazyOn ? lazyCatalogInput({ all: allNames, allowed: allNames, onDemand: onDemandList }) : undefined);
+			(lazyOn
+				? lazyCatalogInput({ all: allNames, allowed: profileAllowedSet ?? allNames, onDemand: onDemandList })
+				: undefined);
 		const catalogNames: string[] = partition ? [...partition.catalog] : allNames;
 		const snippets: Record<string, string> = {};
 		for (const name of catalogNames) {
@@ -262,7 +269,8 @@ function computePromptSnapshot(
 				description: s.description ?? "",
 				filePath: s.filePath ?? "",
 			})) ?? [];
-		const allowedSkillSet = target?.allowedSkills ? new Set(target.allowedSkills) : undefined;
+		const allowedSkills = target?.allowedSkills ?? target?.agentProfile?.skills;
+		const allowedSkillSet = allowedSkills !== undefined ? new Set(allowedSkills) : undefined;
 		const rawSkills = allowedSkillSet
 			? rawSkillsAll.filter((s: { name: string }) => allowedSkillSet.has(s.name))
 			: rawSkillsAll;
@@ -296,18 +304,41 @@ function computePromptSnapshot(
 		};
 
 		const texts = resolveSectionTexts(inputs);
-		const rendered = target?.skipGlobalPrompt
+		const profile = target?.agentProfile;
+		const customPrompt = String(profile?.systemPrompt ?? "").trim();
+		const replaceWithCustom = customPrompt.length > 0 && profile?.promptMode === "replace";
+		let promptTemplate = settings.promptTemplate;
+		let promptOverrides = settings.promptOverrides;
+		let promptDisabled: string[] = settings.promptDisabled ?? [];
+		if (profile?.promptPreset) {
+			let matched: ReturnType<typeof options.stateStore.getPresets>[number] | undefined;
+			try {
+				matched = options.stateStore.getPresets(options.clientId).find((p) => p.name === profile.promptPreset);
+			} catch {}
+			if (matched) {
+				promptTemplate = typeof matched.promptTemplate === "string" ? matched.promptTemplate : "";
+				promptOverrides = { ...(matched.promptOverrides ?? {}) };
+				promptDisabled = Array.isArray(matched.promptDisabled) ? [...matched.promptDisabled] : [];
+			}
+		}
+		const envOnly = target?.skipGlobalPrompt || replaceWithCustom;
+		const renderedBody = envOnly
 			? renderPromptTemplate("{{tools}}\n\n{{skills}}\n\n{{cwd}}", texts, undefined)
 			: renderMainCompose(inputs, {
-					promptTemplate: settings.promptTemplate,
-					promptOverrides: settings.promptOverrides,
-					promptDisabled: settings.promptDisabled ?? [],
+					promptTemplate,
+					promptOverrides,
+					promptDisabled,
 					preset,
 					disabledToolCount: effectiveDisabledAgentTools(settings).length,
 					isLazy: lazyOn,
 					hasSkills: effectiveSkills.length > 0,
 					hasSkillsFullText: (settings.skillsFullText?.length ?? 0) > 0,
 				});
+		// 自定义提示词不依赖模板是否保留 `{{append}}`：append 追加在最终提示词末尾，
+		// replace 则用它顶替全局人格（工具/技能/工作目录段仍保留）。
+		const rendered = replaceWithCustom
+			? [customPrompt, renderedBody].filter((part) => typeof part === "string" && part.trim()).join("\n\n")
+			: [renderedBody, customPrompt].filter((part) => typeof part === "string" && part.trim()).join("\n\n");
 
 		const constraints = buildPlatformConstraints({
 			remoteCwd: isRemoteWorkspaceUri(realCwd) ? realCwd : undefined,
@@ -321,7 +352,7 @@ function computePromptSnapshot(
 		}
 		const full = rendered ? appendConstraints(rendered, constraints) : (session.systemPrompt ?? "");
 
-		return { texts, full, toolsSchema };
+		return { texts, full: full || (customPrompt ?? ""), toolsSchema };
 	} catch {
 		return { full: "", texts: {}, toolsSchema: "" };
 	}
@@ -339,7 +370,8 @@ function renderTurnPrompt(options: CoreSettingsAdapterOptions, input: PromptRend
 	const memoryAutoInject = options.stateStore.dataDir
 		? getSharedMemoryService(options.stateStore.dataDir).getConfig().autoInject
 		: false;
-	if (!botExecution && !lazyEffectiveOf(settings) && !isRemote && !memoryAutoInject) return undefined;
+	if (!botExecution && !input.agentProfile && !lazyEffectiveOf(settings) && !isRemote && !memoryAutoInject)
+		return undefined;
 	const session = sessionOfConversation(options, input.conversationId);
 	if (!session) return undefined;
 	if (botExecution) {
@@ -376,7 +408,11 @@ function renderTurnPrompt(options: CoreSettingsAdapterOptions, input: PromptRend
 		});
 		return result.full || undefined;
 	}
-	const snapshot = computePromptSnapshot(options, session, { cwd: input.cwd, tools: input.tools });
+	const snapshot = computePromptSnapshot(options, session, {
+		cwd: input.cwd,
+		tools: input.tools,
+		...(input.agentProfile ? { agentProfile: input.agentProfile } : {}),
+	});
 	return snapshot.full.trim() === "" ? undefined : snapshot.full;
 }
 

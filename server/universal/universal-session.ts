@@ -94,7 +94,7 @@ import {
 	scheduleAcpReplay,
 	type AcpSubagentRuntimeHost,
 } from "./acp-subagent-runtime.js";
-import { type ClientStateStore, normalizePathKey } from "../client-state.js";
+import { type ClientStateStore } from "../client-state.js";
 import { messageTextWithQuotes } from "../../shared/text-quote.js";
 import { DEFAULT_UNIVERSAL_CAPABILITIES } from "../engine-capabilities.js";
 import { SandboxManager } from "../sandbox-service.js";
@@ -215,8 +215,10 @@ import {
 	type SessionResourcesHost,
 } from "./session-resources.js";
 import {
+	createUniversalConversation,
 	refreshUniversalWorktreeInfo,
 	removeUniversalWorktree,
+	resolveUniversalConversation,
 	setUniversalCwd,
 	setUniversalWorkspaceRoots,
 	switchUniversalConversation,
@@ -250,7 +252,6 @@ import {
 	type UniversalSessionCompositionHost,
 	type UniversalSessionOptions,
 } from "./composition.js";
-
 /**
  * A browser refresh or a short network drop detaches the last sink for a moment. Pending
  * approvals/questions wait this long for a reattach instead of being denied/cancelled at
@@ -262,12 +263,15 @@ export class UniversalSession implements DispatchSession {
 	public cwd: string;
 	private readonly clientId: string;
 	private readonly sinks = new Set<(msg: ServerMessage) => void>();
+	/** 帧 / 状态变化观察者（宿主共享视图用；`null` = 状态可能变了，帧 = 一次广播）。不进 `sinks`，不参与断连宽限计数。 */
+	private readonly observers = new Set<(msg: ServerMessage | null) => void>();
 	/** 快照出帧：闸、合帧定时器与待发全量标记都在模块里，这里只注入会话状态与发送能力。 */
 	private readonly snapshotEmitter = new SnapshotEmitter({
 		currentState: () => this.nextSnapshotState(),
 		send: (msg) => this.send(msg),
 		sinks: () => this.sinks,
 		isDisposed: () => this.disposed,
+		onFlushed: () => this.notifyObservers(null),
 	});
 	private readonly store: UniversalSessionStore;
 	private readonly stateStore?: ClientStateStore;
@@ -590,11 +594,6 @@ export class UniversalSession implements DispatchSession {
 		return this.modelRegistry.resolveContextMeta(this.currentModel, this.agentDir);
 	}
 
-	/** 记下引擎报的真实窗口（只认引擎给的，不用本地推导值回填，免得自证循环）。 */
-	private noteRuntimeContextWindow(contextWindow: number | undefined): void {
-		this.modelRegistry.noteRuntimeContextWindow(this.currentModel, contextWindow);
-	}
-
 	private settleTurnCost(
 		conv: UniversalConversation,
 		driver: BaseAgentDriver,
@@ -620,10 +619,6 @@ export class UniversalSession implements DispatchSession {
 		this.turnStats.applyContextUsage(conv, tokens, contextWindow, source);
 	}
 
-	private resolveCurrentModelContextWindow(): number {
-		return this.turnStats.resolveCurrentModelContextWindow();
-	}
-
 	private get activeConv(): UniversalConversation {
 		let conv = this.conversations.get(this.activeConvId);
 		if (!conv) {
@@ -635,17 +630,7 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	private createEmptyConversation(title: string, ephemeral = false): UniversalConversation {
-		const now = Date.now();
-		return {
-			id: `uconv-${now}-${randomUUID().slice(0, 8)}`,
-			cwd: this.cwd,
-			title,
-			createdAt: now,
-			updatedAt: now,
-			messages: [],
-			isEphemeral: Boolean(ephemeral),
-			stats: this.emptyStats(),
-		};
+		return createUniversalConversation({ cwd: this.cwd, title, ephemeral, stats: this.emptyStats() });
 	}
 
 	private freshDriver(cwd: string): BaseAgentDriver | null {
@@ -730,6 +715,17 @@ export class UniversalSession implements DispatchSession {
 	private askUserForConversation(conversationId: string): AskUserPort {
 		return {
 			askUser: async (questions, signal): Promise<QuestionResult> => {
+				const driverSessionId = this.conversations.get(conversationId)?.driverSessionId;
+				this.onRunEvent?.({
+					type: "tool_start",
+					conversationId,
+					clientId: this.clientId,
+					...(driverSessionId ? { sessionId: driverSessionId } : {}),
+					toolCallId: `ask-${Date.now()}`,
+					toolName: "ask_user_question",
+					argsText: JSON.stringify({ questions }),
+					at: Date.now(),
+				});
 				// During a refresh gap the question is queued (and re-pushed on attach); only a
 				// session that never had a client fails fast.
 				if (this.sinks.size === 0 && !this.canWaitForDetachedClient()) {
@@ -790,6 +786,20 @@ export class UniversalSession implements DispatchSession {
 				sink(msg);
 			} catch {}
 		}
+		this.notifyObservers(msg);
+	}
+
+	/** 观察宿主广播的帧与出帧信号（多端共享视图）：不是 sink，不参与断连宽限与待答审批判定。 */
+	observe(fn: (msg: ServerMessage | null) => void): void {
+		this.observers.add(fn);
+	}
+
+	private notifyObservers(msg: ServerMessage | null): void {
+		for (const fn of this.observers) {
+			try {
+				fn(msg);
+			} catch {}
+		}
 	}
 
 	flushSnapshot(forceFull = false): void {
@@ -804,20 +814,27 @@ export class UniversalSession implements DispatchSession {
 		this.snapshotEmitter.respondWithSnapshot(send, options);
 	}
 
-	/** 出帧：全量 / 增量的判定与拼帧都在闸里（每 sink 一份基线），这里只报「这一帧是什么内容」。 */
-	private pushSnapshot(state: UiState, forceFull: boolean): void {
-		this.snapshotEmitter.pushSnapshot(state, forceFull);
-	}
-
 	private nextSnapshotState(): UiState {
 		this.rev++;
 		this.version++;
-		const conv = this.activeConv;
+		return this.buildSnapshotStateFor(this.activeConv, this.rev);
+	}
+
+	/** 为任意一条本席位持有的对话构建快照（共享视图不要求它是宿主当前活动对话）。 */
+	sharedSnapshotState(convId: string, rev: number, shared: NonNullable<UiState["sharedConversation"]>): UiState | null {
+		const conv = this.conversations.get(convId);
+		if (!conv) return null;
+		const state = this.buildSnapshotStateFor(conv, rev);
+		const controller = this.activeTurns.get(convId)?.controllerId;
+		return { ...state, sharedConversation: { ...shared, ...(controller ? { controller } : {}) } };
+	}
+
+	private buildSnapshotStateFor(conv: UniversalConversation, rev: number): UiState {
 		const activeTurn = this.activeTurns.get(conv.id);
 		return buildUniversalSnapshotState({
 			clientId: this.clientId,
-			cwd: this.cwd,
-			rev: this.rev,
+			cwd: conv.cwd ?? this.cwd,
+			rev,
 			version: this.version,
 			conversation: conv,
 			activeTurn,
@@ -830,7 +847,7 @@ export class UniversalSession implements DispatchSession {
 					: [...THINKING_LEVELS],
 			draft: this.sessionDrafts.get(conv.id) ?? null,
 			engineCapabilities: this.engineCapabilities(),
-			sandbox: this.sandboxes.getByCwd(this.cwd) ?? null,
+			sandbox: this.sandboxes.getByCwd(conv.cwd ?? this.cwd) ?? null,
 			worktree: this.worktreeInfo,
 			workspaceRoots: this.stateStore?.getWorkspaceRoots(this.clientId, this.cwd) ?? [],
 			actionSuggestions: this.markerSvc.getActionSuggestions(conv.id) ?? null,
@@ -900,32 +917,18 @@ export class UniversalSession implements DispatchSession {
 		return this.askWaiter.pendingForSnapshot(convId)[0]?.questions[0]?.question;
 	}
 
-	/** 这条会话上此刻有没有等回答的问卷。 */
+	/** 这条会话上此刻有没有等回答的问答。 */
 	heldConversationHasQuestion(convId: string): boolean {
 		return this.askWaiter.pendingForSnapshot(convId).length > 0;
 	}
+
+	/** 本席位当前待答问卷（跨页预览 / 跳转用）：只读投影。 */
+	pendingQuestions = (): ReturnType<AskUserWaiter["list"]> => this.askWaiter.list();
 
 	/** 让本席位的对话列表重推一次（别处过户后，各页的「另一处」行跟着刷新）。 */
 	republishConversations(): void {
 		if (this.disposed) return;
 		this.emitConversations();
-	}
-
-	/**
-	 * 接手一条**已从原席位放手**的对话：优先用内存里那份，否则从同一份会话存储读回来。
-	 * 只接同项目的：跨项目接手要迁整条项目态（`setCwd`），不在过户这条路径上做。
-	 */
-	async adoptHeldConversation(convId: string): Promise<boolean> {
-		if (this.disposed) return false;
-		const conv = this.conversations.get(convId) ?? this.store.loadConversation(this.cwd, convId);
-		if (!conv) return false;
-		if (normalizePathKey(conv.cwd ?? this.cwd) !== normalizePathKey(this.cwd)) return false;
-		conv.cwd = conv.cwd ?? this.cwd;
-		this.activateConversation(conv);
-		this.emitConversations();
-		this.flushSnapshot(true);
-		void this.refreshSessions();
-		return true;
 	}
 
 	readConversationForPlugins(opts?: PluginConversationQuery): PluginConversationSnapshot | null {
@@ -970,8 +973,9 @@ export class UniversalSession implements DispatchSession {
 		attachments?: PromptAttachment[];
 		queue?: boolean;
 		clientId?: string;
+		controllerId?: string;
 	}): Promise<void> {
-		await this.prompt(req.text, req.attachments, req.queue, this.activeConv, "", req.clientId);
+		await this.prompt(req.text, req.attachments, req.queue, this.activeConv, "", req.clientId, req.controllerId);
 	}
 
 	async prompt(
@@ -981,6 +985,7 @@ export class UniversalSession implements DispatchSession {
 		targetConv = this.activeConv,
 		rebuiltContext = "",
 		clientId?: string,
+		controllerId?: string,
 	): Promise<void> {
 		const targetCwd = targetConv.cwd ?? this.cwd;
 		const activeTurn = this.activeTurns.get(targetConv.id);
@@ -1011,9 +1016,11 @@ export class UniversalSession implements DispatchSession {
 		// 私有可见性由 cast 桥接；turn-run.ts 的 Host 成员名与类上逐一对应。
 		const host = this as unknown as UniversalTurnRunHost;
 		if (activeTurn && (open.kind === "queue-follow-up" || open.kind === "deliver")) {
-			if (await handleActiveTurnInput(host, { turn: activeTurn, open, text, attachments, clientId, isSlash })) return;
+			const active = { turn: activeTurn, open, text, attachments, clientId, controllerId, isSlash };
+			if (await handleActiveTurnInput(host, active)) return;
 		}
-		await continueUniversalTurn(host, { text, attachments, queue, targetConv, targetCwd, rebuiltContext });
+		const next = { text, attachments, queue, targetConv, targetCwd, rebuiltContext, clientId, controllerId };
+		await continueUniversalTurn(host, next);
 	}
 	/**
 	 * Inject a follow-up into the running turn. Returns `false` when the engine
@@ -1116,6 +1123,8 @@ export class UniversalSession implements DispatchSession {
 			flushSnapshot: () => this.flushSnapshot(),
 			refreshSessions: () => this.refreshSessions(),
 			send: (msg) => this.send(msg),
+			clientId: this.clientId,
+			onRunEvent: (event) => this.onRunEvent?.(event),
 		};
 	}
 
@@ -1171,8 +1180,8 @@ export class UniversalSession implements DispatchSession {
 			handleAssistantText: (id, text) => this.markerSvc.handleAssistantText(id, text),
 			flushSnapshot: () => this.flushSnapshot(),
 			refreshSessions: () => this.refreshSessions(),
-			prompt: (text, attachments, queued, conv, mode, cid) =>
-				this.prompt(text, attachments as any, queued as any, conv, mode, cid),
+			prompt: (text, attachments, queued, conv, mode, cid, ctrl) =>
+				this.prompt(text, attachments as any, queued as any, conv, mode, cid, ctrl),
 		};
 	}
 
@@ -1237,6 +1246,21 @@ export class UniversalSession implements DispatchSession {
 			conversationId?: string;
 		},
 	): void {
+		const conversationId = opts?.conversationId ?? this.activeConvId;
+		let argsText: string | undefined;
+		try {
+			argsText = JSON.stringify(params);
+		} catch {}
+		this.onRunEvent?.({
+			type: "approval_request",
+			conversationId,
+			clientId: this.clientId,
+			toolCallId: requestId,
+			toolName,
+			...(argsText ? { argsText } : {}),
+			...((opts?.reason ?? opts?.reasonEn) ? { reason: opts?.reason ?? opts?.reasonEn } : {}),
+			at: Date.now(),
+		});
 		this.approvals.request(requestId, toolName, params, driver, opts);
 	}
 
@@ -1259,8 +1283,8 @@ export class UniversalSession implements DispatchSession {
 		return abortUniversalConversation(this.turnAbortHost(), conversationId);
 	}
 
-	async abort(): Promise<void> {
-		await this.abortConversation(this.activeConvId);
+	async abort(conversationId?: string): Promise<void> {
+		await this.abortConversation(conversationId ?? this.activeConvId);
 	}
 
 	async abortBash(conversationId?: string): Promise<void> {
@@ -1289,8 +1313,8 @@ export class UniversalSession implements DispatchSession {
 		};
 	}
 
-	async retryLast(): Promise<void> {
-		const conv = this.activeConv;
+	async retryLast(conversationId?: string): Promise<void> {
+		const conv = (conversationId ? this.conversations.get(conversationId) : undefined) ?? this.activeConv;
 		if (this.activeTurns.has(conv.id)) {
 			await this.abortConversation(conv.id);
 		}
@@ -1323,8 +1347,8 @@ export class UniversalSession implements DispatchSession {
 		}
 	}
 
-	removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string): void {
-		const turn = this.activeTurns.get(this.activeConvId);
+	removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string, conversationId?: string): void {
+		const turn = this.activeTurns.get(conversationId ?? this.activeConvId);
 		const queue = kind === "steer" ? turn?.steeringQueue : turn?.followUpQueue;
 		if (!queue) return;
 		const next = removeQueuedEntry(queue, { id, text, index });
@@ -1367,18 +1391,8 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	private resolveConversationAcrossProjects(id: string): { conv?: UniversalConversation; cwd?: string } {
-		const inMem = this.conversations.get(id);
-		if (inMem) return { conv: inMem, cwd: inMem.cwd ?? this.cwd };
-		const inCurrent = this.store.loadConversation(this.cwd, id);
-		if (inCurrent) return { conv: inCurrent, cwd: this.cwd };
-		const knownCwd = this.sessionCwdById.get(id);
-		if (knownCwd && normalizePathKey(knownCwd) !== normalizePathKey(this.cwd)) {
-			const inKnown = this.store.loadConversation(knownCwd, id);
-			if (inKnown) return { conv: inKnown, cwd: knownCwd };
-		}
-		const found = this.store.findConversationById(id);
-		if (found) return { conv: found.conv, cwd: found.cwd ?? knownCwd };
-		return {};
+		const { conversations, store, sessionCwdById } = this;
+		return resolveUniversalConversation({ conversations, store, cwd: () => this.cwd, sessionCwdById }, id);
 	}
 
 	hasConversation(id: string): boolean {
@@ -1583,8 +1597,13 @@ export class UniversalSession implements DispatchSession {
 		await forkUniversalSession(this.conversationBranchingHost(), messageId, position, targetConvId);
 	}
 
-	async editMessage(messageId: string, text: string, attachments?: PromptAttachment[]): Promise<void> {
-		await editUniversalMessage(this.conversationBranchingHost(), messageId, text, attachments);
+	async editMessage(
+		messageId: string,
+		text: string,
+		attachments?: PromptAttachment[],
+		conversationId?: string,
+	): Promise<void> {
+		await editUniversalMessage(this.conversationBranchingHost(), messageId, text, attachments, conversationId);
 	}
 
 	private conversationBranchingHost(): ConversationBranchingHost {
@@ -1857,6 +1876,7 @@ export class UniversalSession implements DispatchSession {
 		return {
 			clientId: this.clientId,
 			engine: this.engine,
+			activeConversationId: () => this.activeConvId,
 			sandboxes: this.sandboxes,
 			store: this.store,
 			stateStore: this.stateStore,

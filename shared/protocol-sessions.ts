@@ -28,6 +28,8 @@ export interface SessionSummary {
 	subagentDepth?: number;
 	/** 父会话自己的子代理登记数（`keel/subagent-child`）。 */
 	subagentChildCount?: number;
+	/** 渠道插件 ID（`keel/channel` 转录标记）：左栏行据此显示 QQ / 微信等渠道标签。 */
+	channel?: string;
 }
 
 export interface MessageAnchor {

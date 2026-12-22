@@ -10,7 +10,7 @@ import {
 	type AcpSubagentRuntimeHost,
 } from "./acp-subagent-runtime.js";
 import { finishTurnTiming } from "../turn-timing.js";
-import { lastAssistantOutcome } from "../core/runtime/plugin-run-timing.js";
+import { lastAssistantOutcome, lastAssistantText } from "../core/runtime/plugin-run-timing.js";
 import { closeOrphanToolCalls, type ActiveUniversalTurn } from "./turn-plan.js";
 import type { UniversalConversation, UniversalConversationStats } from "./universal-types.js";
 
@@ -33,6 +33,8 @@ export interface TurnFinalizeHost {
 		stopReason?: string;
 		errorMessage?: string;
 		isError?: boolean;
+		/** 本轮最终 assistant 正文（通用投递据此收口 result 信封）。 */
+		text?: string;
 	}): void;
 	clientId(): string;
 	acpHost(): AcpSubagentRuntimeHost;
@@ -53,6 +55,7 @@ export interface TurnFinalizeHost {
 		conv?: UniversalConversation,
 		mode?: string,
 		clientId?: string,
+		controllerId?: string,
 	): Promise<void> | void;
 }
 
@@ -72,6 +75,7 @@ export function finalizeUniversalTurn(host: TurnFinalizeHost, turn: ActiveUniver
 		sessionId: turn.conv.driverSessionId,
 		runId: turn.runId,
 		at: Date.now(),
+		text: lastAssistantText(turn.conv.messages),
 		// 结局只从本会话的最后一条 assistant 消息取（错误气泡带 stopReason/errorMessage），
 		// 中止则看本轮的 abort 信号：消息里可能没有任何痕迹。
 		...lastAssistantOutcome(turn.conv.messages, { aborted: turn.abortController?.signal?.aborted === true }),
@@ -150,6 +154,14 @@ export function finalizeUniversalTurn(host: TurnFinalizeHost, turn: ActiveUniver
 				: undefined;
 	if (!host.isDisposed() && next) {
 		host.flushSnapshot();
-		void host.prompt(next.text, next.payloadAttachments ?? next.attachments, undefined, conv, "", next.clientId);
+		void host.prompt(
+			next.text,
+			next.payloadAttachments ?? next.attachments,
+			undefined,
+			conv,
+			"",
+			next.clientId,
+			next.controllerId,
+		);
 	}
 }

@@ -37,6 +37,7 @@ import type { ClaimStore } from "../../claim-store.js";
 import type { ClientStateStore } from "../../client-state.js";
 import type { ApprovalRulesStore } from "../../core/runtime/approval-rules.js";
 import type { CoreUiBridges } from "../../core-ui-bridge-adapter.js";
+import type { CoreEngineOptions } from "../../core/runtime/app/core-engine-options.js";
 import type { HeadlessBrowserFallback } from "../../headless-browser.js";
 import type { McpProjectRuntimeRegistry } from "../../mcp-project-runtime.js";
 import type { MemoryService } from "../../memory/service.js";
@@ -84,6 +85,7 @@ export interface EngineRegistryDeps {
 	resolveClientEngine: (clientId: string) => EngineId;
 	getGlobalRemoteSshService: () => RemoteSshService | null;
 	appVersion: () => string;
+	getConversationDelivery?: () => CoreEngineOptions["conversationDelivery"];
 }
 
 export function createEngineRegistry(deps: EngineRegistryDeps): {
@@ -117,6 +119,7 @@ export function createEngineRegistry(deps: EngineRegistryDeps): {
 		resolveClientEngine,
 		getGlobalRemoteSshService,
 		appVersion,
+		getConversationDelivery,
 	} = deps;
 
 	const externalSubagents = createExternalSubagentsBridge({
@@ -263,6 +266,7 @@ export function createEngineRegistry(deps: EngineRegistryDeps): {
 					resolveClientEngine,
 					acpPool,
 					externalSubagents,
+					...(getConversationDelivery?.() ? { conversationDelivery: getConversationDelivery() } : {}),
 				});
 				setPiServiceInstance(piServiceInstance);
 			}

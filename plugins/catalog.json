@@ -250,7 +250,7 @@
 		"descriptionEn": "QQ Bot with outbound WebSocket chat, rich media, access control, and an AI qq tool. One-scan binding with mobile QQ (no AppID/AppSecret copying), automatic voice replies via the shared TTS center, and encrypted credentials.",
 		"source": "xing-shuyin/keel/plugins/qq",
 		"homepage": "https://github.com/xing-shuyin/keel/tree/main/plugins/qq",
-		"version": "0.6.6"
+		"version": "0.6.10"
 	},
 	{
 		"id": "imessage",

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, type Dirent } from "node:fs";
 import {
 	readFile as fspReadFile,
 	readdir as fspReaddir,
@@ -279,6 +279,70 @@ export function isDepAvailable(pluginDir: string, spec: string): boolean {
 
 const depInstallLocks = new Map<string, Promise<boolean>>();
 
+/** 插件 package.json 已声明的依赖名：npm 装其它包时会自动保留，无需重复传给 install。 */
+function declaredDepNames(pluginDir: string): Set<string> {
+	const names = new Set<string>();
+	let pkg: Record<string, unknown>;
+	try {
+		pkg = JSON.parse(readFileSync(join(pluginDir, "package.json"), "utf8")) as Record<string, unknown>;
+	} catch {
+		return names;
+	}
+	for (const field of ["dependencies", "optionalDependencies", "devDependencies", "peerDependencies"]) {
+		const map = pkg?.[field];
+		if (!map || typeof map !== "object" || Array.isArray(map)) continue;
+		for (const name of Object.keys(map as Record<string, unknown>)) names.add(name);
+	}
+	return names;
+}
+
+/**
+ * 插件目录 node_modules 顶层已装的依赖（`name@version`），用于在下一次按需安装时一并带上。
+ *
+ * `npm install --no-save <spec>` 会把「不在 package.json、也不在本次安装列表里」的包当成
+ * extraneous 直接删掉。按需依赖却是逐次装进来的（QQ 先装 silk-wasm，再为 AAC 装
+ * ffmpeg-static）——于是后一次安装把前一次装好的目录整个 prune 掉；已 import 的模块
+ * 还在内存里，懒读 lib/silk.wasm 时就是一句 ENOENT。
+ */
+export function installedTopLevelDepSpecs(pluginDir: string): string[] {
+	const nm = join(pluginDir, "node_modules");
+	const declared = declaredDepNames(pluginDir);
+	const specs: string[] = [];
+	const push = (name: string) => {
+		if (!name || declared.has(name)) return;
+		try {
+			const pkg = JSON.parse(readFileSync(join(nm, ...name.split("/"), "package.json"), "utf8")) as {
+				name?: unknown;
+				version?: unknown;
+			};
+			const version = String(pkg?.version ?? "").trim();
+			const realName = String(pkg?.name ?? "").trim();
+			if (!version || !realName) return;
+			// 目录名与包名不一致时是 npm 别名安装（foo@npm:bar@x.y.z），按别名语法保留。
+			specs.push(realName === name ? `${name}@${version}` : `${name}@npm:${realName}@${version}`);
+		} catch {}
+	};
+	let entries: Dirent[];
+	try {
+		entries = readdirSync(nm, { withFileTypes: true });
+	} catch {
+		return [];
+	}
+	for (const entry of entries) {
+		if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+		if (!entry.name.startsWith("@")) {
+			push(entry.name);
+			continue;
+		}
+		try {
+			for (const sub of readdirSync(join(nm, entry.name), { withFileTypes: true })) {
+				if (sub.isDirectory() && !sub.name.startsWith(".")) push(`${entry.name}/${sub.name}`);
+			}
+		} catch {}
+	}
+	return specs;
+}
+
 /**
  * 补装插件依赖时 npm 的固定开关（单源，守卫在 `tests/unit/plugin-deps-install.test.ts`）。
  *
@@ -294,25 +358,39 @@ export function ensurePluginDeps(
 	onProgress?: (msg: string) => void,
 ): Promise<boolean> {
 	if (specs.length === 0) return Promise.resolve(true);
-	const missing = specs.filter((s) => !isDepAvailable(pluginDir, s));
-	if (missing.length === 0) return Promise.resolve(true);
+	if (specs.every((s) => isDepAvailable(pluginDir, s))) return Promise.resolve(true);
 
-	const lockKey = join(pluginDir, missing.sort().join("|"));
-	const inflight = depInstallLocks.get(lockKey);
-	if (inflight) return inflight;
+	// 同一插件目录的 npm install 必须串行：并发装两个按需依赖会互相 prune，锁按 spec 组合分
+	// 还会让不同依赖并行跑。排队后再重算一次 missing，前一个任务装好的依赖直接算到位。
+	const lockKey = resolve(pluginDir);
+	const previous = depInstallLocks.get(lockKey) ?? Promise.resolve(true);
+	let release!: () => void;
+	const gate = new Promise<boolean>((resolveGate) => {
+		release = () => resolveGate(true);
+	});
+	const tail = previous.catch(() => true).then(() => gate);
+	depInstallLocks.set(lockKey, tail);
 
 	const run = async (): Promise<boolean> => {
+		await previous.catch(() => true);
+		const missing = specs.filter((s) => !isDepAvailable(pluginDir, s));
+		if (missing.length === 0) return true;
 		if (!existsSync(join(pluginDir, "package.json"))) {
 			try {
 				await commitJsonQueued(join(pluginDir, "package.json"), { name: "plugin-runtime-deps", private: true });
 			} catch {}
 		}
+		// 把已在位的运行时依赖一起写进同一次 install，避免 npm 把它们当 extraneous 清掉。
+		// 同名依赖以本次 missing 的 spec 为准（那是要升级/重装的目标版本）。
+		const missingNames = new Set(missing.map((s) => depName(s)));
+		const keep = installedTopLevelDepSpecs(pluginDir).filter((s) => !missingNames.has(depName(s)));
+		const installSpecs = [...missing, ...keep];
 		onProgress?.(`正在安装依赖：${missing.join(", ")}…（首次约需几分钟）`);
 		// 走异步 runProcess：npm 装依赖要几分钟，spawnSync 会把整个服务端事件循环卡死。
 		const runNpmInstall = (extraFlags: string[]) =>
 			runProcess({
 				cmd: "npm",
-				args: [...PLUGIN_DEPS_INSTALL_FLAGS, ...extraFlags, ...missing],
+				args: [...PLUGIN_DEPS_INSTALL_FLAGS, ...extraFlags, ...installSpecs],
 				cwd: pluginDir,
 				timeoutMs: DEP_TIMEOUT_MS,
 				maxBytes: 64 * 1024,
@@ -334,9 +412,16 @@ export function ensurePluginDeps(
 		onProgress?.("依赖安装完成");
 		return true;
 	};
-	const p = run().finally(() => depInstallLocks.delete(lockKey));
-	depInstallLocks.set(lockKey, p);
-	return p;
+
+	return run()
+		.catch((error) => {
+			console.error(`[plugin-deps] ${join(pluginDir)} 依赖补装异常:`, error);
+			return false;
+		})
+		.finally(() => {
+			release();
+			if (depInstallLocks.get(lockKey) === tail) depInstallLocks.delete(lockKey);
+		});
 }
 
 export interface WsEntry {

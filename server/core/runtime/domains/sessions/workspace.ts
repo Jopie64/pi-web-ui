@@ -43,8 +43,6 @@ export interface WorkspaceSwitcherOptions {
 	mostRecentSession?(cwd: string): Promise<string | undefined>;
 	/** 转录占用查询（老 `findSessionOwner`）：别的页面正开着 / 正在跑时不恢复，避免两个写者。 */
 	sessionOwner?(file: string): { connected?: boolean; isStreaming?: boolean } | undefined;
-	/** 驻留名额上限闸门（`slots.ts` 的 `makeRoomForConversation`）：超限时按 LRU 收起空闲对话。 */
-	makeRoom?(cwd: string, needed?: number, activeWillBeFreed?: boolean | (() => boolean)): boolean;
 }
 
 /** 换工作区失败时的用户可见文案：`set_cwd` / `/cwd` / 上传进度三条入口共用一份，不各写一句。 */
@@ -90,7 +88,6 @@ export function createWorkspaceSwitcher(options: WorkspaceSwitcherOptions): Work
 		...(options.onActivated ? { onActivated: options.onActivated } : {}),
 		...(options.shouldRetainPrevious ? { shouldRetainPrevious: options.shouldRetainPrevious } : {}),
 		...(options.markPrompted ? { markPrompted: options.markPrompted } : {}),
-		...(options.makeRoom ? { makeRoom: options.makeRoom } : {}),
 		notice: options.notice,
 	};
 

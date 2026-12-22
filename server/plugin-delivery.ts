@@ -83,10 +83,15 @@ const DEFAULT_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_SEND_TIMEOUT_MS = 30_000;
 const DEFAULT_PUMP_MS = 5_000;
 
+interface RegisteredSender {
+	send: (item: DeliveryItem) => Promise<void>;
+	classify?: (err: unknown) => DeliveryErrorClass | null;
+}
+
 export class DeliveryQueue {
 	private readonly ledger: PluginLedgerStore;
 	private readonly ownsLedger: boolean;
-	private readonly senders = new Map<string, (item: DeliveryItem) => Promise<void>>();
+	private readonly senders = new Map<string, RegisteredSender>();
 	private readonly inflight = new Set<string>();
 	private pumping = false;
 	private readonly backoffMs: readonly number[];
@@ -114,10 +119,14 @@ export class DeliveryQueue {
 		this.now = opts.now ?? this.ledger.now;
 	}
 
-	registerSender(channel: string, send: (item: DeliveryItem) => Promise<void>): void {
+	registerSender(
+		channel: string,
+		send: (item: DeliveryItem) => Promise<void>,
+		classify?: (err: unknown) => DeliveryErrorClass | null,
+	): void {
 		const key = String(channel ?? "").trim();
 		if (!key) throw new Error("delivery.registerSender: channel 不能为空");
-		this.senders.set(key, send);
+		this.senders.set(key, { send, ...(classify ? { classify } : {}) });
 	}
 
 	hasSender(channel: string): boolean {
@@ -158,11 +167,14 @@ export class DeliveryQueue {
 
 		this.inflight.add(key);
 		try {
-			await withTimeout(sender(item), this.sendTimeoutMs);
+			await withTimeout(sender.send(item), this.sendTimeoutMs);
 			this.ledger.put(doneRecord(this.ledger, item, now));
 			return { status: "sent" };
 		} catch (err) {
-			const errorClass = classifyError(req, err);
+			const errorClass = classifyError(
+				req.classify ? req : sender.classify ? { classify: sender.classify } : undefined,
+				err,
+			);
 			const retryable = errorClass !== null && RETRYABLE.has(errorClass);
 			const expired = this.ttlMs > 0 && now - item.createdAt >= this.ttlMs;
 			if (!retryable || expired) {
@@ -220,11 +232,11 @@ export class DeliveryQueue {
 			if (this.inflight.has(record.key)) continue;
 			this.inflight.add(record.key);
 			try {
-				await withTimeout(sender(item), this.sendTimeoutMs);
+				await withTimeout(sender.send(item), this.sendTimeoutMs);
 				this.ledger.put(doneRecord(this.ledger, item, now));
 				sent += 1;
 			} catch (err) {
-				const errorClass = classifyError(undefined, err);
+				const errorClass = classifyError(sender.classify ? { classify: sender.classify } : undefined, err);
 				const retryable = errorClass !== null && RETRYABLE.has(errorClass) && attempts < this.ledger.maxAttempts;
 				if (!retryable) {
 					this.ledger.put(failedRecord(this.ledger, item, attempts, errorClass, err, now));
@@ -412,7 +424,10 @@ function failedRecord(
 	};
 }
 
-function classifyError(req: DeliverySendRequest | undefined, err: unknown): DeliveryErrorClass | null {
+function classifyError(
+	req: { classify?: (err: unknown) => DeliveryErrorClass | null } | undefined,
+	err: unknown,
+): DeliveryErrorClass | null {
 	if (req?.classify) {
 		try {
 			return req.classify(err);

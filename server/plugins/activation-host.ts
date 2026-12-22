@@ -17,6 +17,8 @@ import {
 	type PluginChatRequest,
 	type PluginChatResult,
 	type PluginCommandDef,
+	type PluginNewChatRequest,
+	type PluginNewChatResult,
 	type PluginConversationSnapshot,
 	type PluginMarkerDef,
 	type PluginRunEvent,
@@ -43,6 +45,7 @@ export interface PluginActivationHost {
 	readonly cwdValue: string;
 	readonly workspaceRoots: string[];
 	readonly chatProvider: ((pluginId: string, req: PluginChatRequest) => Promise<PluginChatResult>) | undefined;
+	readonly newChatProvider: ((pluginId: string, req: PluginNewChatRequest) => Promise<PluginNewChatResult>) | undefined;
 	readonly workItemsProvider:
 		((pluginId: string, method: keyof PluginWorkItems, args: Record<string, unknown>) => Promise<unknown>) | undefined;
 	readonly manager: HostManager;
@@ -60,7 +63,6 @@ export interface PluginActivationHost {
 	removeUiItem(pluginId: string, itemId: string): void;
 	waitRunEnd(conversationId: string, timeoutMs: number, runId?: string): Promise<boolean>;
 }
-
 /** 激活期本地的处理器集合与运行时对象（由 `activatePlugin` 创建并最终登记）。 */
 export interface ActivationHostInput {
 	readonly info: UiPluginInfo;
@@ -86,7 +88,6 @@ export interface ActivationHostInput {
 	readonly bgTaskTable: Map<string, PluginBgTask>;
 	readonly settingsHandlers: Set<(values: Record<string, unknown>) => void>;
 }
-
 export function createActivationHost(
 	self: PluginActivationHost,
 	input: ActivationHostInput,
@@ -105,7 +106,7 @@ export function createActivationHost(
 		if (text.length > 8000) return Promise.reject(new Error("chat: text 超长（>8000 字），请裁剪后重发"));
 		const accountId = String((req as PluginChatRequest | undefined)?.accountId ?? "default").slice(0, 64);
 		const r = ((req as PluginChatRequest | undefined) ?? {}) as PluginChatRequest;
-		const passthrough: PluginChatRequest = { text, accountId };
+		const passthrough: PluginChatRequest = { text, accountId, ...(r.delivery ? { delivery: r.delivery } : {}) };
 		try {
 			const attachments = normalizePluginChatAttachments(r.attachments);
 			if (attachments?.length) passthrough.attachments = attachments;
@@ -124,7 +125,28 @@ export function createActivationHost(
 		if (model) passthrough.model = model.slice(0, 256);
 		const thinkingLevel = String(r.thinkingLevel ?? "").trim();
 		if (thinkingLevel) passthrough.thinkingLevel = thinkingLevel.slice(0, 64);
+		if ("agentProfile" in r) passthrough.agentProfile = r.agentProfile;
 		return self.chatProvider(info.id, passthrough);
+	};
+	const newChat = (req: PluginNewChatRequest): Promise<PluginNewChatResult> => {
+		if (!can("chat")) return Promise.reject(new Error(`插件未声明能力 "chat"（manifest.permissions）——请求被拒`));
+		if (!self.newChatProvider) {
+			return Promise.reject(new Error("宿主未提供新建对话能力（newChatProvider 未接入）——请升级 pi-web-ui"));
+		}
+		const r = (req ?? {}) as PluginNewChatRequest;
+		const passthrough: PluginNewChatRequest = {};
+		const accountId = String(r.accountId ?? "").trim();
+		if (accountId) passthrough.accountId = accountId.slice(0, 64);
+		const cwd = String(r.cwd ?? "").trim();
+		if (cwd) passthrough.cwd = cwd.slice(0, 1024);
+		const title = String(r.title ?? "").trim();
+		if (title) passthrough.title = title.slice(0, 60);
+		const model = String(r.model ?? "").trim();
+		if (model) passthrough.model = model.slice(0, 256);
+		const thinkingLevel = String(r.thinkingLevel ?? "").trim();
+		if (thinkingLevel) passthrough.thinkingLevel = thinkingLevel.slice(0, 64);
+		if (Object.prototype.hasOwnProperty.call(r, "agentProfile")) passthrough.agentProfile = r.agentProfile;
+		return self.newChatProvider(info.id, passthrough);
 	};
 	const workItemsCall = async <T>(method: keyof PluginWorkItems, args: Record<string, unknown>): Promise<T> => {
 		if (!can("chat")) throw new Error('Work items require the "chat" capability');
@@ -146,6 +168,7 @@ export function createActivationHost(
 		canRead,
 		canWrite,
 		sendChat,
+		newChat,
 		workItemsCall,
 		secrets: input.secrets,
 		workspaceFs: input.workspaceFs,

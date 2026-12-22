@@ -46,6 +46,7 @@ export function hostToolMountContext(input: {
 		cwd: conv.meta.cwd,
 		conversationId: conv.id,
 		...(conv.meta.botId ? { botId: conv.meta.botId } : {}),
+		agentProfile: () => conv.meta.agentProfile,
 		// 转录地址延迟读：开会话那一刻 `meta.sessionFile` 可能还没分配。
 		sessionFile: () => conv.meta.sessionFile,
 		lang: input.lang,

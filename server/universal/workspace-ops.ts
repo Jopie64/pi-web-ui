@@ -1,6 +1,7 @@
 /**
  * 工作区切换、工作树上下文与根目录配置（从 `UniversalSession` 拆出）。
  */
+import { randomUUID } from "node:crypto";
 import { type ClientStateStore, normalizePathKey } from "../client-state.js";
 import type { ServerMessage, WorktreeInfo } from "../../shared/protocol.js";
 import { assertEngineWorkspaceSupported } from "../sandbox-engines.js";
@@ -8,7 +9,7 @@ import type { SandboxManager } from "../sandbox-service.js";
 import { getWorktreeContext, removeWorktree } from "../worktree-service.js";
 import type { BaseAgentDriver } from "./driver-base.js";
 import type { UniversalSessionStore } from "./session-store.js";
-import type { UniversalConversation } from "./universal-types.js";
+import type { UniversalConversation, UniversalConversationStats } from "./universal-types.js";
 
 export interface WorkspaceOpsHost {
 	readonly clientId: string;
@@ -18,6 +19,7 @@ export interface WorkspaceOpsHost {
 	readonly stateStore?: ClientStateStore;
 	readonly conversations: Map<string, UniversalConversation>;
 	readonly conversationDrivers: Map<string, BaseAgentDriver>;
+	activeConversationId?(): string;
 	getCwd(): string;
 	setCwdValue(path: string): void;
 	getSwitchingProject(): boolean;
@@ -46,6 +48,53 @@ export interface WorkspaceOpsHost {
 	setCwd?(path: string): Promise<void>;
 	emitConversations?(): void;
 	send?(msg: ServerMessage): void;
+}
+
+export interface UniversalConversationLookup {
+	conversations: ReadonlyMap<string, UniversalConversation>;
+	store: UniversalSessionStore;
+	cwd(): string;
+	sessionCwdById: ReadonlyMap<string, string>;
+}
+
+/** 按 id 在当前 / 历史项目里找对话（内存 → 当前 cwd 存储 → 记住的 cwd → 全库扫）。 */
+export function resolveUniversalConversation(
+	host: UniversalConversationLookup,
+	id: string,
+): { conv?: UniversalConversation; cwd?: string } {
+	const cwd = host.cwd();
+	const inMem = host.conversations.get(id);
+	if (inMem) return { conv: inMem, cwd: inMem.cwd ?? cwd };
+	const inCurrent = host.store.loadConversation(cwd, id);
+	if (inCurrent) return { conv: inCurrent, cwd };
+	const knownCwd = host.sessionCwdById.get(id);
+	if (knownCwd && normalizePathKey(knownCwd) !== normalizePathKey(cwd)) {
+		const inKnown = host.store.loadConversation(knownCwd, id);
+		if (inKnown) return { conv: inKnown, cwd: knownCwd };
+	}
+	const found = host.store.findConversationById(id);
+	if (found) return { conv: found.conv, cwd: found.cwd ?? knownCwd };
+	return {};
+}
+
+/** 新建一条空对话（id / 时间 / 空统计单源）。 */
+export function createUniversalConversation(input: {
+	cwd: string;
+	title: string;
+	ephemeral?: boolean;
+	stats: UniversalConversationStats;
+}): UniversalConversation {
+	const now = Date.now();
+	return {
+		id: `uconv-${now}-${randomUUID().slice(0, 8)}`,
+		cwd: input.cwd,
+		title: input.title,
+		createdAt: now,
+		updatedAt: now,
+		messages: [],
+		isEphemeral: Boolean(input.ephemeral),
+		stats: input.stats,
+	};
 }
 
 /** 选出开局/切项目时可安全落入的默认对话（避开子代理与他端正在写的会话）。 */
@@ -169,6 +218,25 @@ export async function switchUniversalConversation(
 	notifyTransition = true,
 ): Promise<boolean> {
 	assertEngineWorkspaceSupported(host.sandboxes, host.getCwd(), host.engine);
+	if (host.isHeldElsewhere?.(id) && host.activeConversationId?.() !== id) {
+		host.emitNotice(
+			"warning",
+			"这条对话正在另一处打开：请在侧栏「另一处」里点它打开共享视图（不迁移所有权）。",
+			'This conversation is open elsewhere: open it from the "elsewhere" row to attach a shared view (no ownership migration).',
+		);
+		if (notifyTransition) {
+			host.send?.({
+				type: "transition_progress",
+				kind: "conversation",
+				target: id,
+				phase: "error",
+				progress: 100,
+				text: "对话在另一处打开，请从「另一处」进入共享视图",
+				textEn: "Conversation is open elsewhere; attach from the elsewhere row",
+			});
+		}
+		return false;
+	}
 	let { conv, cwd: targetCwd } = host.resolveConversationAcrossProjects?.(id) ?? {};
 	if (conv && targetCwd && normalizePathKey(targetCwd) !== normalizePathKey(host.getCwd())) {
 		await host.setCwd?.(targetCwd);

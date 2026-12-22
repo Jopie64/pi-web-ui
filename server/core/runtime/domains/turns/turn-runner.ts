@@ -168,6 +168,9 @@ export class TurnRunner {
 
 		const at = this.deps.clock.now();
 		conv.beginTurn(at);
+		// 新开的这一轮由谁发起，本轮输入控制权就归谁（轮次收尾 `endTurn` 自动释放）。
+		const controllerId = typeof input === "string" ? undefined : input.controllerId;
+		if (controllerId) conv.claimControl(controllerId, at);
 		this.setStreaming(conv.id, true, at);
 		let outcome: TurnOutcome = "failed";
 		let failure: unknown;

@@ -273,25 +273,46 @@ export function mountWsGateway(deps: WsGatewayDeps): { heartbeatTimer: NodeJS.Ti
 				if (sig === lastSentPluginsSig) return true;
 				lastSentPluginsSig = sig;
 			}
+			// 共享视图期间本页只认共享对话的帧：本地运行时的快照/流式帧一律丢弃。
+			// 共享快照带 `sharedConversation` 标记（owner + conversationId 对得上才算），避免不同 runtime
+			// 恰好重名（如都叫 `c-1`）的本地快照混进来。
+			const sharedTarget = clientId ? service.sharedConversationTarget?.(clientId) : undefined;
+			const sharedMark =
+				(msg.type === "snapshot" || msg.type === "snapshot_delta") && msg.state
+					? (msg.state as { sharedConversation?: { owner?: string; conversationId?: string } | null })
+							.sharedConversation
+					: undefined;
+			const sharedFrame = Boolean(
+				sharedTarget &&
+				sharedMark &&
+				sharedMark.owner === sharedTarget.ownerClientId &&
+				sharedMark.conversationId === sharedTarget.conversationId,
+			);
 			if (
-				clientId &&
-				service.sharedConversationTarget?.(clientId) &&
+				sharedTarget &&
 				(msg.type === "snapshot" ||
 					msg.type === "snapshot_delta" ||
 					msg.type === "tool_delta" ||
 					msg.type === "message_delta" ||
 					msg.type === "terminal_output" ||
 					msg.type === "terminal_list" ||
-					msg.type === "terminal_exit")
+					msg.type === "terminal_exit") &&
+				!sharedFrame
 			)
 				return false;
 			if (msg.type === "terminal_list" && !msg.scope) {
 				msg = { ...msg, scope: "conversation" };
 			}
-			if (msg.type === "snapshot" && msg.state?.cwd) {
+			if (msg.type === "snapshot" && msg.state?.cwd && !sharedFrame) {
 				clientCwd = msg.state.cwd;
 			}
-			if (msg.type === "snapshot" || msg.type === "snapshot_delta") windowTap.setScope(`local:${clientId}`);
+			if (msg.type === "snapshot" || msg.type === "snapshot_delta") {
+				windowTap.setScope(
+					sharedFrame && sharedTarget
+						? `shared:${JSON.stringify([sharedTarget.ownerClientId, sharedTarget.conversationId])}`
+						: `local:${clientId}`,
+				);
+			}
 			return windowTap.accept(msg);
 		};
 		const sendShared = (msg: ServerMessage): void => {

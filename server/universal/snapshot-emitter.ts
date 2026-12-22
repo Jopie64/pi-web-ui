@@ -28,6 +28,8 @@ export interface SnapshotEmitterHost {
 	sinks: () => Iterable<(msg: ServerMessage) => void>;
 	/** 会话是否已销毁：销毁后不再出帧，也不再排帧。 */
 	isDisposed: () => boolean;
+	/** 每次真正执行出帧尝试后的信号（即使闸判定内容未变）：多端共享视图据此刷新宿主非活动对话。 */
+	onFlushed?: () => void;
 }
 
 /** 把一份完整状态拆成出帧闸要的输入：light 参与内容键，messages 单独走（全量带上 / 增量切片）。 */
@@ -64,6 +66,7 @@ export class SnapshotEmitter {
 	flushSnapshot(forceFull = false): void {
 		if (this.host.isDisposed()) return;
 		this.pushSnapshot(this.host.currentState(), forceFull);
+		this.host.onFlushed?.();
 	}
 
 	/**

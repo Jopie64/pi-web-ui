@@ -7,20 +7,20 @@ import { createProjectMemory, MODEL_MEMORY_ENGINE, modelKeyOf, parseModelId } fr
 
 export interface ModelSwitcherOptions {
 	clientId: ClientId;
-	/** 当前工作区（**惰性读取**：换目录之后项目记忆要落到新目录上）。 */
-	cwd(): string;
+	/** 工作区（**惰性读取**：换目录之后项目记忆要落到新目录上）；`conversationId` 给了就按那条对话的 cwd。 */
+	cwd(conversationId?: string): string;
 	transport: TransportPort;
 	modelAdmin?: ModelAdminPort;
 	modelMemory?: ModelMemoryPort;
 	/** 按 `provider/id` 取模型对象（由模型目录域提供）；缺省 = 目录未接。 */
 	resolveModel?(provider: string, id: string): Promise<unknown | undefined>;
-	/** 当前对话的会话（含 `setModel` / `setThinkingLevel` / `settingsManager`）；缺省 = 没开会话。 */
-	sessionOf(): TurnCapableSession | undefined;
+	/** 会话（含 `setModel` / `setThinkingLevel` / `settingsManager`）；缺省 = 当前活动对话。 */
+	sessionOf(conversationId?: string): TurnCapableSession | undefined;
 	flushSnapshot(): void;
 	/** 推 `default_model` 帧（换全局默认模型后必须显式推一次）。 */
 	pushDefaultModel(): void;
 	/** 换完模型的宿主收尾（压缩预留重算 / 插件通知）：属于宿主的 C 类能力。 */
-	onSessionModelChanged?(): void;
+	onSessionModelChanged?(conversationId?: string): void;
 }
 
 /**
@@ -38,13 +38,15 @@ export interface SetModelOptions {
 	 * 写进项目记忆会连网页端该项目的模型一起改掉。
 	 */
 	remember?: boolean;
+	/** 目标对话（多端共享视图）：缺省 = 当前活动对话。 */
+	conversationId?: string;
 }
 
 export interface ModelSwitchers {
 	setModel(modelId: string, options?: SetModelOptions): Promise<void>;
 	setDefaultModel(modelId: string): Promise<void>;
 	clearDefaultModel(): void;
-	setThinking(level: string): void;
+	setThinking(level: string, conversationId?: string): void;
 }
 
 /**
@@ -59,7 +61,7 @@ export function createModelSwitchers(options: ModelSwitcherOptions): ModelSwitch
 	const notice = (level: "info" | "warning" | "error", text: string, textEn: string): void => {
 		if (!options.transport.isClosed()) options.transport.send({ type: "notice", level, text, textEn });
 	};
-	const settingsOf = () => options.sessionOf()?.settingsManager;
+	const settingsOf = (conversationId?: string) => options.sessionOf(conversationId)?.settingsManager;
 	const project = (): ReturnType<typeof createProjectMemory> | undefined =>
 		options.modelMemory
 			? createProjectMemory({
@@ -71,18 +73,19 @@ export function createModelSwitchers(options: ModelSwitcherOptions): ModelSwitch
 
 	return {
 		async setModel(modelId: string, opts?: SetModelOptions): Promise<void> {
+			const conversationId = opts?.conversationId;
 			try {
-				const session = options.sessionOf();
+				const session = options.sessionOf(conversationId);
 				if (!session) throw new Error("没有可切换模型的会话");
 				const parsed = parseModelId(modelId);
 				if (!parsed) throw new Error(`无效的模型 ID：${modelId}`);
 				const model = await options.resolveModel?.(parsed.provider, parsed.id);
 				if (!model) throw new Error(missingModelMessage(modelId));
-				await project()?.restoreKeyForModel(options.cwd(), modelId);
+				await project()?.restoreKeyForModel(options.cwd(conversationId), modelId);
 				if (!session.setModel) throw new Error("当前会话不支持切换模型");
 				await session.setModel(model);
-				options.onSessionModelChanged?.();
-				if (opts?.remember !== false) project()?.rememberModel(options.cwd(), modelId);
+				options.onSessionModelChanged?.(conversationId);
+				if (opts?.remember !== false) project()?.rememberModel(options.cwd(conversationId), modelId);
 			} catch (err) {
 				notice("error", `切换模型失败：${(err as Error).message}`, `Failed to switch model: ${(err as Error).message}`);
 			}
@@ -132,16 +135,16 @@ export function createModelSwitchers(options: ModelSwitcherOptions): ModelSwitch
 			options.flushSnapshot();
 		},
 
-		setThinking(level: string): void {
+		setThinking(level: string, conversationId?: string): void {
 			try {
-				const session = options.sessionOf();
+				const session = options.sessionOf(conversationId);
 				if (!session?.setThinkingLevel) throw new Error("当前会话不支持切换思考强度");
 				// 宿主声明的扩展档位只对当前对话的当前模型生效，不能写进全局/按模型默认值，
 				// 否则子代理、压缩和分支摘要会意外继承它。标准档位维持原有的持久化口径。
 				const persist = isThinkingLevel(level);
 				session.setThinkingLevel(level, { persist });
 				const cur = modelKeyOf(session.model);
-				if (persist && cur) settingsOf()?.setModelThinkingLevel?.(cur.provider, cur.id, level);
+				if (persist && cur) settingsOf(conversationId)?.setModelThinkingLevel?.(cur.provider, cur.id, level);
 			} catch (err) {
 				notice(
 					"error",

@@ -11,6 +11,8 @@ import type {
 	PluginConversationQuery,
 	PluginConversationSnapshot,
 	PluginLoadScope,
+	PluginNewChatRequest,
+	PluginNewChatResult,
 } from "./contracts.js";
 import type { GateRecord, LoadedPlugin, PluginEffectStack, Sender } from "./contracts.js";
 import type { MarkerTool } from "../markers/index.js";
@@ -159,6 +161,8 @@ export class PluginManagerState {
 	conversationProvider: ((options?: PluginConversationQuery) => PluginConversationSnapshot | null) | undefined =
 		undefined;
 	chatProvider: ((pluginId: string, req: PluginChatRequest) => Promise<PluginChatResult>) | undefined = undefined;
+	newChatProvider: ((pluginId: string, req: PluginNewChatRequest) => Promise<PluginNewChatResult>) | undefined =
+		undefined;
 	workItemsProvider:
 		| ((
 				pluginId: string,

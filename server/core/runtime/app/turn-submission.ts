@@ -142,8 +142,14 @@ export class TurnSubmission {
 		return true;
 	}
 
-	async removeQueued(kind: QueueKind, text: string, index?: number, id?: string): Promise<void> {
-		const conv = this.options.registry.activeConv();
+	async removeQueued(
+		kind: QueueKind,
+		text: string,
+		index?: number,
+		id?: string,
+		conversationId?: string,
+	): Promise<void> {
+		const conv = conversationId ? this.options.registry.get(conversationId) : this.options.registry.activeConv();
 		if (!conv) throw new Error("Queue conversation is no longer available");
 		if (!conv.queues.remove(kind, { id, text, index })) return;
 		const opened = this.options.sessions?.get(conv.id);
@@ -152,7 +158,7 @@ export class TurnSubmission {
 			return;
 		}
 		try {
-			await this.rewrite(opened.session);
+			await this.rewrite(opened.session, conv);
 		} finally {
 			this.request();
 		}
@@ -162,9 +168,7 @@ export class TurnSubmission {
 		if (!this.options.isDisposed()) this.options.publisher.request();
 	}
 
-	private async rewrite(session: Parameters<TurnRunner["start"]>[1]): Promise<void> {
-		const conv = this.options.registry.activeConv();
-		if (!conv) throw new Error("Queue conversation is no longer available");
+	private async rewrite(session: Parameters<TurnRunner["start"]>[1], conv: Conversation): Promise<void> {
 		const survivors: Record<QueueKind, QueuedMessageEntry[]> = {
 			steer: [...conv.queues.entries("steer")],
 			followUp: [...conv.queues.entries("followUp")],

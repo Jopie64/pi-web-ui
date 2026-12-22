@@ -41,7 +41,6 @@ function applyStaticTexts(root) {
 /** 指令词表本身是数据（/help、1/cwd…），只有方括号里的参数提示随界面语言变化。 */
 const cmdCode = (token) => `<code>${esc(token)}</code>`;
 /** 路径展示沿用原生 code 标签样式（数据由宿主/配置提供）。 */
-const codeTag = (text) => `<code style="background:var(--bg-elev2);padding:2px 6px;border-radius:4px;">${text}</code>`;
 function quickCmdGuide() {
 	return t("quickCmdBody", {
 		slash: cmdCode("/"),
@@ -214,22 +213,11 @@ export default {
 
 							<div class="qq-field">
 								<label data-i18n="wsTitle">${esc(t("wsTitle"))}</label>
-								<div class="qq-faint qq-ws-status" data-i18n="loading">${esc(t("loading"))}</div>
 								<div class="qq-input-row">
-									<div class="qq-input">
-										<input type="text" class="qq-ws-input" data-i18n-ph="wsPlaceholder" placeholder="${esc(t("wsPlaceholder"))}" spellcheck="false" />
+									<div class="qq-input" style="flex: 1; min-width: 0">
+										<input type="text" class="qq-ws-input" data-i18n-ph="wsPlaceholder" data-i18n-title="wsApplyHint" placeholder="${esc(t("wsPlaceholder"))}" title="${esc(t("wsApplyHint"))}" spellcheck="false" />
 									</div>
-									<div class="qq-input" style="flex: 1; min-width: 150px">
-										<select class="qq-ws-select">
-											<option value="" data-i18n="wsSelectPlaceholder">${esc(t("wsSelectPlaceholder"))}</option>
-										</select>
-									</div>
-								</div>
-								<div class="qq-input-row">
 									<button class="qq-btn sm qq-ws-browse" data-i18n="wsBrowse">${esc(t("wsBrowse"))}</button>
-									<button class="qq-btn sm qq-ws-use-cwd" data-i18n="wsUseCwd">${esc(t("wsUseCwd"))}</button>
-									<button class="qq-btn sm qq-ws-clear" data-i18n="wsClear">${esc(t("wsClear"))}</button>
-									<button class="qq-btn sm primary qq-ws-save" data-i18n="wsSetRoot">${esc(t("wsSetRoot"))}</button>
 								</div>
 							</div>
 
@@ -257,7 +245,6 @@ export default {
 							</div>
 
 							<div class="qq-input-row">
-								<button class="qq-btn sm qq-model-save" data-i18n="saveConfig">${esc(t("saveConfig"))}</button>
 								<button class="qq-btn sm ghost qq-model-clear" data-i18n="modelClear">${esc(t("modelClear"))}</button>
 							</div>
 
@@ -396,6 +383,61 @@ export default {
 							<div class="qq-voice-error" role="alert"></div>
 							<div class="qq-faint" data-i18n="voiceHint">${esc(t("voiceHint"))}</div>
 
+							<div class="qq-field">
+								<label data-i18n="agentSection">${esc(t("agentSection"))}</label>
+								<div class="qq-faint" data-i18n="agentHint">${esc(t("agentHint"))}</div>
+							</div>
+
+							<div class="qq-grid-2">
+								<div class="qq-field">
+									<label data-i18n="agentPromptPresetLabel">${esc(t("agentPromptPresetLabel"))}</label>
+									<div class="qq-input">
+										<select class="qq-cfg-agent-preset"></select>
+									</div>
+								</div>
+								<div class="qq-field">
+									<label data-i18n="agentPromptModeLabel">${esc(t("agentPromptModeLabel"))}</label>
+									<div class="qq-input">
+										<select class="qq-cfg-agent-prompt-mode">
+											<option value="append" data-i18n="agentPromptAppend">${esc(t("agentPromptAppend"))}</option>
+											<option value="replace" data-i18n="agentPromptReplace">${esc(t("agentPromptReplace"))}</option>
+										</select>
+									</div>
+								</div>
+							</div>
+
+							<div class="qq-field">
+								<label data-i18n="agentPromptLabel">${esc(t("agentPromptLabel"))}</label>
+								<div class="qq-input">
+									<textarea class="qq-cfg-agent-prompt" rows="3" data-i18n-ph="agentPromptPlaceholder" placeholder="${esc(t("agentPromptPlaceholder"))}"></textarea>
+								</div>
+							</div>
+
+							<div class="qq-grid-2">
+								<div class="qq-field">
+									<label data-i18n="agentToolsLabel">${esc(t("agentToolsLabel"))}</label>
+									<div class="qq-input">
+										<select class="qq-cfg-agent-tools-mode">
+											<option value="global" data-i18n="agentScopeGlobal">${esc(t("agentScopeGlobal"))}</option>
+											<option value="custom" data-i18n="agentScopeCustom">${esc(t("agentScopeCustom"))}</option>
+										</select>
+									</div>
+									<div class="qq-agent-choices qq-cfg-agent-tools"></div>
+									<div class="qq-faint" data-i18n="agentScopeEmptyHint">${esc(t("agentScopeEmptyHint"))}</div>
+								</div>
+								<div class="qq-field">
+									<label data-i18n="agentSkillsLabel">${esc(t("agentSkillsLabel"))}</label>
+									<div class="qq-input">
+										<select class="qq-cfg-agent-skills-mode">
+											<option value="global" data-i18n="agentScopeGlobal">${esc(t("agentScopeGlobal"))}</option>
+											<option value="custom" data-i18n="agentScopeCustom">${esc(t("agentScopeCustom"))}</option>
+										</select>
+									</div>
+									<div class="qq-agent-choices qq-cfg-agent-skills"></div>
+									<div class="qq-faint" data-i18n="agentScopeEmptyHint">${esc(t("agentScopeEmptyHint"))}</div>
+								</div>
+							</div>
+
 							<div class="qq-toggle-row">
 								<input type="checkbox" id="qq-bot-enabled" class="qq-cfg-bot-enabled" />
 								<label for="qq-bot-enabled" data-i18n="botEnabledLabel">${esc(t("botEnabledLabel"))}</label>
@@ -484,19 +526,13 @@ export default {
 		const metricSent = q(".qq-metric-sent");
 		const sheet = q(".qq-panel-settings");
 
-		const wsStatusEl = q(".qq-ws-status");
 		const wsInputEl = q(".qq-ws-input");
-		const wsSelectEl = q(".qq-ws-select");
 		const wsBrowseBtn = q(".qq-ws-browse");
-		const wsSaveBtn = q(".qq-ws-save");
-		const wsUseCwdBtn = q(".qq-ws-use-cwd");
-		const wsClearBtn = q(".qq-ws-clear");
 
 		const modelInputEl = q(".qq-model-input");
 		const modelBrowseBtn = q(".qq-model-browse");
 		const thinkingSelectEl = q(".qq-thinking-select");
 		const bindActiveCheckEl = q(".qq-bind-active-check");
-		const modelSaveBtn = q(".qq-model-save");
 		const modelClearBtn = q(".qq-model-clear");
 
 		const cfgAppId = q(".qq-cfg-appid");
@@ -517,6 +553,13 @@ export default {
 		const cfgVoiceSpeaker = q(".qq-cfg-voice-speaker");
 		const cfgVoiceRate = q(".qq-cfg-voice-rate");
 		const voiceError = q(".qq-voice-error");
+		const cfgAgentPromptPreset = q(".qq-cfg-agent-preset");
+		const cfgAgentPromptMode = q(".qq-cfg-agent-prompt-mode");
+		const cfgAgentPrompt = q(".qq-cfg-agent-prompt");
+		const cfgAgentToolsMode = q(".qq-cfg-agent-tools-mode");
+		const cfgAgentTools = q(".qq-cfg-agent-tools");
+		const cfgAgentSkillsMode = q(".qq-cfg-agent-skills-mode");
+		const cfgAgentSkills = q(".qq-cfg-agent-skills");
 
 		let currentState = {};
 		let currentWorkspace = "";
@@ -550,7 +593,8 @@ export default {
 					const row = document.createElement("div");
 					row.style.cssText = "display: flex; align-items: center; gap: 10px; padding: 6px 0; min-width: 0;";
 					const idEl = document.createElement("code");
-					idEl.textContent = item.id;
+					idEl.textContent = item.label || item.id;
+					idEl.title = item.id;
 					idEl.style.cssText = "flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;";
 					const btn = document.createElement("button");
 					btn.className = "qq-btn sm ghost";
@@ -610,57 +654,13 @@ export default {
 			currentHostCwd = hostCwd;
 
 			if (document.activeElement !== wsInputEl) {
-				wsInputEl.value = ws;
+				wsInputEl.value = ws || hostCwd;
 			}
-
-			if (ws) {
-				wsStatusEl.innerHTML = t("wsFixed", { path: codeTag(ws) });
-			} else if (hostCwd) {
-				wsStatusEl.innerHTML = t("wsFollowing", { path: codeTag(hostCwd) });
-			} else {
-				wsStatusEl.textContent = t("wsFollowHost");
-			}
-
-			if (wsSelectEl) {
-				const options = [{ label: t("wsSelectOption"), value: "" }];
-				if (hostCwd) {
-					const name =
-						hostCwd
-							.replace(/[\\/]+$/, "")
-							.split(/[\\/]/)
-							.pop() || hostCwd;
-					options.push({ label: t("wsCurrentOption", { name, path: hostCwd }), value: hostCwd });
-				}
-				if (ws && ws !== hostCwd) {
-					const name =
-						ws
-							.replace(/[\\/]+$/, "")
-							.split(/[\\/]/)
-							.pop() || ws;
-					options.push({ label: t("wsPinnedOption", { name, path: ws }), value: ws });
-				}
-				try {
-					const hostProjects = globalThis.window?.__piWebUiHost?.listProjects?.() ?? [];
-					for (const p of hostProjects) {
-						if (p && !options.some((o) => o.value === p)) {
-							const name =
-								p
-									.replace(/[\\/]+$/, "")
-									.split(/[\\/]/)
-									.pop() || p;
-							options.push({ label: `${name} (${p})`, value: p });
-						}
-					}
-				} catch {}
-
-				wsSelectEl.innerHTML = "";
-				for (const opt of options) {
-					const o = document.createElement("option");
-					o.value = opt.value;
-					o.textContent = opt.label;
-					wsSelectEl.appendChild(o);
-				}
-			}
+			wsInputEl.title = ws
+				? t("wsFixed", { path: ws })
+				: hostCwd
+					? t("wsFollowing", { path: hostCwd })
+					: t("wsFollowHost");
 		}
 
 		let qrState = { status: "idle", url: "", appId: "", error: null };
@@ -793,7 +793,8 @@ export default {
 				const metaRow = document.createElement("div");
 				metaRow.className = "qq-recent-meta";
 				const timeStr = item.updatedAt ? new Date(item.updatedAt).toLocaleTimeString() : "";
-				metaRow.innerHTML = `<strong>${esc(item.authorId)}</strong>${timeStr ? `<span>• ${timeStr}</span>` : ""}<span>• ${esc(t("chatSession"))}<code>${item.conversationId}</code></span>`;
+				const peerLabel = String(item.authorLabel || item.authorId || "QQ");
+				metaRow.innerHTML = `<strong title="${esc(item.authorId || "")}">${esc(peerLabel)}</strong>${timeStr ? `<span>• ${timeStr}</span>` : ""}`;
 
 				const textDiv = document.createElement("div");
 				textDiv.className = "qq-recent-text";
@@ -903,12 +904,13 @@ export default {
 		// ── 弹窗壳：打开 / 关闭 / 遮罩 / Esc ──
 		q(".qq-panel-close")?.addEventListener("click", () => closePanel());
 
-		wsSelectEl?.addEventListener("change", () => {
-			const val = wsSelectEl.value;
-			if (val) {
-				wsInputEl.value = val;
-			}
-		});
+		async function applyWorkspace(path) {
+			// 输入框里显示的可能是「跟随」时的宿主路径：原样回车不算固定，清空回车才回到跟随。
+			const next = path === currentHostCwd && !currentWorkspace ? "" : path;
+			const r = await sendHost("set_workspace", { workspace: next });
+			if (r?.success) await refresh();
+			else alert?.(t("switchFailed", { error: r?.message || t("unknownError") }));
+		}
 
 		wsBrowseBtn?.addEventListener("click", async () => {
 			const host = globalThis.window?.__piWebUiHost;
@@ -919,36 +921,17 @@ export default {
 			});
 			if (res?.ok && res.path) {
 				wsInputEl.value = res.path;
-				const r = await sendHost("set_workspace", { workspace: res.path });
-				if (r?.success) await refresh();
+				await applyWorkspace(res.path);
 			}
 		});
 
-		wsSaveBtn?.addEventListener("click", async () => {
-			const val = wsInputEl.value.trim();
-			const r = await sendHost("set_workspace", { workspace: val });
-			if (r?.success) {
-				alert?.(t("workspaceSet", { path: val || t("followGlobal") }));
-				await refresh();
-			} else {
-				alert?.(t("switchFailed", { error: r?.message || t("unknownError") }));
-			}
-		});
-
-		wsUseCwdBtn?.addEventListener("click", async () => {
-			if (currentHostCwd) {
-				wsInputEl.value = currentHostCwd;
-				const r = await sendHost("set_workspace", { workspace: currentHostCwd });
-				if (r?.success) await refresh();
-			}
-		});
-
-		wsClearBtn?.addEventListener("click", async () => {
-			wsInputEl.value = "";
-			const r = await sendHost("set_workspace", { workspace: "" });
-			if (r?.success) {
-				alert?.(t("workspaceCleared"));
-				await refresh();
+		wsInputEl?.addEventListener("keydown", async (event) => {
+			if (event.key === "Enter") {
+				event.preventDefault();
+				await applyWorkspace(wsInputEl.value.trim());
+			} else if (event.key === "Escape") {
+				wsInputEl.value = currentWorkspace || currentHostCwd;
+				wsInputEl.blur();
 			}
 		});
 
@@ -963,46 +946,10 @@ export default {
 			}
 		});
 
-		modelSaveBtn?.addEventListener("click", async () => {
-			const m = modelInputEl.value.trim();
-			const th = thinkingSelectEl.value.trim();
-			const bindActive = Boolean(bindActiveCheckEl.checked);
-			const cfg = {
-				...(currentState.config || {}),
-				model: m,
-				thinkingLevel: th,
-				bindActive,
-			};
-			const r = await sendHost("save_config", { config: cfg });
-			if (r?.success) {
-				alert?.(t("modelSaved"));
-				await refresh();
-			} else {
-				alert?.(t("saveFailed", { error: r?.message || t("unknownError") }));
-			}
-		});
-
-		modelClearBtn?.addEventListener("click", async () => {
+		modelClearBtn?.addEventListener("click", () => {
+			// 「恢复默认」只清空表单里的模型 / 思考强度（回到跟随全局），跟其它字段一起随页脚「保存配置」落盘。
 			modelInputEl.value = "";
 			thinkingSelectEl.value = "";
-			const cfg = {
-				...(currentState.config || {}),
-				model: "",
-				thinkingLevel: "",
-			};
-			const r = await sendHost("save_config", { config: cfg });
-			if (r?.success) {
-				alert?.(t("modelReset"));
-				await refresh();
-			}
-		});
-
-		bindActiveCheckEl?.addEventListener("change", async () => {
-			const cfg = {
-				...(currentState.config || {}),
-				bindActive: Boolean(bindActiveCheckEl.checked),
-			};
-			await sendHost("save_config", { config: cfg });
 		});
 
 		let voiceRequest = 0;
@@ -1033,6 +980,85 @@ export default {
 				currentState.ttsEngines?.find((engine) => engine.id === cfgVoiceEngine.value)?.supportsRate === false;
 			if (cfgVoiceRate.disabled) cfgVoiceRate.value = "1";
 		}
+		function renderAgentChoices(container, items, selected, emptyKey) {
+			if (!container) return;
+			const selectedSet = new Set(Array.isArray(selected) ? selected.map(String) : []);
+			const list = Array.isArray(items) ? items : [];
+			const names = [];
+			for (const item of list) {
+				const name = String(typeof item === "string" ? item : (item?.name ?? "")).trim();
+				if (name && !names.includes(name)) names.push(name);
+			}
+			for (const extra of selectedSet) if (extra && !names.includes(extra)) names.push(extra);
+			if (names.length === 0) {
+				const empty = document.createElement("span");
+				empty.className = "qq-faint";
+				empty.textContent = t(emptyKey);
+				container.replaceChildren(empty);
+				return;
+			}
+			container.replaceChildren(
+				...names.map((name) => {
+					const item = list.find(
+						(entry) => String(typeof entry === "string" ? entry : (entry?.name ?? "")).trim() === name,
+					);
+					const desc = typeof item === "object" && item?.description ? String(item.description) : "";
+					const label = document.createElement("label");
+					if (desc) label.title = desc;
+					const box = document.createElement("input");
+					box.type = "checkbox";
+					box.value = name;
+					box.checked = selectedSet.has(name);
+					const text = document.createElement("span");
+					text.textContent = desc ? `${name} — ${desc}` : name;
+					label.append(box, text);
+					return label;
+				}),
+			);
+		}
+		function syncAgentModes() {
+			if (cfgAgentTools) {
+				const custom = cfgAgentToolsMode?.value === "custom";
+				cfgAgentTools.hidden = !custom;
+				cfgAgentTools.disabled = !custom;
+			}
+			if (cfgAgentSkills) {
+				const custom = cfgAgentSkillsMode?.value === "custom";
+				cfgAgentSkills.hidden = !custom;
+				cfgAgentSkills.disabled = !custom;
+			}
+		}
+		function renderAgentOptions(cfg) {
+			const options = currentState.agentOptions || {};
+			const presets = Array.isArray(options.promptPresets) ? options.promptPresets : [];
+			const selectedPreset = String(cfg.agentPromptPreset || "").trim();
+			const choices = [{ value: "", label: t("agentPromptPresetGlobal") }];
+			for (const preset of presets) {
+				const name = String(typeof preset === "string" ? preset : (preset?.name ?? "")).trim();
+				if (name) choices.push({ value: name, label: name });
+			}
+			if (selectedPreset && !choices.some((item) => item.value === selectedPreset))
+				choices.push({ value: selectedPreset, label: selectedPreset });
+			cfgAgentPromptPreset.replaceChildren(...choices.map((item) => new Option(item.label, item.value)));
+			cfgAgentPromptPreset.value = selectedPreset;
+			cfgAgentPromptMode.value = cfg.agentPromptMode === "replace" ? "replace" : "append";
+			cfgAgentPrompt.value = cfg.agentPrompt || "";
+			const toolSelected = Array.isArray(cfg.agentTools) ? cfg.agentTools : [];
+			cfgAgentToolsMode.value = Array.isArray(cfg.agentTools) ? "custom" : "global";
+			renderAgentChoices(cfgAgentTools, options.tools || [], toolSelected, "agentNoTools");
+			const skillSelected = Array.isArray(cfg.agentSkills) ? cfg.agentSkills : [];
+			cfgAgentSkillsMode.value = Array.isArray(cfg.agentSkills) ? "custom" : "global";
+			renderAgentChoices(cfgAgentSkills, options.skills || [], skillSelected, "agentNoSkills");
+			syncAgentModes();
+		}
+		function checkedAgentValues(container) {
+			if (!container) return [];
+			return [...container.querySelectorAll('input[type="checkbox"]')]
+				.filter((box) => box.checked)
+				.map((box) => box.value);
+		}
+		cfgAgentToolsMode?.addEventListener("change", syncAgentModes);
+		cfgAgentSkillsMode?.addEventListener("change", syncAgentModes);
 		cfgVoiceEngine.addEventListener("change", () => {
 			updateVoiceRate();
 			void loadVoices();
@@ -1064,6 +1090,9 @@ export default {
 			cfgVoiceEngine.value = cfg.voiceEngine || "builtin";
 			updateVoiceRate();
 			void loadVoices(cfg.voiceSpeaker || "");
+			renderAgentOptions(cfg);
+			// 模型 / 思考强度 / 遥控器模式同属这张表单：打开时也从已保存的配置起算，别残留上次没保存的输入。
+			renderModelAndThinking(currentState);
 
 			sheet.style.display = "flex";
 		});
@@ -1106,12 +1135,51 @@ export default {
 			}
 		});
 
+		/**
+		 * 设置面板只有一条保存路径：整张表单读成一份完整 config（含模型 / 思考强度 / 遥控器模式）。
+		 * 以前模型区另挂一个「保存配置」按钮、两条路径各拼一份 config，页脚那份漏了
+		 * model / thinkingLevel / bindActive —— 改完模型点页脚保存等于把旧值写回服务器。
+		 */
+		function readConfigForm() {
+			const base = currentState.config || {};
+			return {
+				...base,
+				appId: cfgAppId.value.trim(),
+				clientSecret: cfgClientSecret.value.trim(),
+				useSandbox: Boolean(cfgSandbox.checked),
+				model: modelInputEl.value.trim(),
+				thinkingLevel: thinkingSelectEl.value.trim(),
+				bindActive: Boolean(bindActiveCheckEl.checked),
+				defaultChannelId: cfgDefaultChannel.value.trim(),
+				broadcastChannelId: cfgBroadcastChannel.value.trim(),
+				notifyOnQuestion: Boolean(cfgNotifyQuestion.checked),
+				notifyOnRunEnd: Boolean(cfgNotifyRunEnd.checked),
+				inboundMedia: cfgInboundMedia ? Boolean(cfgInboundMedia.checked) : base.inboundMedia !== false,
+				requireMention: cfgRequireMention ? Boolean(cfgRequireMention.checked) : base.requireMention !== false,
+				replyMode: cfgReplyMode.value,
+				voiceEngine: cfgVoiceEngine.value,
+				voiceSpeaker: cfgVoiceSpeaker.value,
+				voiceRate: Math.max(0.5, Math.min(2, Number(cfgVoiceRate.value) || 1)),
+				botEnabled: Boolean(cfgBotEnabled.checked),
+				allowedUsers: cfgAllowedUsers.value
+					.split(/[,，\s]+/)
+					.map((s) => s.trim())
+					.filter(Boolean),
+				allowAllSenders: cfgAllowAllSenders ? Boolean(cfgAllowAllSenders.checked) : false,
+				replyTimeoutSec: Number(cfgTimeout.value) || 90,
+				agentPromptPreset: cfgAgentPromptPreset ? cfgAgentPromptPreset.value : "",
+				agentPrompt: cfgAgentPrompt ? String(cfgAgentPrompt.value || "") : "",
+				agentPromptMode: cfgAgentPromptMode?.value === "replace" ? "replace" : "append",
+				agentTools: cfgAgentToolsMode?.value === "custom" ? checkedAgentValues(cfgAgentTools) : null,
+				agentSkills: cfgAgentSkillsMode?.value === "custom" ? checkedAgentValues(cfgAgentSkills) : null,
+			};
+		}
+
 		q(".qq-btn-save-cfg").addEventListener("click", async () => {
-			const appId = cfgAppId.value.trim();
-			const clientSecret = cfgClientSecret.value.trim();
+			const newCfg = readConfigForm();
 			const hasSavedSecret = Boolean(currentState.config?.hasClientSecret);
 
-			if (cfgBotEnabled.checked && (!appId || (!clientSecret && !hasSavedSecret))) {
+			if (newCfg.botEnabled && (!newCfg.appId || (!newCfg.clientSecret && !hasSavedSecret))) {
 				alert?.(t("enableNeedsCreds"));
 				return;
 			}
@@ -1121,34 +1189,6 @@ export default {
 			btn.textContent = t("savingConfig");
 
 			try {
-				const newCfg = {
-					...(currentState.config || {}),
-					appId,
-					clientSecret,
-					useSandbox: Boolean(cfgSandbox.checked),
-					defaultChannelId: cfgDefaultChannel.value.trim(),
-					broadcastChannelId: cfgBroadcastChannel.value.trim(),
-					notifyOnQuestion: Boolean(cfgNotifyQuestion.checked),
-					notifyOnRunEnd: Boolean(cfgNotifyRunEnd.checked),
-					inboundMedia: cfgInboundMedia
-						? Boolean(cfgInboundMedia.checked)
-						: currentState.config?.inboundMedia !== false,
-					requireMention: cfgRequireMention
-						? Boolean(cfgRequireMention.checked)
-						: currentState.config?.requireMention !== false,
-					replyMode: cfgReplyMode.value,
-					voiceEngine: cfgVoiceEngine.value,
-					voiceSpeaker: cfgVoiceSpeaker.value,
-					voiceRate: Math.max(0.5, Math.min(2, Number(cfgVoiceRate.value) || 1)),
-					botEnabled: Boolean(cfgBotEnabled.checked),
-					allowedUsers: cfgAllowedUsers.value
-						.split(/[,，\s]+/)
-						.map((s) => s.trim())
-						.filter(Boolean),
-					allowAllSenders: cfgAllowAllSenders ? Boolean(cfgAllowAllSenders.checked) : false,
-					replyTimeoutSec: Number(cfgTimeout.value) || 90,
-				};
-
 				const res = await sendHost("save_config", { config: newCfg });
 				if (res?.success) {
 					currentState.config = {

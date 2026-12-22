@@ -92,8 +92,8 @@ export function peerAccountId(userId, seq = 0, prefix = "qq") {
 }
 
 /**
- * 消息里是否 @ 了本机器人。
- * 群全量消息模式下平台会把非 @ 的群消息也下发，这条判断是「只回 @ 我的」的唯一开关依据。
+ * 消息正文里是否带 `<@!botId>` 标签（频道 / 老格式用）。
+ * 注意：QQ 群事件的 `content` 已被平台剥掉 @ 前缀，判群消息「有没有 @ 我」不能用它。
  * 还没拿到 botId（READY 之前）时无法精确判定：事件本身只出现在 @ 场景，按「提到了」处理。
  */
 export function mentionsBot(content, botId = "") {
@@ -101,6 +101,24 @@ export function mentionsBot(content, botId = "") {
 	const id = String(botId ?? "").replace(/[^\w-]/g, "");
 	if (!id) return true;
 	return new RegExp(`<@!?${id}>`).test(text);
+}
+
+/**
+ * 群消息事件里是否 @ 了本机器人（区分两种群事件的平台语义）。
+ * - `GROUP_AT_MESSAGE_CREATE` 只在 @ 机器人时下发，事件本身就是证据；
+ * - `GROUP_MESSAGE_CREATE` 是「接收群内全部消息」模式下的全量事件：`content` 同样已去掉
+ *   @ 前缀，只能看 `mentions` 列表（`bot: true` 或 id 命中 botId），正文标签仅作兜底。
+ */
+export function eventMentionsBot(data, botId = "") {
+	const id = String(botId ?? "").replace(/[^\w-]/g, "");
+	const mentions = Array.isArray(data?.mentions) ? data.mentions : [];
+	for (const m of mentions) {
+		if (!m || typeof m !== "object") continue;
+		if (m.bot === true) return true;
+		if (id && [m.id, m.member_openid, m.user_openid, m.union_openid].some((v) => v && String(v) === id)) return true;
+	}
+	if (!id) return false;
+	return new RegExp(`<@!?${id}>`).test(String(data?.content ?? ""));
 }
 
 export function extractQqText(content = "", botId = "") {
@@ -274,7 +292,6 @@ export class QqBotBridge {
 		this.tokenAppId = "";
 		this.tokenRefreshInFlight = null;
 		this.botUser = null;
-		this.offRunEvent = null;
 
 		/** 重连退避状态：定时器必须可取消，否则 stop→start 后旧定时器仍会再拉起一条 socket。 */
 		this.reconnectTimer = null;
@@ -287,17 +304,27 @@ export class QqBotBridge {
 
 		this.seenMessageIds = new Set();
 		this.lastDispatch = null;
+		/** 仅用于本地并发闸 / /abort / /status；跨端关联与结果投递已归宿主 ConversationDeliveryRouter。 */
 		this.pendingRuns = new Map();
-		this.earlyRuns = new Map();
-		this.runIdIndex = new Map();
-		this.inFlightConvs = new Set();
-		this.lastInFlightStartedAt = 0;
-		this.earlyRunEvents = new Map();
-		this.sessionRoutes = new Map();
+		/** `/abort` 已自行回执的 runId：随后到达的结果信封不再重复回一条。 */
+		this.suppressedResults = new Set();
+		/**
+		 * 同一条入站消息（`msg_id`）的被动回复序号。
+		 * QQ 用 `msg_id + msg_seq` 做幂等去重，同一 msg_id 下所有出站消息（心跳/进度/多分块/终稿）
+		 * 必须共用一条严格递增的序号；投递信封每次会 clone 一份 target（`__nextSeq` 不共享），
+		 * 序号只能记在这里，否则进度和最终答复都拿 seq=1，终稿被 QQ 静默丢弃。
+		 */
+		this.replySeqByMsgId = new Map();
 		/** 群成员昵称 / 群名缓存（会话标题与「谁在说话」用）。 */
 		this.speakerLabels = new Map();
 		this.groupTitles = new Map();
-		this.completedRuns = new Set();
+		/**
+		 * 身份 → 可读昵称。平台给的昵称只在某个场景（群成员 / 频道成员 / 事件字段）出现，
+		 * 但同一个人的 union_openid 在各场景一致：记下来就能在单聊里复用，避免界面只剩一串 openid/hash。
+		 */
+		this.peerNames = new Map();
+		/** 会话身份 → 最近一次可读标签（最近聊天列表用）。 */
+		this.peerLabels = new Map();
 
 		this.userWorkspaces = new Map();
 		this.userModels = new Map();
@@ -313,12 +340,6 @@ export class QqBotBridge {
 
 		this.conversationBindings = new Map();
 		this.recentChats = [];
-		this.webRunTexts = new Map();
-
-		this.notifiedToolCalls = new Set();
-		this.runStartTimes = new Map();
-		this.runTasks = new Map();
-		this.recentAssistantTexts = new Map();
 
 		this.currentIntents = (1 << 30) | (1 << 25);
 		this.status = {
@@ -342,11 +363,11 @@ export class QqBotBridge {
 	}
 
 	/** 记下被拦的发送者：默认拒收时用户能看见「谁想跟我说话」，并能一键放行。 */
-	noteBlockedSender(authorId) {
+	noteBlockedSender(authorId, label = "") {
 		const id = String(authorId || "").trim();
 		if (!id) return;
 		const rest = (this.status.blockedSenders || []).filter((item) => item.id !== id);
-		this.status.blockedSenders = [{ id, at: Date.now() }, ...rest].slice(0, 5);
+		this.status.blockedSenders = [{ id, label: String(label || "").trim(), at: Date.now() }, ...rest].slice(0, 5);
 		this.host?.broadcast?.({ type: "bot_status", status: this.getStatus() });
 	}
 
@@ -395,7 +416,16 @@ export class QqBotBridge {
 		const chats = Array.isArray(saved.recentChats) ? saved.recentChats : [];
 		this.recentChats = chats
 			.filter((item) => item && typeof item === "object" && typeof item.recordKey === "string")
-			.slice(0, 20);
+			.slice(0, 20)
+			.map((item) => ({
+				...item,
+				// 旧账本只有裸 openid/hash：升级后至少给一个可读标签，下一次消息会刷新成昵称。
+				authorLabel: item.authorLabel || `QQ ${this.peerTail(item.authorId)}`,
+			}));
+		const names = saved.names && typeof saved.names === "object" ? saved.names : {};
+		for (const [key, name] of Object.entries(names)) {
+			if (key && typeof name === "string" && name) this.peerNames.set(key, name);
+		}
 	}
 
 	/** 这条聊天对象上次用的会话文件（只认同一账号 / 同一沙箱，换了机器人不能续旧会话）。 */
@@ -480,6 +510,7 @@ export class QqBotBridge {
 						version: 1,
 						peers: trimmed,
 						recentChats: this.recentChats.slice(0, 20),
+						names: Object.fromEntries([...this.peerNames].slice(-300)),
 					});
 				} catch (err) {
 					this.log("warn", `QQ peer state save failed: ${err.message}`);
@@ -492,26 +523,23 @@ export class QqBotBridge {
 		return [...this.recentChats];
 	}
 
-	recordRecentChat(conversationId, authorId, { userText, assistantText } = {}) {
+	recordRecentChat(conversationId, authorId, { userText, assistantText, sessionId, clientId } = {}) {
 		if (!conversationId) return;
 		const recordKey = `peer:${authorId}:${this.peerSessionSeq.get(authorId) || 0}`;
-		const pending = this.pendingRuns.get(conversationId);
-		if (
-			!this.conversationBindings.has(recordKey) &&
-			!pending &&
-			![...this.sessionRoutes.values()].some((route) => route.authorId === authorId && this.validSessionRoute(route))
-		) {
-			return;
-		}
+		const pending =
+			this.pendingRuns.get(conversationId) ??
+			[...this.pendingRuns.values()].find((run) => run.canonicalId === conversationId);
 		const seq = this.peerSessionSeq.get(authorId) || 0;
 		const pseudoOwner = `plugin:qq:${peerAccountId(authorId, seq)}`;
 		conversationId = pending?.canonicalId || this.userActiveConvs.get(authorId) || conversationId;
 		let item = this.recentChats.find((c) => c.recordKey === recordKey);
+		const authorLabel = this.peerLabels.get(authorId) || item?.authorLabel || "";
 		if (!item) {
 			item = {
 				conversationId,
 				recordKey,
 				authorId: String(authorId || "qq_user"),
+				authorLabel,
 				ownerId: pseudoOwner,
 				lastUserText: "",
 				lastAssistantText: "",
@@ -522,9 +550,10 @@ export class QqBotBridge {
 			this.recentChats = this.recentChats.filter((c) => c.recordKey !== recordKey);
 			this.recentChats.unshift(item);
 		}
+		if (authorLabel) item.authorLabel = authorLabel;
 		item.conversationId = conversationId;
-		item.sessionId = pending?.sessionId || item.sessionId;
-		item.clientId = pending?.clientId || item.clientId || pseudoOwner;
+		item.sessionId = sessionId || pending?.sessionId || item.sessionId;
+		item.clientId = clientId || pending?.clientId || item.clientId || pseudoOwner;
 		item.openId = JSON.stringify([item.clientId, conversationId]);
 		if (pseudoOwner) item.ownerId = pseudoOwner;
 		if (userText !== undefined) item.lastUserText = String(userText).slice(0, 300);
@@ -751,14 +780,6 @@ export class QqBotBridge {
 			return;
 		}
 
-		if (this.host.onRunEvent) {
-			// force 重启时不能重复注册：先释放旧监听，否则同一事件会被处理多次。
-			try {
-				this.offRunEvent?.();
-			} catch {}
-			this.offRunEvent = this.host.onRunEvent((ev) => this.handleRunEvent(ev));
-		}
-
 		try {
 			// 限流友好：token 仍在有效期内就复用（save_config / 手动启停 不再每次新振一个 token）。
 			if (!this.accessToken || this.tokenAppId !== cfg.appId || Date.now() >= this.tokenExpiresAt - 5 * 60 * 1000) {
@@ -814,27 +835,8 @@ export class QqBotBridge {
 			} catch {}
 		}
 
-		if (this.offRunEvent) {
-			try {
-				this.offRunEvent();
-			} catch {}
-			this.offRunEvent = null;
-		}
-
-		for (const run of this.pendingRuns.values()) {
-			if (run.timeoutTimer) clearTimeout(run.timeoutTimer);
-		}
 		this.pendingRuns.clear();
 		this.conversationBindings.clear();
-		this.webRunTexts.clear();
-		this.runIdIndex.clear();
-		this.earlyRuns.clear();
-		this.earlyRunEvents.clear();
-		this.inFlightConvs.clear();
-		this.notifiedToolCalls.clear();
-		this.runStartTimes.clear();
-		this.runTasks.clear();
-		this.recentAssistantTexts.clear();
 
 		this.releaseInstanceLock();
 		if (this.peerSaveTimer) {
@@ -939,6 +941,7 @@ export class QqBotBridge {
 			}
 			const code = event?.code;
 			const reason = event?.reason || "";
+			this.log("info", `QQ Gateway closed (${code || "no code"}${reason ? `: ${reason}` : ""})`);
 			if (code === 4014 || code === 4903) {
 				if (this.currentIntents !== 1 << 30) {
 					this.currentIntents = 1 << 30;
@@ -1012,11 +1015,15 @@ export class QqBotBridge {
 				t === "MESSAGE_CREATE" ||
 				t === "DIRECT_MESSAGE_CREATE" ||
 				t === "GROUP_AT_MESSAGE_CREATE" ||
+				t === "GROUP_MESSAGE_CREATE" ||
 				t === "C2C_MESSAGE_CREATE"
 			) {
 				this.onInboundMessage(d, t).catch((err) => {
 					this.log("warn", `Inbound message handling error: ${err.message}`);
 				});
+			} else if (t && t !== "RESUMED") {
+				// 以前未知事件（例如全量模式事件）被静默丢掉，排障时完全看不见；至少留一行。
+				this.log("info", `QQ dispatch event ignored: ${String(t)}`);
 			}
 		}
 	}
@@ -1024,8 +1031,10 @@ export class QqBotBridge {
 	async onInboundMessage(data, eventType) {
 		if (!data) return;
 		// 投递账本：按消息 id 幂等占位（跨重启有效），避免重启/断线重连后重复处理同一条消息。
+		// 群事件有两个类型（@ 事件 / 全量事件）指向同一条消息：统一按 group 归一化，避免同 id 双处理。
 		const inbox = this.host?.inbox;
-		const inboxKey = data.id ? `msg:${eventType}:${data.id}` : "";
+		const isGroupEvent = eventType === "GROUP_AT_MESSAGE_CREATE" || eventType === "GROUP_MESSAGE_CREATE";
+		const inboxKey = data.id ? `msg:${isGroupEvent ? "group" : eventType}:${data.id}` : "";
 		if (!inbox && data.id) {
 			// 老宿主（无 host.inbox）：退回内存去重（上限 500，重启即失）。
 			if (this.seenMessageIds.has(data.id)) return;
@@ -1043,6 +1052,7 @@ export class QqBotBridge {
 					channelId: data.channel_id,
 					guildId: data.guild_id,
 					groupOpenid: data.group_openid,
+					memberOpenid: data.author?.member_openid,
 					userOpenid: data.author?.user_openid,
 				});
 			} catch {
@@ -1071,7 +1081,13 @@ export class QqBotBridge {
 
 	async handleInboundMessage(data, eventType) {
 		const messageId = data.id;
-		const authorId = data.author?.id || data.author?.user_openid || "";
+		const author = data.author && typeof data.author === "object" ? data.author : {};
+		// 群消息只有 member_openid（群内身份）；单聊是 user_openid；频道是 id。
+		const authorId = String(
+			data.group_openid
+				? author.member_openid || author.user_openid || author.id || ""
+				: author.user_openid || author.member_openid || author.id || "",
+		).trim();
 		if (data.author?.bot) return;
 
 		const cfg = this.getConfig();
@@ -1079,10 +1095,21 @@ export class QqBotBridge {
 		const allowedUsers = Array.isArray(cfg.allowedUsers)
 			? cfg.allowedUsers.map((u) => String(u).trim()).filter(Boolean)
 			: [];
-		// 安全默认：白名单为空=拒绝所有发送者（需显式 allowAllSenders:true 才放行）。
-		if (allowedUsers.length > 0 ? authorId && !allowedUsers.includes(String(authorId)) : cfg.allowAllSenders !== true) {
-			this.log("info", `QQ user ${authorId || "(unknown)"} blocked (empty whitelist denies by default)`);
-			this.noteBlockedSender(authorId);
+		// 同一用户在不同场景的 openid 不同（单聊 user_openid / 群 member_openid）：任一命中白名单即放行。
+		const authorOpenids = new Set(
+			[author.id, author.user_openid, author.member_openid, author.union_openid]
+				.map((v) => String(v ?? "").trim())
+				.filter(Boolean),
+		);
+		// 开关语义与面板提示一致：allowAllSenders=true = 任何人；否则只认白名单；白名单为空 = 全部拒绝。
+		const allowAll = cfg.allowAllSenders === true;
+		const whitelisted = allowedUsers.some((u) => authorOpenids.has(u));
+		if (!allowAll && !whitelisted) {
+			this.log(
+				"info",
+				`QQ user ${authorId || "(unknown)"} blocked (${allowedUsers.length === 0 ? "empty whitelist" : "not in allowedUsers"}, allowAllSenders is off)`,
+			);
+			this.noteBlockedSender(authorId, this.eventAuthorName(author) || `QQ 用户 ${this.peerTail(authorId)}`);
 			return;
 		}
 
@@ -1106,14 +1133,34 @@ export class QqBotBridge {
 		}
 
 		const botId = this.botUser?.id || "";
-		// 群聊默认只回 @ 我的那条（与平台默认行为一致）；群设置放开「群内全部消息」后
-		// 平台会下发全量消息，想让 AI 读全群再显式关掉 requireMention。
-		if (eventType === "GROUP_AT_MESSAGE_CREATE" && cfg.requireMention !== false && !mentionsBot(data.content, botId)) {
-			this.log("info", `QQ group message ignored (requireMention): ${String(messageId || "")}`);
-			return;
+		// 群消息两类事件：
+		// - GROUP_AT_MESSAGE_CREATE：平台只在 @ 机器人时下发，且 content 已剥离 @ 前缀（不能看正文！）；
+		// - GROUP_MESSAGE_CREATE：开启「接收全部消息」后的全量事件，@ 与否只能看 mentions 列表。
+		// requireMention=false 时全量事件也进回合；默认只回 @ 我的。
+		if (eventType === "GROUP_AT_MESSAGE_CREATE" || eventType === "GROUP_MESSAGE_CREATE") {
+			const mentioned = eventType === "GROUP_AT_MESSAGE_CREATE" || eventMentionsBot(data, botId);
+			if (cfg.requireMention !== false && !mentioned) {
+				this.log("info", `QQ group message ignored (requireMention): ${String(messageId || "")}`);
+				return;
+			}
 		}
 		const cleanText = extractQqText(data.content, botId);
 		const sessionPeer = this.sessionPeer(authorId, replyTarget);
+		// 可读身份：事件字段 → 其它场景记下的昵称（union_openid 跨单聊/群聊一致）→ 群成员接口。
+		// 界面上永远不再直接露 openid / hash：最近聊天与会话标题共用这份标签。
+		const identityKeys = [author.union_openid, author.user_openid, author.member_openid, author.id, sessionPeer].filter(
+			Boolean,
+		);
+		const eventName = this.eventAuthorName(author);
+		if (eventName) this.rememberPeerName(identityKeys, eventName);
+		const speaker = replyTarget.groupOpenid ? await this.groupSpeakerLabel(replyTarget, data, cfg) : "";
+		const peerLabel = this.peerLabelFor({ target: replyTarget, authorId, identityKeys, speaker });
+		this.peerLabels.set(sessionPeer, peerLabel);
+		this.peerLabels.set(authorId, peerLabel);
+		if (!replyTarget.groupOpenid && !replyTarget.channelId) {
+			const name = this.lookupPeerName(identityKeys);
+			replyTarget.title = `QQ 私聊 ${name || `用户 ${this.peerTail(authorId)}`}`;
+		}
 		const commandText = cleanText.replace(/[！-～]/g, (char) => String.fromCharCode(char.charCodeAt(0) - 0xfee0));
 		if (commandText.startsWith("/") || /^\d+\/.+/.test(commandText) || /^\d+(?:\s|$)/.test(commandText)) {
 			if (await this.handleSlashCommand(cleanText, { authorId: sessionPeer, replyTarget, cfg })) return;
@@ -1125,7 +1172,6 @@ export class QqBotBridge {
 				: { text: "", attachments: [] };
 		// 群聊里一条对话装的是整个群：标题用群名，正文用「【昵称】」标出是谁在说话，
 		// 否则模型分不清几句连着说的是不同的人。
-		const speaker = replyTarget.groupOpenid && cleanText ? await this.groupSpeakerLabel(replyTarget, data, cfg) : "";
 		const bodyText = speaker ? `【${speaker}】${cleanText}` : cleanText;
 		const promptText = [bodyText, media.text].filter(Boolean).join("\n\n");
 		if (!promptText) {
@@ -1259,24 +1305,67 @@ export class QqBotBridge {
 	async groupSpeakerLabel(target = {}, data = {}, cfg = {}) {
 		const memberOpenid = String(data.author?.member_openid || data.author?.id || "").trim();
 		if (!target.groupOpenid || !memberOpenid) return "";
+		const unionOpenid = String(data.author?.union_openid || "").trim();
+		const authorId = String(data.author?.id || "").trim();
 		const cacheKey = `${target.groupOpenid}:${memberOpenid}`;
 		const cached = this.speakerLabels.get(cacheKey);
 		if (cached && Date.now() - cached.at < 30 * 60 * 1000) return cached.label;
-		let label = "";
-		try {
-			const token = await this.ensureAccessToken();
-			const apiBase = cfg?.useSandbox ? "https://sandbox.api.sgroup.qq.com" : QQ_API_BASE;
-			const member = await qqApi(token, "GET", `/v2/groups/${target.groupOpenid}/members/${memberOpenid}`, null, {
-				apiBase,
-				timeoutMs: 4000,
-			});
-			label = String(member?.nick || member?.username || "").trim();
-		} catch (err) {
-			this.log("info", `QQ 群成员昵称获取失败：${err?.message || err}`);
+		let label = this.eventAuthorName(data.author);
+		if (!label) {
+			try {
+				const token = await this.ensureAccessToken();
+				const apiBase = cfg?.useSandbox ? "https://sandbox.api.sgroup.qq.com" : QQ_API_BASE;
+				const member = await qqApi(token, "GET", `/v2/groups/${target.groupOpenid}/members/${memberOpenid}`, null, {
+					apiBase,
+					timeoutMs: 4000,
+				});
+				label = String(member?.nick || member?.username || "").trim();
+			} catch (err) {
+				this.log("info", `QQ 群成员昵称获取失败：${err?.message || err}`);
+			}
 		}
+		if (label) this.rememberPeerName([memberOpenid, unionOpenid, authorId], label);
 		if (!label) label = `成员${String(memberOpenid).slice(-4)}`;
 		this.speakerLabels.set(cacheKey, { label, at: Date.now() });
 		return label;
+	}
+
+	/** 事件自带的昵称字段（频道 / 新版事件可能有，单聊与群聊通常只有 openid）。 */
+	eventAuthorName(author = {}) {
+		return String(author?.nick || author?.card || author?.username || author?.name || "").trim();
+	}
+
+	/** 把同一个人的多个身份（union_openid / user_openid / member_openid / 会话身份）都映射到昵称。 */
+	rememberPeerName(keys = [], name = "") {
+		const label = String(name || "").trim();
+		if (!label) return;
+		for (const raw of keys) {
+			const key = String(raw || "").trim();
+			if (key) this.peerNames.set(key, label);
+		}
+	}
+
+	lookupPeerName(keys = []) {
+		for (const raw of keys) {
+			const key = String(raw || "").trim();
+			const name = key ? this.peerNames.get(key) : "";
+			if (name) return name;
+		}
+		return "";
+	}
+
+	peerTail(id) {
+		const text = String(id || "").trim();
+		return text.length > 6 ? text.slice(-6) : text || "?";
+	}
+
+	/** 最近聊天列表 / 会话标题共用的一份可读标签。 */
+	peerLabelFor({ target = {}, authorId = "", identityKeys = [], speaker = "" } = {}) {
+		const name = this.lookupPeerName(identityKeys);
+		const tail = this.peerTail(authorId);
+		if (target.groupOpenid) return `${target.title || "QQ 群"}${speaker ? ` · 【${speaker}】` : ""}`;
+		if (target.channelId) return name ? `${name} · ${tail}` : `QQ 频道 ${tail}`;
+		return name ? `${name} · ${tail}` : `QQ 用户 ${tail}`;
 	}
 
 	/** 群名（会话标题用）：取不到就退回短 id，绝不阻塞对话。 */
@@ -1324,22 +1413,12 @@ export class QqBotBridge {
 			return;
 		}
 		const timeoutSec = Math.max(15, Number(cfg.replyTimeoutSec) || 90);
-		const timeoutTimer = setTimeout(() => {
-			const run = this.pendingRuns.get(dispatchKey);
-			if (run && !run.noticed) {
-				run.noticed = true;
-				this.replyMessage(replyTarget, "⏳ 任务还在深度执行中，稍后把结果推给您…").catch(() => {});
-			}
-		}, timeoutSec * 1000);
 
 		const dispatchedRun = {
 			authorId,
 			canonicalId: conversationId,
 			replyTarget,
-			accumulatedText: "",
 			startedAt: Date.now(),
-			timeoutTimer,
-			noticed: false,
 		};
 		this.pendingRuns.set(dispatchKey, dispatchedRun);
 		const ownsDispatch = () =>
@@ -1358,6 +1437,8 @@ export class QqBotBridge {
 			const thinkingLevel = this.resolveThinkingLevel(authorId, cfg);
 			const planMode = this.resolvePlanMode(authorId, cfg);
 
+			const deliveryTarget = { ...replyTarget };
+			delete deliveryTarget.__nextSeq;
 			const chatReq = {
 				text: cleanText,
 				accountId,
@@ -1365,6 +1446,20 @@ export class QqBotBridge {
 				// 会话标题（QQ 私聊 xx / QQ 群 xx / QQ 频道 xx）：宿主写进会话文件，
 				// `/new` 换了会话 id 之后标题仍然是它。
 				title: scope.title,
+				// 通用投递：过程 / 交互 / 结果全部由宿主 ConversationDeliveryRouter 收口，
+				// 插件只负责在 sender 里把信封发到 QQ。followSession 覆盖原 webRunTexts / sessionRoutes。
+				delivery: {
+					channel: "qq",
+					target: deliveryTarget,
+					followSession: cfg.bindActive !== false,
+					progress: {
+						mode: "milestones",
+						heartbeatMs: timeoutSec * 1000,
+						minIntervalMs: 5000,
+					},
+				},
+				// 会话级档案：QQ 专属提示词 / 工具白名单 / 技能白名单（空 = null 清掉旧档案）。
+				agentProfile: qqAgentProfileFromConfig(cfg),
 			};
 			if (resumeSessionId) chatReq.sessionId = resumeSessionId;
 			if (attachments.length) chatReq.attachments = attachments;
@@ -1373,14 +1468,9 @@ export class QqBotBridge {
 			if (thinkingLevel) chatReq.thinkingLevel = thinkingLevel;
 			if (planMode) chatReq.planMode = true;
 
-			const startedAt = Date.now();
-			this.inFlightConvs.add(dispatchKey);
-			this.lastInFlightStartedAt = startedAt;
-
 			const r = await this.host.chat(chatReq);
 			if (!ownsDispatch()) return;
 			this.lastDispatch = { conversationId: r?.conversationId, runId: r?.runId };
-			this.inFlightConvs.delete(dispatchKey);
 			if (r?.conversationId) {
 				this.userActiveConvs.set(authorId, r.conversationId);
 				this.userActiveSeq.set(authorId, seq);
@@ -1395,22 +1485,12 @@ export class QqBotBridge {
 				pending.hostRunId = r?.runId;
 				pending.sessionId = r?.sessionId;
 				pending.clientId = r?.clientId;
-				pending.route = this.bindSessionRoute(r || {}, authorId, replyTarget);
 			}
 			this.recordRecentChat(runKey, authorId, { userText: cleanText });
-			this.rememberRunId(runKey, r?.runId);
-			// 早到事件的键有两类：带引擎轮次 id 的按 id 存，不带 id 的（pi 引擎）按会话身份存。
-			// 少拿一类就会丢掉「起轮瞬间就到」的 run_start（`prompt()` 是火并即忘）。
-			for (const event of this.takeEarlyEvents(r || {})) await this.handleRunEvent(event);
-			if (!this.inFlightConvs.size) this.earlyRunEvents.clear();
 		} catch (err) {
 			if (!ownsDispatch()) return;
 			this.log("warn", `QQBot host.chat dispatch failed: ${err.message}`);
-			const run = this.pendingRuns.get(dispatchKey);
-			if (run?.timeoutTimer) clearTimeout(run.timeoutTimer);
 			this.forgetRun(dispatchKey);
-			this.inFlightConvs.delete(dispatchKey);
-			if (!this.inFlightConvs.size) this.earlyRunEvents.clear();
 			this.conversationBindings.delete(dispatchKey);
 			this.recentChats = this.recentChats.filter((c) => c.conversationId !== conversationId);
 			this.host?.broadcast?.({ type: "recent_chats", recentChats: this.getRecentChats() });
@@ -1427,7 +1507,7 @@ export class QqBotBridge {
 				try {
 					const media = await this.renderVoice(speech.text, cfg, { signal: this.voiceController.signal });
 					if (!canDeliver()) return false;
-					const msgSeq = (target.__nextSeq = (target.__nextSeq || 0) + 1);
+					const msgSeq = this.nextMsgSeq(target);
 					await sendMediaToTarget({ cfg, target: { ...target, msgSeq }, media, canDeliver });
 					if (!canDeliver()) return false;
 					sendText = cfg.replyMode === "both" || speech.truncated;
@@ -1442,19 +1522,31 @@ export class QqBotBridge {
 		if (sendText) {
 			for (const chunk of chunkMarkdownText(text, 3000)) {
 				if (!canDeliver()) return false;
-				const seq = (target.__nextSeq = (target.__nextSeq || 0) + 1);
-				await this.replyMessage(target, chunk, seq);
+				await this.replyMessage(target, chunk);
 			}
 		}
 		return canDeliver();
 	}
 
+	/** 取下一条发往同一目标的 msg_seq（有 `msg_id` 时跨信封按 msgId 严格递增）。 */
+	nextMsgSeq(target) {
+		const msgId = String(target?.msgId ?? "").trim();
+		if (!msgId) {
+			if (!target.__nextSeq || typeof target.__nextSeq !== "number") target.__nextSeq = 1;
+			return target.__nextSeq++;
+		}
+		const next = (this.replySeqByMsgId.get(msgId) || 0) + 1;
+		this.replySeqByMsgId.delete(msgId);
+		this.replySeqByMsgId.set(msgId, next);
+		while (this.replySeqByMsgId.size > 500) {
+			this.replySeqByMsgId.delete(this.replySeqByMsgId.keys().next().value);
+		}
+		return next;
+	}
+
 	/** 构造平台 payload（msg_seq 单调递增，被动回复带 msg_id）。 */
 	async buildMessagePayload(target, text, explicitSeq = null) {
-		if (!target.__nextSeq || typeof target.__nextSeq !== "number") {
-			target.__nextSeq = 1;
-		}
-		const msgSeq = explicitSeq !== null ? explicitSeq : target.__nextSeq++;
+		const msgSeq = explicitSeq !== null && explicitSeq !== undefined ? explicitSeq : this.nextMsgSeq(target);
 		const payload = {
 			content: text,
 			msg_seq: msgSeq,
@@ -1532,9 +1624,6 @@ export class QqBotBridge {
 	}
 
 	async resetAuthorSession(authorId, replyTarget, cfg) {
-		for (const [key, run] of this.pendingRuns) {
-			if (run.authorId === authorId && run.web && !run.hostRunId) this.forgetRun(key);
-		}
 		if ([...this.pendingRuns.values()].some((run) => run.authorId === authorId)) {
 			await this.handleSlashCommand("/abort", { authorId, replyTarget, cfg });
 			if ([...this.pendingRuns.values()].some((run) => run.authorId === authorId)) return false;
@@ -1544,15 +1633,46 @@ export class QqBotBridge {
 		// 而每次请求都带同一个 `title`，所以标题仍然是「QQ 群 xx / QQ 私聊 xx」。
 		this.forgetConvSession(this.conversationScope(replyTarget || {}).key);
 		for (const [key, binding] of this.conversationBindings) {
-			if (binding.authorId !== authorId) continue;
-			this.conversationBindings.delete(key);
-			this.webRunTexts.delete(key);
+			if (binding.authorId === authorId) this.conversationBindings.delete(key);
 		}
-		for (const [key, route] of this.sessionRoutes) {
-			if (route.authorId === authorId) this.sessionRoutes.delete(key);
-		}
-		this.saveSessionRoutes();
+		// 旧句柄不属于新会话：不清理的话最近聊天列表/回传仍会指向刚被重置的那条对话。
+		this.userActiveConvs.delete(authorId);
+		this.userActiveSeq.delete(authorId);
 		return true;
+	}
+
+	/**
+	 * `/new` 的「立刻建出来」：宿主 `newChat` 只建会话不发消息，返回稳定 `sessionId`。
+	 * 老宿主没有这个能力时静默跳过，下一条消息仍会按懒创建路径新建会话。
+	 */
+	async precreateConversation(authorId, replyTarget, cfg) {
+		const newChat = this.host?.newChat;
+		if (typeof newChat !== "function") return;
+		const scope = this.conversationScope(replyTarget || {});
+		const workspace = this.resolveWorkspace(authorId, cfg);
+		const model = this.resolveModel(authorId, cfg);
+		const thinkingLevel = this.resolveThinkingLevel(authorId, cfg);
+		try {
+			const r = await newChat.call(this.host, {
+				accountId: peerAccountId(scope.key),
+				title: scope.title,
+				...(workspace ? { cwd: workspace } : {}),
+				...(model ? { model } : {}),
+				...(thinkingLevel ? { thinkingLevel } : {}),
+				agentProfile: qqAgentProfileFromConfig(cfg),
+			});
+			if (r?.sessionId) this.rememberConvSession(scope.key, cfg, r.sessionId);
+			if (r?.conversationId) {
+				this.userActiveConvs.set(authorId, r.conversationId);
+				this.userActiveSeq.set(authorId, this.peerSessionSeq.get(authorId) || 0);
+				this.recordRecentChat(r.conversationId, authorId, {
+					sessionId: r.sessionId,
+					clientId: r.clientId,
+				});
+			}
+		} catch (err) {
+			this.log("warn", `QQ /new 预建会话失败（下一条消息会照常新建）：${err?.message || err}`);
+		}
 	}
 
 	async handleSlashCommand(cmdText, { authorId, replyTarget, cfg }) {
@@ -1655,6 +1775,8 @@ export class QqBotBridge {
 					await this.driveAuthor(authorId, args, replyTarget);
 					return true;
 				}
+				// 先真的开出来：网页侧栏立刻见行，而不是等下一条消息才懒创建。
+				await this.precreateConversation(authorId, replyTarget, cfg);
 				await this.replyMessage(replyTarget, "✨ 已新开一条会话（标题不变），接着聊即可。").catch(() => {});
 				return true;
 			}
@@ -1803,14 +1925,16 @@ export class QqBotBridge {
 					if (run.authorId !== authorId) continue;
 					const key = [...this.pendingRuns].find(([, value]) => value === run)?.[0];
 					try {
-						if (run.web && !run.hostRunId) throw new Error("请在网页端停止此任务，当前宿主不支持精确中止");
 						// 宿主对 `pr-…` 句柄走精确中止（`runAborter` 按前缀分流），没句柄才退回会话 id。
 						const result = await this.host.abortRun?.(run.hostRunId || run.canonicalId || key);
 						if (!result?.ok) throw new Error(result?.error || "宿主未确认中止");
-						if (run.timeoutTimer) clearTimeout(run.timeoutTimer);
-						this.forgetRun(key, run.aliasId, run.canonicalId);
-						for (const id of [key, run.aliasId, run.canonicalId]) this.inFlightConvs.delete(id);
-						if (!this.inFlightConvs.size) this.earlyRunEvents.clear();
+						if (run.hostRunId) {
+							this.suppressedResults.add(run.hostRunId);
+							while (this.suppressedResults.size > 100) {
+								this.suppressedResults.delete(this.suppressedResults.values().next().value);
+							}
+						}
+						this.forgetRun(key, run.canonicalId);
 						stopped++;
 					} catch (err) {
 						await this.replyMessage(replyTarget, `⚠️ 中止失败：${err.message}`).catch(() => {});
@@ -1833,366 +1957,109 @@ export class QqBotBridge {
 		}
 	}
 
-	/**
-	 * 宿主 `chatFromPlugin` 返回的 `runId`（`pr-…`）是**插件侧关联句柄**，只用来」回查这一轮属于谁「；
-	 * 引擎事件从不携带它（pi 引擎连 `runId` 字段都没有，universal 带的是它自己的轮次 id）。
-	 * 所以它只能做快路径索引，**不能**当作「本 run 已知身份」去排除会话身份匹配。
-	 */
-	rememberRunId(conversationId, runId) {
-		const rid = typeof runId === "string" ? runId.trim() : "";
-		if (!rid || !conversationId || !this.pendingRuns.has(conversationId)) return;
-		this.pendingRuns.get(conversationId).hostRunId = rid;
-		this.runIdIndex.set(rid, conversationId);
-	}
-
-	resolveRunKey(ev) {
-		const rid = typeof ev?.runId === "string" ? ev.runId.trim() : "";
-		if (rid) {
-			const mapped = this.runIdIndex.get(rid);
-			if (mapped && this.pendingRuns.has(mapped)) return mapped;
-		}
-		// 归属只认会话身份（conversationId / clientId / sessionId）：引擎事件只有这些。
-		// 以前这里要求 `!run.runId`（即「这一轮还没拿到宿主句柄」），而 `driveAuthor` 起轮后一定会
-		// 拿到 `pr-…` ——于是真实事件一个也匹配不上，全被静默丢掉：私聊白名单已放行、起轮也成功，
-		// 但一条回复都没有，连 warn 都不打。
-		const identity = this.sessionKey(ev);
-		if (identity && this.pendingRuns.has(identity)) return identity;
-		// 双信号，任一成立即算候选：
-		// - 会话文件：`chatFromPlugin` 回的是会话文件路径，而 SDK 事件里的 `sessionId` 是
-		//   `manager.getSessionId()`（两者不一定同形），所以只作宽容信号；
-		// - 账号 + 会话 id：两边都来自同一个会话对象（`plugin:qq:<acct>` 与 conv.id），最可靠，
-		//   而且能把「同一会话里浏览器发起的轮次」（另一个 clientId）排除在外。
-		const matches = [...this.pendingRuns].filter(([key, run]) => {
-			if (run.sessionId && ev.sessionId && run.sessionId === ev.sessionId) return true;
-			return (
-				Boolean(run.clientId && ev.clientId && run.clientId === ev.clientId) &&
-				Boolean(ev.conversationId && (run.canonicalId || key) === ev.conversationId)
-			);
-		});
-		return new Set(matches.map(([, run]) => run)).size === 1 ? matches[0][0] : undefined;
-	}
-
-	/** 取出「起轮之后」缓存过的早到事件（按宿主句柄 + 会话身份两种键），并去重。 */
-	takeEarlyEvents(identity) {
-		const keys = [identity?.runId, this.sessionKey(identity || {})].filter((key) => typeof key === "string" && key);
-		const seen = new Set();
-		const events = [];
-		for (const key of keys) {
-			for (const event of this.earlyRunEvents.get(key) || []) {
-				if (seen.has(event)) continue;
-				seen.add(event);
-				events.push(event);
-			}
-			this.earlyRunEvents.delete(key);
-		}
-		return events;
-	}
-
 	forgetRun(key, ...aliasKeys) {
 		const run = this.pendingRuns.get(key);
-		const keys = [key, ...aliasKeys].filter((k) => k && (!run || this.pendingRuns.get(k) === run));
-		for (const [k, value] of this.pendingRuns) if (run && value === run && !keys.includes(k)) keys.push(k);
-		for (const k of keys) this.pendingRuns.delete(k);
-		const keySet = new Set(keys);
-		for (const [rid, k] of this.runIdIndex) {
-			if (keySet.has(k)) this.runIdIndex.delete(rid);
+		const keys = [key, ...aliasKeys].filter(Boolean);
+		for (const [k, value] of [...this.pendingRuns]) {
+			if (k === key || keys.includes(k) || (run && value === run)) this.pendingRuns.delete(k);
 		}
 	}
 
-	createDeliveryGuard(authorId, conversationId, binding) {
-		const peerSeq = this.peerSessionSeq.get(authorId) || 0;
-		const generation = this.stopGeneration;
-		return () =>
-			this.stopGeneration === generation &&
-			(this.peerSessionSeq.get(authorId) || 0) === peerSeq &&
-			(!binding || this.conversationBindings.get(conversationId) === binding);
-	}
-
-	sessionKey(identity) {
-		return identity.sessionId
-			? `session:${identity.sessionId}`
-			: identity.clientId && (identity.conversationId || identity.canonicalId)
-				? `owner:${JSON.stringify([identity.clientId, identity.conversationId || identity.canonicalId])}`
-				: "";
-	}
-
-	validSessionRoute(route) {
-		const cfg = this.getConfig() || {};
-		return (
-			route &&
-			!route.ambiguous &&
-			route.epoch === (this.peerSessionSeq.get(route.authorId) || 0) &&
-			route.appId === String(cfg.appId || "") &&
-			route.sandbox === (cfg.useSandbox === true) &&
-			route.account === peerAccountId(route.authorId, route.epoch)
-		);
-	}
-
-	saveSessionRoutes() {
-		while (this.sessionRoutes.size > 200) this.sessionRoutes.delete(this.sessionRoutes.keys().next().value);
-		const saved = JSON.parse(
-			JSON.stringify({
-				routes: [...this.sessionRoutes].filter(([key]) => key.startsWith("session:")),
-				epochs: [...this.peerSessionSeq].slice(-200),
-			}),
-		);
-		this.routeSave = (this.routeSave || Promise.resolve())
-			.catch(() => {})
-			.then(() => this.host.storage?.set("sessionRoutes", saved))
-			.catch((err) => this.log("warn", `QQ route save failed: ${err.message}`));
-	}
-
-	bindSessionRoute(identity, authorId, replyTarget) {
-		const key = this.sessionKey(identity);
-		if (!key) return null;
-		const previous = this.sessionRoutes.get(key);
-		if (previous?.ambiguous || (this.validSessionRoute(previous) && previous.authorId !== authorId)) {
-			this.sessionRoutes.set(key, { ambiguous: true });
-			this.saveSessionRoutes();
-			return null;
+	/**
+	 * 通用投递信封入口（也是 host.delivery 的 sender）：
+	 * 老 raw payload 仍直发；信封按 kind 分发（过程 / 交互 / 结果）。
+	 */
+	async sendDeliveryItem(item) {
+		try {
+			return await this.sendDeliveryItemInner(item);
+		} catch (err) {
+			// 队列会按 classify 决定重试/死信；这里同时把失败写进面板状态（lastError 可见）。
+			this.status.lastError = `QQ reply delivery failed: ${err?.message || err}`;
+			this.host?.broadcast?.({ type: "bot_status", status: this.getStatus() });
+			throw err;
 		}
-		const epoch = this.peerSessionSeq.get(authorId) || 0;
-		const route = {
-			authorId,
-			replyTarget,
-			epoch,
-			account: peerAccountId(authorId, epoch),
-			appId: String(this.getConfig()?.appId || ""),
-			sandbox: this.getConfig()?.useSandbox === true,
-		};
-		this.sessionRoutes.set(key, route);
-		this.saveSessionRoutes();
-		return route;
 	}
 
-	rememberCompleted(runId) {
-		if (runId) this.completedRuns.add(runId);
-		while (this.completedRuns.size > 500) this.completedRuns.delete(this.completedRuns.values().next().value);
-	}
-
-	async handleRunEvent(ev) {
-		if (ev.runId && this.completedRuns.has(ev.runId)) return;
-		let convId = this.resolveRunKey(ev);
-		let pending = this.pendingRuns.get(convId);
-		// 引擎自己的轮次 id（universal 带、pi 不带）：只用来在同一会话里剔除迟到事件。
-		// 绝不能拿它和宿主句柄（`pr-…`）比 —— 两者永远不等，那样等于把本轮事件全部丢掉。
-		if (pending?.engineRunId && ev.runId && pending.engineRunId !== ev.runId) return;
-		if (pending && ev.runId && !pending.engineRunId) pending.engineRunId = ev.runId;
-		const earlyKey = ev.runId || this.sessionKey(ev) || "";
-		if (ev.runId && !this.runIdIndex.has(ev.runId) && this.inFlightConvs.size && (!pending || !pending.hostRunId)) {
-			if (!this.earlyRunEvents.has(earlyKey) && this.earlyRunEvents.size >= 64)
-				this.earlyRunEvents.delete(this.earlyRunEvents.keys().next().value);
-			const events = this.earlyRunEvents.get(earlyKey) || [];
-			if (events.length < 256) events.push(ev);
-			this.earlyRunEvents.set(earlyKey, events);
+	async sendDeliveryItemInner(item) {
+		const payload = item?.payload;
+		if (!payload || typeof payload !== "object" || typeof payload.kind !== "string") {
+			return this.sendRaw(item.target, payload);
+		}
+		const target = item.target;
+		const cfg = this.getConfig?.() || {};
+		if (payload.kind === "result") {
+			const pending = this.clearPendingByEnvelope(payload);
+			const rid = String(payload.runId || "");
+			if (rid && this.suppressedResults.delete(rid)) return;
+			const authorId = pending?.authorId;
+			const cleanText = stripInternalMarkers(payload.text || "");
+			const finalText = this.formatRunReply(cleanText, payload);
+			const outText =
+				payload.source === "external" && cfg.bindActive !== false ? `💻 [来自电脑网页端同步]\n${finalText}` : finalText;
+			if (authorId) this.recordRecentChat(payload.conversationId, authorId, { assistantText: finalText });
+			if (cfg.notifyOnRunEnd === true) {
+				const durationSec = pending?.startedAt
+					? Math.max(1, Math.round((Date.now() - pending.startedAt) / 1000))
+					: null;
+				const msg = this.formatRunEndNotification(payload.conversationId, {
+					assistantText: cleanText,
+					stopReason: payload.stopReason,
+					durationSec,
+				});
+				this.broadcastToChannel(msg).catch(() => {});
+			}
+			await this.deliverReply(target, outText, () => true);
+			this.status.messagesReplied++;
+			this.status.lastReplyAt = Date.now();
+			this.host?.broadcast?.({ type: "bot_status", status: this.getStatus() });
 			return;
 		}
-
-		if (!pending && !ev.runId && ev.type === "run_start") {
-			const key = this.sessionKey(ev);
-			let route = this.sessionRoutes.get(key);
-			if (!route && ev.clientId) {
-				const candidates = [...this.conversationBindings.values()].filter(
-					(binding) =>
-						ev.clientId ===
-						`plugin:qq:${peerAccountId(binding.authorId, this.peerSessionSeq.get(binding.authorId) || 0)}`,
-				);
-				if (new Set(candidates.map((binding) => binding.authorId)).size === 1)
-					route = this.bindSessionRoute(ev, candidates[0].authorId, candidates[0].replyTarget);
-			}
-			if (
-				key &&
-				this.validSessionRoute(route) &&
-				this.pendingRuns.size < 200 &&
-				![...this.pendingRuns.values()].some((run) => this.sessionKey(run) === key)
-			) {
-				convId = key;
-				pending = {
-					...route,
-					route,
-					sessionId: ev.sessionId,
-					clientId: ev.clientId,
-					canonicalId: ev.conversationId,
-					accumulatedText: "",
-					web: true,
-				};
-				this.pendingRuns.set(key, pending);
-			}
-		}
-		if (!pending && ev.runId) return;
-		// 归属已经由 `resolveRunKey` 定案（会话文件 / 账号 + 会话 id 双信号）。这里**不能**再拿
-		// `sessionId` 做等值否决：`chatFromPlugin` 回的是会话文件路径，SDK 事件给的是
-		// `manager.getSessionId()`，两者不同形时会把已归属的事件整轮丢掉（同样静默不回包）。
-		if (pending?.web && !this.validSessionRoute(pending.route)) {
-			this.forgetRun(convId);
+		if (payload.kind === "interaction") {
+			if (cfg.notifyOnQuestion === false) return;
+			const text = String(payload.text || "").trim();
+			if (text) await this.replyMessage(target, text);
 			return;
 		}
-
-		convId ||= `unbound:${this.sessionKey(ev) || ev.conversationId}`;
-
-		if (ev.type === "run_start") {
-			this.runStartTimes.set(convId, ev.at || Date.now());
-			if (ev.task) {
-				this.runTasks.set(convId, String(ev.task).slice(0, 150));
-			}
-			this.recentAssistantTexts.delete(convId);
-		} else if (ev.type === "tool_start" && ev.toolName === "ask_user_question") {
-			const cfg = this.getConfig?.() || {};
-			if (cfg.notifyOnQuestion !== false) {
-				const toolCallId = ev.toolCallId || `${convId}_${Date.now()}`;
-				if (!this.notifiedToolCalls.has(toolCallId)) {
-					this.notifiedToolCalls.add(toolCallId);
-					if (this.notifiedToolCalls.size > 200) {
-						const first = this.notifiedToolCalls.values().next().value;
-						this.notifiedToolCalls.delete(first);
-					}
-					const msg = this.formatQuestionNotification(convId, ev.argsText);
-					this.broadcastToChannel(msg).catch(() => {});
-				}
-			}
-		}
-
-		if (ev.type === "message" && ev.message) {
-			const m = ev.message;
-			let content = "";
-			if (typeof m.content === "string") content = m.content;
-			else if (Array.isArray(m.content)) {
-				content = m.content
-					.map((c) => (typeof c === "string" ? c : c.text || ""))
-					.join("\n")
-					.trim();
-			}
-
-			if (
-				m.stopReason === "toolUse" ||
-				(Array.isArray(m.content) && m.content.some((part) => part.type === "toolCall"))
-			)
-				content = "";
-			if (m.role === "assistant" || m.author === "assistant") {
-				this.recentAssistantTexts.set(convId, content);
-				if (this.recentAssistantTexts.size > 50) {
-					const first = this.recentAssistantTexts.keys().next().value;
-					this.recentAssistantTexts.delete(first);
-				}
-
-				if (this.pendingRuns.has(convId)) {
-					const r = this.pendingRuns.get(convId);
-					r.accumulatedText = content.slice(0, 64000);
-				} else if (this.conversationBindings.has(convId)) {
-					const prev = this.webRunTexts.get(convId) || "";
-					this.webRunTexts.set(convId, (prev ? "\n" : "") + content);
-				} else if (this.inFlightConvs.has(convId)) {
-					let early = this.earlyRuns.get(convId);
-					if (!early) {
-						early = { accumulatedText: "" };
-						this.earlyRuns.set(convId, early);
-					}
-					early.accumulatedText += (early.accumulatedText ? "\n" : "") + content;
-				}
-			}
+		if (payload.kind === "progress") {
+			// QQ 不支持原地编辑消息：streaming 增量与工具阶段摘要都不外发（群聊里只会变成刷屏的「正在使用工具」），
+			// 只保留超时心跳安抚；正式回答一律等 result 信封。
+			if (payload.stage !== "heartbeat") return;
+			await this.replyMessage(target, "⏳ 任务还在深度执行中，稍后把结果推给您…");
 			return;
-		}
-
-		const isPending = this.pendingRuns.has(convId);
-		const isBound = this.conversationBindings.has(convId);
-		const isInFlight = this.inFlightConvs.has(convId);
-
-		if (!isPending && !isBound && !isInFlight) {
-			if (ev.type === "run_end") {
-				const cfg = this.getConfig?.() || {};
-				if (cfg.notifyOnRunEnd === true) {
-					const durationSec = this.runStartTimes.has(convId)
-						? Math.max(1, Math.round((Date.now() - this.runStartTimes.get(convId)) / 1000))
-						: null;
-					const task = this.runTasks.get(convId) || "";
-					const lastText = this.recentAssistantTexts.get(convId) || "";
-					const msg = this.formatRunEndNotification(convId, {
-						task,
-						assistantText: lastText,
-						stopReason: ev.stopReason,
-						durationSec,
-					});
-					this.broadcastToChannel(msg).catch(() => {});
-				}
-				this.runStartTimes.delete(convId);
-				this.runTasks.delete(convId);
-				this.recentAssistantTexts.delete(convId);
-			}
-			return;
-		}
-
-		if (ev.type === "run_end") {
-			const run = this.pendingRuns.get(convId) || this.earlyRuns.get(convId);
-			if (run) {
-				if (run.timeoutTimer) {
-					clearTimeout(run.timeoutTimer);
-				}
-				this.rememberCompleted(run.engineRunId || run.hostRunId);
-				this.forgetRun(convId, run.aliasId, run.web ? undefined : run.canonicalId);
-				if (run.aliasId) {
-					this.conversationBindings.delete(run.aliasId);
-				}
-				this.earlyRuns.delete(convId);
-
-				const rawText = run.accumulatedText || "";
-				const cleanText = stripInternalMarkers(rawText);
-				const finalText = this.formatRunReply(cleanText, ev);
-				if (ev.stopReason === "error" || ev.isError === true) {
-					const reason = String(ev.errorMessage || "").trim();
-					this.log("warn", `QQ run failed: ${reason ? reason.slice(0, 500) : "无文本输出"}`);
-				}
-
-				const targetConvId = run.canonicalId || convId;
-				this.recordRecentChat(targetConvId, run.authorId, { assistantText: finalText });
-
-				const epochGuard = this.createDeliveryGuard(run.authorId);
-				const canDeliver = () =>
-					epochGuard() &&
-					(!run.web ||
-						(this.validSessionRoute(run.route) && this.sessionRoutes.get(this.sessionKey(run)) === run.route));
-
-				try {
-					if (!(await this.deliverReply(run.replyTarget, finalText, canDeliver))) return;
-					if (!canDeliver()) return;
-					this.saveSessionRoutes();
-					this.status.lastError = null;
-					this.status.messagesReplied++;
-					this.status.lastReplyAt = Date.now();
-					this.host?.broadcast?.({ type: "bot_status", status: this.getStatus() });
-				} catch (err) {
-					this.log("warn", `QQ reply delivery failed: ${err.message}`);
-					this.status.lastError = `QQ reply delivery failed: ${err.message}`;
-					this.host?.broadcast?.({ type: "bot_status", status: this.getStatus() });
-				}
-				return;
-			}
-
-			const binding = this.conversationBindings.get(convId);
-			if (binding && this.webRunTexts.has(convId)) {
-				const webRaw = this.webRunTexts.get(convId) || "";
-				this.webRunTexts.delete(convId);
-				const cleanText = stripInternalMarkers(webRaw);
-				if (!cleanText) return;
-
-				this.recordRecentChat(convId, binding.authorId, { assistantText: cleanText });
-
-				const cfg = this.getConfig();
-				if (cfg.bindActive !== false && binding.replyTarget) {
-					const syncText = `💻 [来自电脑网页端同步]\n${cleanText}`;
-					const canDeliver = this.createDeliveryGuard(binding.authorId, convId, binding);
-					try {
-						if (!(await this.deliverReply(binding.replyTarget, syncText, canDeliver))) return;
-						if (!canDeliver()) return;
-						this.status.messagesReplied++;
-						this.status.lastReplyAt = Date.now();
-						this.host?.broadcast?.({ type: "bot_status", status: this.getStatus() });
-					} catch (err) {
-						this.log("warn", `QQ web-to-bot sync delivery failed: ${err.message}`);
-					}
-				}
-			}
 		}
 	}
+
+	clearPendingByEnvelope(payload) {
+		const runId = String(payload?.runId || "").trim();
+		let found = null;
+		for (const [key, run] of [...this.pendingRuns]) {
+			if (runId && run.hostRunId === runId) {
+				found = run;
+				this.pendingRuns.delete(key);
+				break;
+			}
+		}
+		if (!found && (payload?.conversationId || payload?.sessionFile)) {
+			// 本轮可能是本端消息插入了另一端点已跑起来的同一轮（消息转为共享结果回来）：
+			// 按对话 / 会话文件找到本地待决项并释放，不让本端卡在「仍在执行」。
+			for (const [key, run] of [...this.pendingRuns]) {
+				const sameConv = payload.conversationId && run.canonicalId === payload.conversationId;
+				const sameSession = payload.sessionFile && run.sessionId === payload.sessionFile;
+				if (sameConv || sameSession) {
+					found = run;
+					this.pendingRuns.delete(key);
+					break;
+				}
+			}
+		}
+		if (found) {
+			for (const [key, binding] of [...this.conversationBindings]) {
+				if (binding.authorId === found.authorId) this.conversationBindings.delete(key);
+			}
+		}
+		return found;
+	}
+
 	async broadcastToChannel(text) {
 		const clean = stripInternalMarkers(text);
 		if (!clean) return false;
@@ -2213,44 +2080,6 @@ export class QqBotBridge {
 			this.log("warn", `Failed to send broadcast notification to channel ${channelId}: ${err?.message || err}`);
 			return false;
 		}
-	}
-
-	formatQuestionNotification(conversationId, argsText) {
-		let qLines = [];
-		try {
-			const parsed = typeof argsText === "string" ? JSON.parse(argsText) : argsText;
-			const questions = Array.isArray(parsed?.questions) ? parsed.questions : [];
-			if (questions.length > 0) {
-				for (let i = 0; i < questions.length; i++) {
-					const q = questions[i];
-					const prefix = questions.length > 1 ? `${i + 1}. ` : "";
-					const title = q.header ? `【${q.header}】` : "";
-					qLines.push(`${prefix}${title}${q.question || ""}`);
-					if (Array.isArray(q.options) && q.options.length > 0) {
-						const optStrs = q.options
-							.map((o) => {
-								if (typeof o === "string") return o;
-								const rec = o.recommended ? " (推荐)" : "";
-								return `${o.label || ""}${rec}`;
-							})
-							.filter(Boolean);
-						if (optStrs.length > 0) {
-							qLines.push(`   👉 选项：${optStrs.join(" / ")}`);
-						}
-					}
-				}
-			}
-		} catch {}
-
-		const contentPart = qLines.length > 0 ? qLines.join("\n") : "AI 正在等待您的确认回复";
-		return [
-			"🔔 【AI 提问待确认】",
-			conversationId ? `💬 对话：${conversationId}` : "",
-			`❓ 内容：\n${contentPart}`,
-			"💡 请前往网页端查看并确认",
-		]
-			.filter(Boolean)
-			.join("\n");
 	}
 
 	/**
@@ -2311,6 +2140,65 @@ export function stripSecretsFromConfig(cfg) {
 	return c;
 }
 
+/**
+ * 会话级档案字段的归一（存盘前）：数组存在才写（空数组 = 白名单为空），
+ * 清空时删掉键（undefined = 跟随全局）。
+ */
+export function normalizeAgentConfigFields(cfg) {
+	const out = { ...(cfg && typeof cfg === "object" ? cfg : {}) };
+	out.agentPromptPreset = String(out.agentPromptPreset ?? "")
+		.trim()
+		.slice(0, 200);
+	out.agentPrompt = String(out.agentPrompt ?? "").slice(0, 32000);
+	out.agentPromptMode = out.agentPromptMode === "replace" ? "replace" : "append";
+	for (const key of ["agentTools", "agentSkills"]) {
+		if (!Array.isArray(out[key])) {
+			delete out[key];
+			continue;
+		}
+		const list = [];
+		for (const raw of out[key]) {
+			const item = String(raw ?? "")
+				.trim()
+				.slice(0, 1024);
+			if (item && !list.includes(item)) list.push(item);
+			if (list.length >= 512) break;
+		}
+		out[key] = list;
+	}
+	return out;
+}
+
+/** 把 QQ 配置投影成 host.chat 的 agentProfile（无配置 = null，显式清掉会话旧档案）。 */
+export function qqAgentProfileFromConfig(cfg) {
+	const profile = {};
+	const preset = String(cfg?.agentPromptPreset ?? "")
+		.trim()
+		.slice(0, 200);
+	if (preset) profile.promptPreset = preset;
+	const prompt = String(cfg?.agentPrompt ?? "").trim();
+	if (prompt) {
+		profile.systemPrompt = prompt.slice(0, 32000);
+		profile.promptMode = cfg?.agentPromptMode === "replace" ? "replace" : "append";
+	}
+	for (const [src, dst] of [
+		["agentTools", "tools"],
+		["agentSkills", "skills"],
+	]) {
+		if (!Array.isArray(cfg?.[src])) continue;
+		const list = [];
+		for (const raw of cfg[src]) {
+			const item = String(raw ?? "")
+				.trim()
+				.slice(0, 1024);
+			if (item && !list.includes(item)) list.push(item);
+			if (list.length >= 512) break;
+		}
+		profile[dst] = list;
+	}
+	return Object.keys(profile).length > 0 ? profile : null;
+}
+
 export function mergeSavedSecrets(incoming, prev = {}, savedSecrets = {}) {
 	const out = { ...(prev || {}), ...(incoming || {}) };
 	const existingSecret = savedSecrets[SECRET_CLIENT_SECRET] || prev.clientSecret || "";
@@ -2327,7 +2215,7 @@ export function mergeSavedSecrets(incoming, prev = {}, savedSecrets = {}) {
 	return out;
 }
 
-export const VERSION = "0.6.6";
+export const VERSION = "0.6.10";
 
 /**
  * 扫码绑定 = 你本人给这台机器授权：把扫码者的 openid 写进白名单。
@@ -2387,15 +2275,6 @@ export default async function activate(host) {
 			if (Array.isArray(entry) && typeof entry[0] === "string" && Number.isSafeInteger(entry[1]) && entry[1] >= 0)
 				botBridge.peerSessionSeq.set(...entry);
 		}
-		for (const entry of Array.isArray(savedRoutes.routes) ? savedRoutes.routes.slice(-200) : []) {
-			if (
-				Array.isArray(entry) &&
-				typeof entry[0] === "string" &&
-				entry[0].startsWith("session:") &&
-				(entry[1]?.ambiguous || botBridge.validSessionRoute(entry[1]))
-			)
-				botBridge.sessionRoutes.set(...entry);
-		}
 	}
 	await botBridge.loadPeers();
 
@@ -2410,7 +2289,8 @@ export default async function activate(host) {
 	try {
 		offDelivery = host.delivery?.register?.({
 			channel: "qq",
-			send: (item) => botBridge.sendRaw(item.target, item.payload),
+			classify: classifyQqDeliveryError,
+			send: (item) => botBridge.sendDeliveryItem(item),
 		});
 	} catch (err) {
 		host.log?.("warn", `QQ delivery register note: ${err?.message || err}`);
@@ -2543,6 +2423,13 @@ export default async function activate(host) {
 				}
 				case "get_state": {
 					const secrets = (await host.secrets?.getAll?.()) || {};
+					let agentOptions = { promptPresets: [], tools: [], skills: [] };
+					try {
+						const provider = host.services?.get?.("agentOptions");
+						if (typeof provider === "function") {
+							agentOptions = (await provider({ cwd: localConfig.workspace || String(host.cwd ?? "") })) || agentOptions;
+						}
+					} catch {}
 					reply({
 						type: "state",
 						config: {
@@ -2566,9 +2453,15 @@ export default async function activate(host) {
 							voiceEngine: localConfig.voiceEngine || "builtin",
 							voiceSpeaker: localConfig.voiceSpeaker || "",
 							voiceRate: Number(localConfig.voiceRate) || 1,
+							agentPromptPreset: localConfig.agentPromptPreset || "",
+							agentPrompt: localConfig.agentPrompt || "",
+							agentPromptMode: localConfig.agentPromptMode === "replace" ? "replace" : "append",
+							agentTools: Array.isArray(localConfig.agentTools) ? localConfig.agentTools : null,
+							agentSkills: Array.isArray(localConfig.agentSkills) ? localConfig.agentSkills : null,
 							hasClientSecret: Boolean(secrets[SECRET_CLIENT_SECRET] || localConfig.clientSecret),
 						},
 						ttsEngines: host.tts?.listEngines() || [],
+						agentOptions,
 						botStatus: botBridge.getStatus(),
 						qrConnect: qrConnector.getState(),
 						recentChats: botBridge.getRecentChats(),
@@ -2614,7 +2507,7 @@ export default async function activate(host) {
 				case "save_config": {
 					const incoming = msg.config || {};
 					const secrets = (await host.secrets?.getAll?.()) || {};
-					localConfig = mergeSavedSecrets(incoming, localConfig, secrets);
+					localConfig = normalizeAgentConfigFields(mergeSavedSecrets(incoming, localConfig, secrets));
 
 					if (host.secrets) {
 						if (localConfig.clientSecret) {

@@ -8,6 +8,16 @@ All voice engines register on the server through `host.tts.registerEngine({ id, 
 
 Callers use `host.tts.listEngines()`, `await host.tts.listVoices(engineId)` and `await host.tts.synthesize({ text, engine, voice, rate, signal })` to get `{ buffer, format }` audio. Fixed-rate engines declare `supportsRate: false`. Engine and voice IDs come from one central catalog, shared by QQ, web playback and AI tools. Full interface, limits and migration: [`docs/archive/architecture-tts.md`](../docs/archive/architecture-tts.md).
 
+## Conversation delivery (recommended for channel plugins)
+
+Channel plugins no longer keep their own `pendingRuns` / `sessionRoutes` / early-event state machines:
+
+1. On activation register the platform sender with `host.delivery.register({ channel, send, classify })` (reusing the host `DeliveryQueue` for backoff, idempotency and dead letters);
+2. On an inbound platform message call `host.chat({ text, sessionId, ..., delivery: { channel, target, followSession: true, progress: { mode: "milestones", heartbeatMs: 90_000 } } })`;
+3. `send(item)` receives a standard envelope in `item.payload`: `kind: "progress" | "interaction" | "result"` with `conversationId / sessionFile / runId / source / stage / text / stopReason / errorMessage`. Result envelopes carry `stopReason` (`stop` / `error` / `aborted`); failures and aborts must be shown faithfully, never downgraded to “task completed”.
+
+`plugin:*` channel sessions stay owned by their plugin: browsers can watch them read-only and cannot take them over. `host.chat` without `delivery` and `host.onRunEvent` remain compatible for per-channel migration (QQ is the pilot).
+
 ## Scaffolding: `pi-web-ui plugin create`
 
 No hand-copying files: one command generates a minimal runnable skeleton (`manifest.json` + `index.mjs` + `client/entry.mjs` + `README.md`, with the SDK copied into `sdk/` and `client/sdk/`):

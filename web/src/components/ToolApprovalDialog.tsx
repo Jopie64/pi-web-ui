@@ -43,12 +43,12 @@ export function ToolApprovalDialog({
 				(item.global || mode === "all" || item.conversationId === activeConversationId || !item.conversationId)
 			}
 			onNavigate={(item) => {
-				if (item.conversationId)
-					appSend(
-						item.global && item.owner
-							? { type: "take_over_conversation", owner: item.owner, id: item.conversationId }
-							: { type: "switch_conversation", id: item.conversationId },
-					);
+				if (!item.conversationId) return;
+				appSend(
+					item.global && item.owner
+						? { type: "open_shared_conversation", owner: item.owner, id: item.conversationId, readOnly: false }
+						: { type: "switch_conversation", id: item.conversationId },
+				);
 			}}
 			canNavigate={(item) => !!item.conversationId}
 		>

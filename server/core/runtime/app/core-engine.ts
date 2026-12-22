@@ -17,6 +17,7 @@ import { createProjectSource } from "../adapters/state/index.js";
 import {
 	chatFromPlugin,
 	mcpProjectCwds,
+	newChatFromPlugin,
 	notifyPluginModelChange,
 	pickPluginClient,
 	readConversationForPlugins,
@@ -26,6 +27,7 @@ import type {
 	PluginChatRequest,
 	PluginConversationQuery,
 	PluginConversationSnapshot,
+	PluginNewChatRequest,
 	PluginRunEvent,
 	PluginToolEvent,
 } from "../contracts/plugin.js";
@@ -75,7 +77,6 @@ import { bindSink, detachSink, type SocketLedger } from "./engine-socket-ledger.
 import { adoptOrphanRuntime, findAdoptableOrphan } from "./engine-orphans.js";
 import { TranscriptClaims } from "./transcript-claims.js";
 import {
-	executeTakeOverConversation,
 	peekElsewhereQuestion,
 	navigateQuestion,
 	answerElsewhereQuestion,
@@ -91,6 +92,7 @@ import {
 	settleClientWaiters,
 } from "./global-interactions.js";
 import { assembleClient } from "./client-assembly.js";
+import { dispatchSharedConversationMessage } from "./shared-conversation-dispatch.js";
 
 export { CoreEngineNotReadyError };
 import type { CoreEngineOptions } from "./core-engine-options.js";
@@ -128,7 +130,8 @@ export class CoreEngine implements EngineService {
 	private readonly offlineSince = new Map<string, number>();
 	private readonly offlineTimers = new Map<string, ReturnType<typeof setTimeout>>();
 	private readonly sharedViewers = new SharedViewerRegistry();
-	private readonly takeoverFlights = new Map<string, Promise<void>>();
+	/** 每条连接共享视图专用出口（`sendShared`）：绕开多引擎前台过滤，共享快照直达观众 socket。 */
+	private readonly sharedSenders = new Map<string, FrameSender>();
 	private readonly askWaiters = new Map<string, AskUserWaiter>();
 	private readonly approvalWaiters = new Map<string, ApprovalWaiter>();
 	private readonly subagentsRegistry = new SubagentRegistry({ now: () => Date.now() });
@@ -180,9 +183,10 @@ export class CoreEngine implements EngineService {
 		return this.modelAdmin;
 	}
 
-	async attach(clientId: string, send: FrameSender): Promise<DispatchSession> {
+	async attach(clientId: string, send: FrameSender, sendShared?: FrameSender): Promise<DispatchSession> {
 		if (!(this.options.attach ?? resolvePiEngineAttach())) throw new CoreEngineNotReadyError("attach");
 		this.clearOffline(clientId);
+		if (sendShared) this.sharedSenders.set(clientId, sendShared);
 		const existing = this.runtimes.get(clientId);
 		if (existing) {
 			// 同 clientId 重连（刷新 / 重开标签页）：把新 socket 记成最新出口，并把连接期初始态重推一遍——
@@ -191,6 +195,8 @@ export class CoreEngine implements EngineService {
 			this.bindSender(clientId, send);
 			this.connectFrames.get(clientId)?.();
 			existing.publisher.flush();
+			// 重连的页面若正在共享视图里：把共享帧改投新连接并补一帧全量。
+			if (sendShared) this.sharedViewers.rebindSender(clientId, sendShared, this.runtimes);
 			this.notifyExternalRunning(clientId);
 			sendGlobalInteractionsTo(this.globalInteractionsDeps(), clientId);
 			return existing.handlers();
@@ -214,6 +220,14 @@ export class CoreEngine implements EngineService {
 				bindSender,
 				...onAdopted,
 			});
+			// 附着在这个（离线被认领的）运行时对话上的共享观众跟着新键继续收帧。
+			this.sharedViewers.remapOwner(orphan.oldId, clientId);
+			const orphanSender = this.sharedSenders.get(orphan.oldId);
+			if (orphanSender) {
+				this.sharedSenders.delete(orphan.oldId);
+				if (sendShared) this.sharedSenders.set(clientId, sendShared);
+				else this.sharedSenders.set(clientId, orphanSender);
+			}
 			this.notifyExternalRunning();
 			sendGlobalInteractionsTo(this.globalInteractionsDeps(), clientId);
 			return orphan.runtime.handlers();
@@ -234,7 +248,8 @@ export class CoreEngine implements EngineService {
 			pluginTools: this.pluginTools,
 			deliverTo: (cid, msg) => this.deliverTo(cid, msg),
 			// 共享会话的观众也是 sink：各自一份基线（快照不走 `deliverTo`，它只管「发一帧」）。
-			forwardSharedSnapshot: (cid, product, options) => this.sharedViewers.forwardSnapshot(cid, product, options),
+			// 宿主任一帧发布都顺手刷新附着观众（共享对话不要求是宿主当前活动对话）。
+			forwardSharedSnapshot: (cid, _product, options) => this.sharedViewers.refreshOwner(cid, this.runtimes, options),
 			runtimes: this.runtimes,
 			sockets: this.sockets,
 			claims: this.claims,
@@ -265,9 +280,14 @@ export class CoreEngine implements EngineService {
 			notifyPluginModelChange: (cid, convId) => this.notifyPluginModelChange(cid, convId),
 			subagentsRegistry: this.subagentsRegistry,
 			findSessionOwner: (target, excludeClientId) => this.findSessionOwner(target, excludeClientId),
-			// 别处开着、没在跑：过户到本客户端再打开；返回值必须透传，false = 没搬成，调用方 fail-closed。
-			takeOverElsewhere: (targetClientId, owner) =>
-				this.takeOverConversation(targetClientId, owner.clientId, owner.conversationId),
+			// 别处开着：附着为共享可写视图（不迁移对话）；返回值必须透传，false = 没附上，调用方如实报错。
+			attachSharedConversation: (targetClientId, owner) =>
+				Promise.resolve(
+					this.attachSharedConversation(targetClientId, {
+						clientId: owner.clientId,
+						conversationId: owner.conversationId,
+					}),
+				),
 			checkParallelWork: (clientId, conv) => notifyParallelWork(this.coordinationHost, clientId, conv),
 			fallbackPageCall: (req, signal) => this.dispatchBackgroundPageCall(req, signal),
 		});
@@ -303,6 +323,10 @@ export class CoreEngine implements EngineService {
 		if (sockets) {
 			for (const send of sockets) send(msg);
 		}
+		// 附着在宿主对话上的共享观众也要看到宿主运行时的提示（如失败原因 / 斜杠回执）。
+		if (msg.type === "notice") this.sharedViewers.broadcastToOwnerViewers(clientId, msg);
+		// 交互帧（问答 / 工具审批）：无人值守宿主已有全浏览器广播，其余宿主补一份给共享观众。
+		if (!isUnattendedClientId(clientId)) this.sharedViewers.relayOwnerInteraction(clientId, msg);
 		if (isUnattendedClientId(clientId)) {
 			relayUnattendedInteractionFrame(this.globalInteractionsDeps(), clientId, msg);
 		}
@@ -330,6 +354,7 @@ export class CoreEngine implements EngineService {
 
 	private cleanupClientRuntime(clientId: string, runtime: ClientRuntime): void {
 		this.sharedViewers.cleanupClient(clientId, this.runtimes);
+		this.sharedSenders.delete(clientId);
 		const askWaiter = this.askWaiters.get(clientId);
 		const approvalWaiter = this.approvalWaiters.get(clientId);
 		this.runtimes.delete(clientId);
@@ -432,12 +457,30 @@ export class CoreEngine implements EngineService {
 	readConversationForPlugins(opts?: PluginConversationQuery): PluginConversationSnapshot | null {
 		return readConversationForPlugins(this.runtimes, opts);
 	}
+	newChatFromPlugin(pluginId: string, req: PluginNewChatRequest) {
+		return newChatFromPlugin(
+			{
+				runtimes: this.runtimes,
+				attach: (id, send) => this.attach(id, send),
+				isQuiesced: () => this.isQuiesced(),
+				notifyExternalRunning: (excludeClientId) => this.notifyExternalRunning(excludeClientId),
+			},
+			pluginId,
+			req,
+		);
+	}
 	pluginClient(): DispatchSession | undefined {
 		return pickPluginClient(this.runtimes);
 	}
 	chatFromPlugin(pluginId: string, req: PluginChatRequest) {
 		return chatFromPlugin(
-			{ runtimes: this.runtimes, attach: (id, send) => this.attach(id, send), isQuiesced: () => this.isQuiesced() },
+			{
+				runtimes: this.runtimes,
+				attach: (id, send) => this.attach(id, send),
+				isQuiesced: () => this.isQuiesced(),
+				...(this.options.conversationDelivery ? { delivery: this.options.conversationDelivery } : {}),
+				notifyExternalRunning: (excludeClientId) => this.notifyExternalRunning(excludeClientId),
+			},
 			pluginId,
 			req,
 		);
@@ -467,12 +510,10 @@ export class CoreEngine implements EngineService {
 	private get takeoverDeps() {
 		return {
 			runtimes: this.runtimes,
-			takeoverFlights: this.takeoverFlights,
-			notifyExternalRunning: (changed?: string) => this.notifyExternalRunning(changed),
 			sendNotice: (id: string, notice: ServerMessage) => this.runtimes.get(id)?.options.transport.send(notice),
 			askWaiters: this.askWaiters,
-			approvalWaiters: this.approvalWaiters,
-			subagentsRegistry: this.subagentsRegistry,
+			attachShared: (targetId: string, ownerId: string, convId: string) =>
+				this.attachSharedConversation(targetId, { clientId: ownerId, conversationId: convId }),
 		};
 	}
 	listExternalRunning(excludeClientId: string): ElsewhereRunning[] {
@@ -490,8 +531,52 @@ export class CoreEngine implements EngineService {
 	private clearOffline(clientId: string): void {
 		clearOfflineRows(clientId, this.offlineSince, this.offlineTimers);
 	}
-	takeOverConversation = (targetId: string, ownerId: string, convId: string): Promise<boolean> =>
-		executeTakeOverConversation(this.takeoverDeps, targetId, ownerId, convId);
+	/** 把任意端附着到某条对话上（可写共享视图）：不迁移 Conversation、不换 conv.meta.clientId。 */
+	private attachSharedConversation(
+		viewerId: string,
+		owner: { clientId: string; conversationId: string },
+		options?: { readOnly?: boolean },
+	): boolean {
+		const existing = this.sharedViewers.entry(viewerId);
+		const send =
+			existing?.send ?? this.sharedSenders.get(viewerId) ?? ((msg: ServerMessage) => this.deliverTo(viewerId, msg));
+		return this.sharedViewers.open(viewerId, owner.clientId, owner.conversationId, send, this.runtimes, {
+			// 共享会话默认就是可写视图（只读需显式 readOnly:true）。
+			readOnly: options?.readOnly === true,
+		});
+	}
+
+	/**
+	 * 轻量控制权交接（原「过户」）：附着为可写共享视图 + 抢占当前轮（活跃端让出 / 被抢占），
+	 * 对话与其会话始终留在宿主运行态里。
+	 */
+	takeOverConversation = async (targetId: string, ownerId: string, convId: string): Promise<boolean> => {
+		if (!this.attachSharedConversation(targetId, { clientId: ownerId, conversationId: convId }, { readOnly: false })) {
+			this.runtimes.get(targetId)?.options.transport.send({
+				type: "notice",
+				level: "warning",
+				text: "这条对话已不存在（原持有方已关闭）",
+				textEn: "That conversation is gone (its owner closed it).",
+			});
+			return false;
+		}
+		const ok = await this.sharedViewers.handoff(targetId, ownerId, convId, this.runtimes, { preempt: true });
+		if (ok) {
+			this.sharedViewers.sendFrame(targetId, {
+				type: "notice",
+				level: "info",
+				text: "已接管控制权：对话仍由原持有方托管，可直接继续发送。",
+				textEn: "Control handed over: the conversation stays hosted by its owner; keep chatting here.",
+			});
+			this.notifyExternalRunning();
+		}
+		return ok;
+	};
+	dispatchSharedConversationMessage = (
+		viewerId: string,
+		msg: Parameters<typeof dispatchSharedConversationMessage>[2],
+	): boolean =>
+		dispatchSharedConversationMessage({ sharedViewers: this.sharedViewers, runtimes: this.runtimes }, viewerId, msg);
 	async dismissConversation(clientId: string, msg: Parameters<typeof executeDismissConversation>[2]): Promise<boolean> {
 		return executeDismissConversation(
 			{

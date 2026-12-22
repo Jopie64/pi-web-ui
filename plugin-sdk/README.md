@@ -8,6 +8,16 @@
 
 调用方使用 `host.tts.listEngines()`、`await host.tts.listVoices(engineId)`、`await host.tts.synthesize({ text, engine, voice, rate, signal })`，取得 `{ buffer, format }` 音频。固定语速引擎声明 `supportsRate: false`。引擎和音色 ID 来自同一个中心目录，QQ、网页播报与 AI 工具共享。完整接口、限制和迁移见 [`docs/archive/architecture-tts.md`](../docs/archive/architecture-tts.md)。
 
+## 通用对话投递（渠道插件推荐接入）
+
+渠道插件不再各自维护 `pendingRuns` / `sessionRoutes` / 早到事件状态机：
+
+1. 启动时用 `host.delivery.register({ channel, send, classify })` 注册平台发送器（复用宿主 `DeliveryQueue` 的退避/幂等/死信）；
+2. 收到平台消息时调用 `host.chat({ text, sessionId, ..., delivery: { channel, target, followSession: true, progress: { mode: "milestones", heartbeatMs: 90_000 } } })`；
+3. `send(item)` 收到的 `item.payload` 是标准化信封：`kind: "progress" | "interaction" | "result"`，含 `conversationId / sessionFile / runId / source / stage / text / stopReason / errorMessage`。结果投递带 `stopReason`（`stop` / `error` / `aborted`），失败与中止必须照实展示，不能降级成「任务已完成」。
+
+`plugin:*` 渠道会话所有权归插件，浏览器只读查看、不可过户；不传 `delivery` 的 `host.chat` 与 `host.onRunEvent` 保持兼容，可按渠道逐个迁移（QQ 为试点）。
+
 ## 脚手架：`pi-web-ui plugin create`
 
 不用手拷文件，一条命令生成最小可跑骨架（`manifest.json` + `index.mjs` + `client/entry.mjs` + `README.md`，SDK 自动拷进 `sdk/` 与 `client/sdk/`）：

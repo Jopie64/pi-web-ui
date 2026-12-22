@@ -15,7 +15,6 @@ import {
 	createCompactedMessagesHandlers,
 	createConversationStateHandlers,
 	createPersistConversationHandlers,
-	maxOpenConversationsNotice,
 	type SessionManagerLike,
 } from "../domains/sessions/index.js";
 import { createBackgroundHandlers } from "../domains/background/index.js";
@@ -215,13 +214,15 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 	const models = createModelSwitchers({
 		clientId: runtime.options.clientId,
 		// 活取值：换目录之后项目记忆要落到新目录（与上面的 provider pin 同一口径）。
-		cwd: () => runtime.registry.activeConv()?.meta.cwd ?? runtime.cwd,
+		cwd: (conversationId?: string) =>
+			(conversationId ? runtime.registry.get(conversationId)?.meta.cwd : runtime.registry.activeConv()?.meta.cwd) ??
+			runtime.cwd,
 		transport: runtime.options.transport,
 		modelAdmin: runtime.options.modelAdmin,
 		modelMemory: runtime.options.modelMemory,
 		resolveModel: runtime.options.resolveModel,
-		sessionOf: () => {
-			const conv = runtime.registry.activeConv();
+		sessionOf: (conversationId?: string) => {
+			const conv = conversationId ? runtime.registry.get(conversationId) : runtime.registry.activeConv();
 			return conv ? runtime.options.sessions?.get(conv.id)?.session : undefined;
 		},
 		flushSnapshot: () => {
@@ -230,9 +231,11 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		pushDefaultModel: () => {
 			if (!runtime.isDisposed()) runtime.optionalFrames()?.pushDefaultModel();
 		},
-		onSessionModelChanged: () => {
-			const conv = runtime.registry.activeConv();
-			if (conv) runtime.options.onSessionModelChanged?.(conv.id);
+		onSessionModelChanged: (conversationId?: string) => {
+			const conv = conversationId ? runtime.registry.get(conversationId) : runtime.registry.activeConv();
+			if (!conv) return;
+			runtime.options.onSessionModelChanged?.(conv.id);
+			if (conversationId) runtime.publisher.request();
 		},
 	});
 
@@ -299,20 +302,9 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		publisher: runtime.publisher,
 		pushConversations: () => runtime.pushConversations(),
 		markPrompted: (conversationId) => surface.conversations().markPrompted(conversationId),
-		feedTurn: (text, queue) => runtime.feedTurn(text, queue),
+		feedTurn: (text, queue, target) => runtime.feedTurn(text, queue, target),
 		drainParked: (conversationId) => runtime.drainParkedPrompts(conversationId),
 		createConversation: (init) => runtime.createConversation(init),
-		canCreateConversation: (ephemeral, previous) => {
-			if (ephemeral) return true;
-			if (!surface.makeRoom(runtime.cwd, previous)) {
-				const { text, textEn } = maxOpenConversationsNotice();
-				if (!runtime.options.transport.isClosed()) {
-					runtime.options.transport.send({ type: "notice", level: "error", text, textEn });
-				}
-				return false;
-			}
-			return true;
-		},
 		workspace: () => surface.workspace(),
 		setModel: (modelId) => models.setModel(modelId),
 		setThinking: (level) => models.setThinking(level),
@@ -480,8 +472,30 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		},
 		prompt: (text: string, attachments?: PromptAttachment[], queue?: boolean) =>
 			promptEntry.submit(text, attachments, queue),
-		submitPrompt: (req: { text: string; attachments?: PromptAttachment[]; queue?: boolean; clientId?: string }) =>
-			promptEntry.submit(req.text, req.attachments, req.queue, req.clientId),
+		submitPrompt: (req: {
+			text: string;
+			attachments?: PromptAttachment[];
+			queue?: boolean;
+			clientId?: string;
+			controllerId?: string;
+		}) => promptEntry.submit(req.text, req.attachments, req.queue, req.clientId, req.controllerId),
+		submitPromptToConversation: (
+			conversationId: string,
+			req: {
+				text: string;
+				attachments?: PromptAttachment[];
+				queue?: boolean;
+				clientId?: string;
+				controllerId?: string;
+			},
+		) => {
+			const conv = runtime.registry.get(conversationId);
+			if (!conv) return Promise.reject(new Error(`未知对话：${conversationId}`));
+			return promptEntry.submitTo(conv, req.text, req.attachments, req.queue, {
+				...(req.clientId ? { clientId: req.clientId } : {}),
+				...(req.controllerId ? { controllerId: req.controllerId } : {}),
+			});
+		},
 		resolveToolApproval: (id, decision, editedParams, reason, scope) =>
 			runtime.options.resolveToolApproval?.(id, decision, editedParams, reason, scope) ?? false,
 		resolveQuestion: (id, answers, cancelled, cancelReason) =>
@@ -536,10 +550,11 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			surface.rollbacks().rollbackSession(messageId, conversationId),
 		// 跨项目刷列表：钉子落在会话归属项目上，但那个项目目录只有宿主认得，这里只重扫当前项目。
 		pushSessionsForCwd: (targetCwd: string) => frames().refreshSessionsFor?.(targetCwd) ?? Promise.resolve(),
-		setModel: (modelId: string, options?: { remember?: boolean }) => models.setModel(modelId, options),
+		setModel: (modelId: string, options?: { remember?: boolean; conversationId?: string }) =>
+			models.setModel(modelId, options),
 		setDefaultModel: (modelId: string) => models.setDefaultModel(modelId),
 		clearDefaultModel: () => models.clearDefaultModel(),
-		setThinking: (level: string) => models.setThinking(level),
+		setThinking: (level: string, conversationId?: string) => models.setThinking(level, conversationId),
 		setApprovalPolicy: (partial: { conversationId?: string; allowAll?: boolean; categories?: string[] }) =>
 			applyConversationApprovalPolicy(runtime, partial),
 		deleteSession: (path: string) =>

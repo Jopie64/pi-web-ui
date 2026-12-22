@@ -2,6 +2,7 @@ export {
 	Conversation,
 	normalizeTitle,
 	type ConversationCompaction,
+	type ConversationControl,
 	type ConversationInit,
 	type ConversationRetry,
 } from "./conversation.js";

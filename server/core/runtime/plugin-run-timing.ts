@@ -38,10 +38,41 @@ export function lastAssistantOutcome(
 	return options?.aborted ? { stopReason: "aborted" } : {};
 }
 
+/** 从消息序列里取最后一条 assistant 的正文（工具调用 / 错误空正文都按空串处理）。 */
+export function lastAssistantText(messages: readonly unknown[] | undefined): string {
+	const list = Array.isArray(messages) ? messages : [];
+	for (let i = list.length - 1; i >= 0; i--) {
+		const m = list[i] as { role?: unknown; author?: unknown; content?: unknown; stopReason?: unknown } | undefined;
+		if (!m || (m.role !== "assistant" && m.author !== "assistant")) continue;
+		if (m.stopReason === "toolUse") return "";
+		const content = m.content;
+		if (typeof content === "string") return content.trim();
+		if (!Array.isArray(content)) return "";
+		const hasToolCall = content.some((block) => {
+			if (!block || typeof block !== "object") return false;
+			const t = (block as { type?: unknown }).type;
+			return t === "toolCall" || t === "tool_use" || t === "function_call";
+		});
+		if (hasToolCall) return "";
+		return content
+			.map((block) => {
+				if (typeof block === "string") return block;
+				if (!block || typeof block !== "object") return "";
+				const b = block as { type?: unknown; text?: unknown };
+				return b.type === "text" ? String(b.text ?? "") : "";
+			})
+			.filter(Boolean)
+			.join("\n")
+			.trim();
+	}
+	return "";
+}
+
 export interface PluginTurnIdentity {
 	conversationId: string;
 	clientId?: string;
 	sessionId?: string;
+	sessionFile?: string;
 }
 
 /**

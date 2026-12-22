@@ -1,4 +1,5 @@
 import type { ClientId, ConversationId, SessionFile } from "../../contracts/ids.js";
+import type { ConversationAgentProfile } from "../../contracts/agent-profile.js";
 
 export type ConversationKind = "user" | "subagent" | "child" | "cli" | "scheduled" | "bot";
 
@@ -14,7 +15,7 @@ export interface ConversationMeta {
 	kind: ConversationKind;
 	createdAt: number;
 	/**
-	 * 活跃时间（驻留位 / 腾位 / 机器人选择 / 别处排序的判据）。**物化即算活跃**：
+	 * 活跃时间（腾位 / 机器人选择 / 别处排序的判据）。**物化即算活跃**：
 	 * 对话对象一建起来就由 `createdAt` 播种，所以它回答的是「这个对象多久没被动过」，
 	 * 而不是「这份转录多久没被编辑过」。别拿它当左栏的修改时间（见 `lastEditedAt`）。
 	 */
@@ -37,5 +38,9 @@ export interface ConversationMeta {
 	ephemeral?: boolean;
 	botId?: string;
 	botName?: string;
+	/** 渠道插件 ID（`qq` / `wechat` …）：来自 `keel/channel` 转录标记，左栏据此显示渠道标签。 */
+	channel?: string;
+	/** 会话级智能体档案（提示词 / 工具白名单 / 技能白名单）；来自创建参数、插件请求或 `keel/agent-profile` 标记。 */
+	agentProfile?: ConversationAgentProfile;
 	readOnly?: boolean;
 }

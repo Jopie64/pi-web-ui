@@ -47,6 +47,8 @@ export interface HostToolMountContext {
 	conversationId: string;
 	/** Bot 私聊身份（有值时表示这是某 Bot 的私聊会话，供 schedule 等工具记录归属）。 */
 	botId?: string;
+	/** 会话级智能体档案（技能白名单等）；每轮执行现取，配置变更后无需重开会话。 */
+	agentProfile?: () => import("./agent-profile.js").ConversationAgentProfile | undefined;
 	/** 执行时再读：转录文件可能在开会话之后才分配（`undefined` = 还没落盘）。 */
 	sessionFile?(): string | undefined;
 	lang(): string;

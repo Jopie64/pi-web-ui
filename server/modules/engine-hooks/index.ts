@@ -11,6 +11,7 @@ import type { McpProjectRuntimeRegistry } from "../../mcp-project-runtime.js";
 import type { MobilePushService } from "../../mobile-push.js";
 import type { PluginManager } from "../../plugins.js";
 import type { SchedulerStore } from "../../scheduler-tasks.js";
+import type { ConversationDeliveryRouter } from "../../core/runtime/conversation-delivery.js";
 
 /** 装配面：有状态实例全部来自组合根。 */
 export interface EngineHooksDeps {
@@ -21,6 +22,7 @@ export interface EngineHooksDeps {
 	scheduleQuit: () => boolean;
 	scheduler: SchedulerStore;
 	claimStore: ClaimStore;
+	conversationDelivery?: ConversationDeliveryRouter;
 	allParallelProjectPeers: (
 		cwd: string,
 		excludeConvId?: string,
@@ -38,6 +40,7 @@ export function createEngineHooks(deps: EngineHooksDeps): (svc: EngineService) =
 		scheduleQuit,
 		scheduler,
 		claimStore,
+		conversationDelivery,
 		allParallelProjectPeers,
 	} = deps;
 	return (svc) => {
@@ -59,7 +62,10 @@ export function createEngineHooks(deps: EngineHooksDeps): (svc: EngineService) =
 			pre: (req, lang) => pluginMgr.evaluateToolPre(req, lang),
 			post: (req, lang) => pluginMgr.evaluateToolPost(req, lang),
 		};
-		svc.onRunEvent = (ev) => pluginMgr.emitRunEvent(ev);
+		svc.onRunEvent = (ev) => {
+			conversationDelivery?.handleRunEvent(ev);
+			pluginMgr.emitRunEvent(ev);
+		};
 		svc.onConversationChanged = () => pluginMgr.emitConversationChanged();
 		svc.onClientModelChanged = (snap) => pluginMgr.emitClientModelChanged(snap);
 		svc.pluginToolsProvider = (cwd) => [...pluginMgr.getAgentTools(), ...(cwd ? mcpProjects.getTools(cwd) : [])];

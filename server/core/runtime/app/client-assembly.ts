@@ -107,8 +107,11 @@ export interface ClientAssemblyContext {
 		excludeClientId?: string,
 	) =>
 		{ title: string; isStreaming: boolean; connected?: boolean; clientId: string; conversationId: string } | undefined;
-	/** 别处开着且没在跑 → 过户到本客户端（issue #567 的单写者保护）。 */
-	takeOverElsewhere?: (targetClientId: string, owner: { clientId: string; conversationId: string }) => Promise<boolean>;
+	/** 别处开着 → 把本客户端附着为共享可写视图（不迁移对话所有权）。 */
+	attachSharedConversation?: (
+		targetClientId: string,
+		owner: { clientId: string; conversationId: string; title: string; isStreaming: boolean },
+	) => Promise<boolean>;
 	checkParallelWork?: (clientId: string, conv: Conversation | undefined) => void;
 	fallbackPageCall?: import("../contracts/page.js").PageCallFn;
 }
@@ -157,7 +160,16 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 	const presets = new PresetState();
 	const bashKills = new BashKills();
 	const inbox = new InteractionInbox(() => {});
-	const approvalWaiter = createApprovalWaiter({ inbox, transport, lang: () => ctx.langOf(clientId) });
+	const approvalWaiter = createApprovalWaiter({
+		inbox,
+		transport,
+		lang: () => ctx.langOf(clientId),
+		onChanged: () => {
+			runtime.pushConversations();
+			runtime.publisher.flush({ forceFull: true });
+			ctx.notifyExternalRunning(clientId);
+		},
+	});
 	const askWaiter = createAskUserWaiter({
 		inbox,
 		transport,
@@ -469,7 +481,9 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 			? { cancelDiscardedSchedules: (input) => options.cancelDiscardedSchedules!(input) }
 			: {}),
 		findSessionOwner: (target) => ctx.findSessionOwner?.(target, runtime.clientId),
-		...(ctx.takeOverElsewhere ? { takeOverElsewhere: (owner) => ctx.takeOverElsewhere!(clientId, owner) } : {}),
+		...(ctx.attachSharedConversation
+			? { attachSharedConversation: (owner) => ctx.attachSharedConversation!(clientId, owner) }
+			: {}),
 		checkParallelWork: (conv) => ctx.checkParallelWork?.(runtime.clientId, conv),
 		viewOf: (conv) => {
 			const actionSuggestions = markerPort?.actionsOf?.(conv.id);

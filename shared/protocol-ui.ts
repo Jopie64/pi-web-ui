@@ -147,7 +147,13 @@ export interface EngineStatus {
 
 export interface UiState {
 	nativeCli?: NativeCliConversation;
-	sharedConversation?: { owner: string; conversationId: string; readOnly?: boolean } | null;
+	sharedConversation?: {
+		owner: string;
+		conversationId: string;
+		readOnly?: boolean;
+		/** 当前这一轮的输入控制端（运行中才有；空闲时不带键）。 */
+		controller?: string;
+	} | null;
 	/** The active conversation itself is view only (native subagent transcript). */
 	readOnly?: boolean;
 	clientId: string;

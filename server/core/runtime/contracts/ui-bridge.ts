@@ -131,7 +131,7 @@ export interface UiBridgePort {
 	/** 连接初始化 / 重连时把当前活动会话的 statuses / widgets 同步给新连接（纯投影）。 */
 	syncCurrent?(): void;
 	/**
-	 * 一条对话的扩展绑定结束了（会话退役 / 容量淘汰 / 删除 / 过户离开）：
+	 * 一条对话的扩展绑定结束了（会话退役 / 删除 / 过户离开）：
 	 * 它写下的 statuses / widgets 到此为止。**这是除 `dispose()` 之外唯一会回收条目的时机。**
 	 *
 	 * 由内核在 `SessionRegistry.onClosed` 里调：内核只知道“绑定不再存在”这个事件，

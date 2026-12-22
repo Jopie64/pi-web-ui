@@ -9,6 +9,9 @@ import type { PluginManager } from "../../plugins.js";
 import type { EngineId } from "../../../shared/protocol.js";
 import type { AcpEnginePool } from "../engine-pool/index.js";
 import { pickLatestClientSnapshot } from "../../plugin-conversation-view.js";
+import type { ClientStateStore } from "../../client-state.js";
+import type { SkillCatalogEntry } from "../../skill-tool.js";
+import { ALL_AGENT_TOOL_ENTRIES, isToolSupportedOnPlatform } from "../../../shared/tool-catalog.js";
 
 export interface PluginClientPortsDeps {
 	pluginMgr: PluginManager;
@@ -19,6 +22,8 @@ export interface PluginClientPortsDeps {
 	resolveClientEngine: (clientId: string) => EngineId;
 	getService: () => EngineService;
 	deviceCenter: { workItems(method: string, args: Record<string, unknown>): Promise<unknown> };
+	stateStore: Pick<ClientStateStore, "getPresets">;
+	skillCatalogFor: (clientId: string, cwd: string) => SkillCatalogEntry[];
 }
 
 export function mountPluginClientPorts(deps: PluginClientPortsDeps): void {
@@ -31,6 +36,8 @@ export function mountPluginClientPorts(deps: PluginClientPortsDeps): void {
 		resolveClientEngine,
 		getService,
 		deviceCenter,
+		stateStore,
+		skillCatalogFor,
 	} = deps;
 	const pm = pluginMgr as unknown as Record<string, unknown>;
 	type PluginConvListItem = { id: string; title: string; cwd: string; kind: string; isStreaming: boolean };
@@ -170,6 +177,31 @@ export function mountPluginClientPorts(deps: PluginClientPortsDeps): void {
 	pluginMgr.chatProvider = (pluginId, req) =>
 		getService().chatFromPlugin?.(pluginId, req) ??
 		Promise.reject(new Error("当前引擎不支持无头调用（仅标准 pi 引擎）"));
+	pluginMgr.newChatProvider = (pluginId, req) =>
+		getService().newChatFromPlugin?.(pluginId, req) ??
+		Promise.reject(new Error("当前引擎不支持新建对话（仅标准 pi 引擎）"));
+	pluginMgr.provideService("host", "agentOptions", ({ cwd }: { cwd?: string } = {}) => {
+		const dir = String(cwd ?? "").trim();
+		let promptPresets: Array<{ name: string }> = [];
+		try {
+			promptPresets = stateStore.getPresets("").map((preset) => ({ name: preset.name }));
+		} catch {}
+		const tools = ALL_AGENT_TOOL_ENTRIES.filter((tool) => isToolSupportedOnPlatform(tool.name)).map((tool) => ({
+			name: tool.name,
+			group: tool.group,
+			defaultOn: tool.defaultOn,
+		}));
+		let skills: Array<{ name: string; description?: string }> = [];
+		if (dir) {
+			try {
+				skills = skillCatalogFor("", dir).map((skill) => ({
+					name: skill.name,
+					...(skill.description ? { description: skill.description } : {}),
+				}));
+			} catch {}
+		}
+		return { promptPresets, tools, skills };
+	});
 	pluginMgr.onAgentToolsChanged = () => {
 		getService().applyPluginAgentTools();
 		void pluginMgr.pushToAll().catch(() => {});

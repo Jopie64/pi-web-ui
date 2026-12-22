@@ -24,13 +24,11 @@ import {
 	createSessionForks,
 	createSessionPins,
 	createSessionRollbacks,
-	makeRoomForConversation,
 	mergePinState,
 	type SessionEntityHandlers,
 	type SessionForkHandlers,
 	type SessionPinsHandlers,
 	type SessionRollbackHandlers,
-	type SlotEnv,
 } from "../domains/sessions/index.js";
 import { displacePrevious, rebindSession, type RebindFrames } from "../domains/sessions/rebind.js";
 import { createRetainOnDisplace } from "../domains/sessions/retain.js";
@@ -99,8 +97,13 @@ export interface SessionSurfaceOptions {
 	findSessionOwner?: (
 		sessionFile: string,
 	) => { title: string; isStreaming: boolean; clientId: string; conversationId: string } | undefined;
-	/** 别处开着且没在跑 → 过户到本页（老实现 `switchSession` 的 `takeOverConversationElsewhere`）。 */
-	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<boolean>;
+	/** 别处开着 → 把本页附着为共享可写视图（不迁移对话所有权）。 */
+	attachSharedConversation?(owner: {
+		clientId: string;
+		conversationId: string;
+		title: string;
+		isStreaming: boolean;
+	}): Promise<boolean>;
 	progress?(kind: "cwd" | "session", target: string, phase: "done" | "error", text: string, textEn: string): void;
 	/** 换完工作区后重列文件树（文件域的实现自己发 `files` 帧）；缺省 = 不重列。 */
 	refreshFiles?(): void | Promise<void>;
@@ -118,8 +121,6 @@ export interface SessionSurfaceOptions {
 	retainEvidence?(conversation: Conversation): Partial<DisplaceRetainFacts>;
 	/** 消息已受理、这一轮还没真正开始 */
 	turnInFlight?(conversationId: ConversationId): boolean;
-	/** 当前时钟（LRU 冷却期判断用）；缺省 `Date.now()`。 */
-	clock?(): number;
 
 	/** 这个对话是不是跨引擎子代理的父对话（宿主缓存判定）：固定占运行行，别被历史行顶掉。 */
 	hasExternalSubagentChild?(id: string): boolean;
@@ -140,8 +141,6 @@ export interface SessionSurface {
 	conversations(): SessionConversations;
 	/** 沙盒 7 个。 */
 	sandbox(): SandboxHandlers;
-	/** 为新打开的对话在本项目内腾出驻留名额（先按 LRU 收起空闲对话）；名额仍满时返回 `false`。 */
-	makeRoom(cwd: string, previous?: Conversation): boolean;
 	/**
 	 * 活动对话换了、且它的工作区与当前不同：把工作区跟过去（不重绑会话）。
 	 * 对应老 `switchConversation` 的 `applyCwdSideEffects`：根取存储、宿主收尾、项目/会话帧、重列文件。
@@ -244,6 +243,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 				// 派发出去的一次性运行也不落盘，但它不是草稿 → 不给这个标记（`isDraftEphemeral` 单源）。
 				...(isDraftEphemeral(conv.meta.kind, conv.ephemeral) ? { isEphemeral: true } : {}),
 				...(nativeCli ? { nativeCli } : {}),
+				...(conv.meta.channel ? { channel: conv.meta.channel } : {}),
 				...(conv.meta.parentId ? { parentId: conv.meta.parentId } : {}),
 				// 带家谱的持久子会话（`child` + `parentId`）：固定占一行（见 `conversationRowKind`），
 				// 不然它会被历史行顶掉、丢掉父子边。
@@ -267,35 +267,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		const stored = store && conv && file ? store.isSessionPinned(conv.meta.cwd, file) : false;
 		return mergePinState(pinIndex.stateOf(conversationId), stored);
 	};
-
-	const slotEnv: SlotEnv = {
-		nativeCli: (conv) => options.nativeCliOf?.(conv.id) !== undefined,
-		hasActiveSubagentRun: (conv) => evidenceOf(conv).hasActiveSubagentRun,
-		hasPendingWake: (conv) => evidenceOf(conv).hasPendingWake,
-		hasRunningBackgroundTask: (conv) => evidenceOf(conv).hasRunningBackgroundTask,
-		openTerminals: (conv) => evidenceOf(conv).openTerminals,
-		reviewing: (conv) => evidenceOf(conv).reviewing,
-		wizardRunning: (conv) => evidenceOf(conv).wizardRunning,
-		promptInFlight: (conv) => evidenceOf(conv).promptInFlight ?? options.turnInFlight?.(conv.id),
-		streaming: (conv) => evidenceOf(conv).streaming,
-		compacting: (conv) => evidenceOf(conv).compacting,
-		keepsFinished: () => options.store?.()?.getSettingsSnapshot(options.clientId).retainFinishedConversations === true,
-		pinned: (conv) => stateOf(conv.id).pinned,
-		...(options.clock ? { now: options.clock } : {}),
-	};
-	const makeRoomFor = (cwd: string, needed = 1, activeWillBeFreed: boolean | (() => boolean) = false): boolean =>
-		makeRoomForConversation(
-			{
-				registry,
-				sessions: { close: (id) => options.sessions?.close(id) },
-				frames: options.frames,
-				notice: options.notice,
-				env: slotEnv,
-			},
-			cwd,
-			needed,
-			activeWillBeFreed,
-		);
 
 	const conversationFrame = (): ConversationsFrameInput => {
 		const list = registry.list();
@@ -333,7 +304,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		onActivated: options.onActivated,
 		shouldRetainPrevious,
 		markPrompted,
-		makeRoom: makeRoomFor,
 		notice: options.notice,
 		inFlight: inFlightOf,
 		...(options.restoreNativeCli ? { restoreNativeCli: options.restoreNativeCli } : {}),
@@ -390,7 +360,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			...(host ? { host } : {}),
 			shouldRetainPrevious,
 			markPrompted,
-			makeRoom: makeRoomFor,
 			// 老 `setCwd` 的 `openRecent`（设置项缺省 true）。
 			// 无头持有者（定时任务/画布/插件/设备任务）不恢复：切到项目就落一条空白对话，
 			// 否则它会把输出写进该项目里用户最近那条对话（串台的第二个入口）。
@@ -433,7 +402,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 				...(options.noteSessionFile ? { noteSessionFile: options.noteSessionFile } : {}),
 				notice: options.notice,
 				...(options.findSessionOwner ? { findSessionOwner: options.findSessionOwner } : {}),
-				...(options.takeOverElsewhere ? { takeOverElsewhere: options.takeOverElsewhere } : {}),
+				...(options.attachSharedConversation ? { attachSharedConversation: options.attachSharedConversation } : {}),
 				...(options.progress ? { progress: options.progress } : {}),
 			})),
 
@@ -478,11 +447,6 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			push: pushConversations,
 			markPrompted,
 		}),
-
-		makeRoom: (cwd: string, previous?: Conversation): boolean => {
-			const activeWillBeFreed = previous !== undefined && !shouldRetainPrevious(previous);
-			return makeRoomFor(cwd, 1, activeWillBeFreed);
-		},
 
 		/**
 		 * 跨项目切对话只跟工作区，**不**走重绑（目标会话已经开着，重绑会把它拆了）。

@@ -40,10 +40,15 @@ export interface SessionEntityOptions {
 		sessionFile: string,
 	) => { title: string; isStreaming: boolean; clientId: string; conversationId: string } | undefined;
 	/**
-	 * 「这条对话在另一处开着（且没在跑）」→ 把它过户到本页再继续打开（老实现 `switchSession` 的
-	 * `takeOverConversationElsewhere`）。缺省 = 不做过户，只提示「已同时打开」（两份写者会互相覆盖）。
+	 * 「这条对话在另一处开着」→ 把本页附着为共享可写视图（不迁移对话所有权、不新开写者）。
+	 * 缺省 = 不做共享附着，退回旧的提示/占用保护。
 	 */
-	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<boolean>;
+	attachSharedConversation?(owner: {
+		clientId: string;
+		conversationId: string;
+		title: string;
+		isStreaming: boolean;
+	}): Promise<boolean>;
 	/** 进度帧（客户端据此收起切换蒙层）：`done` 才落定，`error` 明确失败。 */
 	progress?(kind: "cwd" | "session", target: string, phase: "done" | "error", text: string, textEn: string): void;
 }
@@ -212,11 +217,51 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 				return Promise.resolve();
 			}
 			const owner = options.findSessionOwner?.(target);
+			if (owner && options.attachSharedConversation) {
+				// 对话在另一处开着（无论是否在运行）：附着过去共享查看/继续聊——不迁移所有权、不新开写者。
+				// 不用 `async` 包：端口缺失的抛错必须是同步的（见函数头注释）。
+				const attach = options.attachSharedConversation;
+				return attach({
+					clientId: owner.clientId,
+					conversationId: owner.conversationId,
+					title: owner.title,
+					isStreaming: owner.isStreaming,
+				}).then(
+					(attached) => {
+						if (attached) {
+							options.frames.pushConversations?.();
+							progress?.(
+								"session",
+								target,
+								"done",
+								"已打开共享会话（可直接继续聊）",
+								"Shared conversation opened (you can keep chatting here)",
+							);
+							return;
+						}
+						const text = `打开共享会话失败：这条对话仍在另一处（「${owner.title}」），请刷新后重试`;
+						const textEn = `Failed to open the shared conversation: it is still held elsewhere ("${owner.title}"). Refresh and retry.`;
+						progress?.("session", target, "error", text, textEn);
+						options.notice("error", text, textEn);
+					},
+					(error) => {
+						const message = error instanceof Error ? error.message : String(error);
+						progress?.(
+							"session",
+							target,
+							"error",
+							`共享会话加载失败：${message}`,
+							`Failed to open shared conversation: ${message}`,
+						);
+						options.notice("error", `打开共享会话失败：${message}`, `Failed to open shared conversation: ${message}`);
+					},
+				);
+			}
 			if (owner?.isStreaming) {
 				options.notice(
 					"warning",
-					`该对话正在另一处运行中（「${owner.title}」），为避免两个 agent 同时写同一份记录，已停止打开。请等它结束后再试，或回到原窗口继续。`,
-					`This conversation is running in another window ("${owner.title}"). Opening it here would create a second writer for the same transcript, so it was blocked. Wait for it to finish, or continue in the original window.`,
+					`该对话正在另一处运行中（「${owner.title}」），当前引擎不支持共享查看，无法在此打开。`,
+					`This conversation is running in another window ("${owner.title}"), and this engine cannot open a shared view.`,
 				);
 				progress?.(
 					"session",
@@ -228,44 +273,11 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 				options.frames.flush(false);
 				return Promise.resolve();
 			}
-			if (owner && !owner.isStreaming && options.takeOverElsewhere) {
-				// 别处开着、没在跑：先过户（跨客户端单一写者），过完这条对话已经在本页的注册表里了。
-				// 不用 `async` 包：端口缺失的抛错必须是同步的（见函数头注释）。
-				const takeOver = options.takeOverElsewhere;
-				return takeOver({ clientId: owner.clientId, conversationId: owner.conversationId }).then(
-					(moved) => {
-						const opened = options.registry.bySessionFile(target);
-						if (opened) {
-							reuse(opened, target);
-							return;
-						}
-						// 失败后必须再查一次：对方已消失才允许回落打开；仍被持有就只能 fail-closed。
-						const still = options.findSessionOwner?.(target);
-						if (!moved && !still) {
-							return openTarget(target, rebind);
-						}
-						const title = still?.title ?? owner.title;
-						const text = moved
-							? "过户已完成，但本页没有接上这条对话，请刷新后重试"
-							: `过户失败：这条对话仍在另一处打开（「${title}」），请先在那边关闭或从原页面继续`;
-						const textEn = moved
-							? "Takeover completed, but this page did not receive the conversation. Refresh and try again."
-							: `Takeover failed: this conversation is still open elsewhere ("${title}"). Close it there or continue in the original page.`;
-						progress?.("session", target, "error", text, textEn);
-						options.notice("error", text, textEn);
-					},
-					(error) => {
-						const message = error instanceof Error ? error.message : String(error);
-						progress?.("session", target, "error", `会话加载失败：${message}`, `Failed to load session: ${message}`);
-						options.notice("error", `打开会话失败：${message}`, `Failed to open session: ${message}`);
-					},
-				);
-			}
-			if (owner && !owner.isStreaming) {
+			if (owner) {
 				options.notice(
 					"info",
-					`该对话在另一处也开着（「${owner.title}」），这里已同时打开。若两边同时发送，两个 agent 会分别写记录，请避免并发操作。`,
-					`This conversation is also open in another window ("${owner.title}"). Opened here as well; avoid sending from both sides concurrently to prevent conflicting transcript writes.`,
+					`该对话在另一处也开着（「${owner.title}」），当前引擎不支持共享查看，已尝试在本页同时打开。`,
+					`This conversation is also open in another window ("${owner.title}"). This engine cannot open a shared view, so it was opened here as well.`,
 				);
 			}
 			return openTarget(target, rebind);

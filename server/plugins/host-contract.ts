@@ -1,8 +1,13 @@
 /** 插件宿主能力端口：插件在运行期能拿到的全部宿主 API 与注册面类型（由 activation-host 组装实现）；只放声明，不 import 入口。 */
 import type { Request, Response } from "express";
-import type { PluginAgentTool, PluginChatRequest } from "../core/runtime/contracts/plugin.js";
+import type {
+	PluginAgentTool,
+	PluginChatRequest,
+	PluginNewChatRequest,
+	PluginRunEvent,
+} from "../core/runtime/contracts/plugin.js";
 import type { PluginConversationQuery, PluginConversationSnapshot } from "../core/runtime/contracts/plugin.js";
-import type { PluginRunEvent } from "../core/runtime/contracts/plugin.js";
+export type { ConversationDeliveryPayload, ConversationDeliverySpec } from "../core/runtime/contracts/plugin.js";
 import type { PluginBusEvent, PluginModelInfo, PluginStats, UiMcpServer, UiPluginUi } from "../../shared/protocol.js";
 import type { ToolPostHandler, ToolPreHandler } from "../plugin-tool-guard.js";
 import type { McpCheckResult, McpInstallSpec, McpInstallResult } from "../mcp-manager.js";
@@ -22,6 +27,11 @@ export interface PluginChatResult {
 	conversationId: string;
 	clientId: string;
 	runId?: string;
+}
+export interface PluginNewChatResult {
+	sessionId?: string;
+	conversationId: string;
+	clientId: string;
 }
 export interface PluginConversationListItem {
 	id: string;
@@ -70,6 +80,8 @@ export interface PluginHost {
 	getActiveConversation(options?: PluginConversationQuery): PluginConversationSnapshot | null;
 	onClientModelChanged(handler: (snap: PluginConversationSnapshot) => void): () => void;
 	chat(req: PluginChatRequest): Promise<PluginChatResult>;
+	/** 立刻新开一条对话（不发消息）：插件 `/new` 之后网页侧栏马上就有这一行，而不是等下一条消息。 */
+	newChat(req?: PluginNewChatRequest): Promise<PluginNewChatResult>;
 	workItems: import("../../plugin-sdk/index.js").PluginWorkItems;
 	/** 本地投递账本（至少一次 + 幂等键），跨重启去重；不依赖设备中心。 */
 	inbox: import("../../plugin-sdk/index.js").PluginInboxApi;

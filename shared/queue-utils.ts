@@ -22,6 +22,8 @@ export function removeQueuedByIndexOrText(list: readonly string[], text: string,
 export interface QueuedMessageEntry {
 	id: string;
 	clientId?: string;
+	/** 本轮输入控制端（发起这条排队输入的端点）：跟随接续的新一轮上报控制权。 */
+	controllerId?: string;
 	text: string;
 	images?: QueuedImageRef[];
 	/** 对外可传播的引用，不允许出现内联字节。 */
@@ -48,6 +50,7 @@ export function createQueuedEntry(
 	opts?: {
 		id?: string;
 		clientId?: string;
+		controllerId?: string;
 		images?: QueuedImageRef[];
 		attachments?: readonly PromptAttachment[];
 		createdAt?: number;
@@ -56,6 +59,7 @@ export function createQueuedEntry(
 	return {
 		id: opts?.id || generateQueueId(),
 		...(opts?.clientId ? { clientId: opts.clientId } : {}),
+		...(opts?.controllerId ? { controllerId: opts.controllerId } : {}),
 		text,
 		images: opts?.images,
 		attachments: toQueuedPromptAttachments(opts?.attachments),

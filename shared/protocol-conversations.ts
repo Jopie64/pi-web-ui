@@ -64,6 +64,8 @@ export interface ConversationSummary {
 	modified?: number;
 	/** 会话侧的「用户创作时间」（同 `SessionSummary.editedAt`）：两个行族用同一个排序键。 */
 	editedAt?: number;
+	/** 渠道插件 ID（`qq` / `wechat` …）：渠道会话在左栏显示渠道标签。 */
+	channel?: string;
 	/**
 	 * 左栏行归属（引擎裁定，客户端不再猜）：
 	 * - `open`：这个对话在左栏自己占一行（运行中 / 未落盘 / 子代理 / 临时 / 固定 / 原生 CLI）。
@@ -74,6 +76,10 @@ export interface ConversationSummary {
 }
 
 export interface ElsewhereRunning {
+	/** 托管该对话的引擎（左栏行首按它显示引擎图标）。 */
+	engine?: EngineId;
+	/** 渠道插件 ID（渠道会话行显示 QQ 等标签；与转录里的 `keel/channel` 同源）。 */
+	channel?: string;
 	independent?: boolean;
 	forked?: boolean;
 	title: string;

@@ -1,6 +1,5 @@
 import type { ConversationId, SessionFile } from "../../contracts/ids.js";
 import type { Conversation, ConversationKind, ConversationRegistry } from "../../kernel/conversation/index.js";
-import { MaxOpenConversationsError } from "./slots.js";
 
 /** 会话实体（SDK 会话）的窄面：重绑只需要「按对话开一份」「按对话释放」。 */
 export interface RebindSessions {
@@ -43,8 +42,6 @@ export interface RebindContext {
 	inFlight?(conversation: Conversation): boolean;
 	/** 同上，另一头：老 `conv.promptedSinceActive = true`（保留判据的一半）。 */
 	markPrompted?(conversationId: ConversationId): void;
-	/** 驻留名额上限闸门（`slots.ts` 的 `makeRoomForConversation`）：返回 false 表示无法腾出名额。 */
-	makeRoom?(cwd: string, needed?: number, activeWillBeFreed?: boolean | (() => boolean)): boolean;
 	/**
 	 * 打开已有转录时检查是否为原生 CLI 会话并重挂到 CLI 域：返回 `true` 表示已由 CLI 域接管，
 	 * 不再打开 SDK `AgentSession`。
@@ -143,12 +140,6 @@ export function displacePrevious(ctx: DisplaceContext, conversation: Conversatio
 export async function rebindSession(ctx: RebindContext, request: RebindRequest): Promise<RebindResult> {
 	const previousId = ctx.registry.activeId();
 	const previous = previousId ? ctx.registry.get(previousId) : undefined;
-	if (ctx.makeRoom && request.meta?.kind !== "subagent") {
-		const activeWillBeFreed = previous !== undefined && ctx.shouldRetainPrevious?.(previous) !== true;
-		if (!ctx.makeRoom(request.cwd, 1, activeWillBeFreed)) {
-			throw new MaxOpenConversationsError();
-		}
-	}
 	// 建候选密码可能是“同一份转录已有主人”的 fail-closed 抛错（`registry.add`，#1040）：
 	// 它必须在 try 里面，不然活动指针和帧都不会回滚。
 	let candidate: Conversation | undefined;

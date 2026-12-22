@@ -60,9 +60,14 @@ export interface TurnsEditDeps {
 }
 
 export interface TurnsEditHandlers {
-	editMessage(messageId: string, text: string, attachments?: readonly PromptAttachment[]): Promise<void>;
+	editMessage(
+		messageId: string,
+		text: string,
+		attachments?: readonly PromptAttachment[],
+		conversationId?: string,
+	): Promise<void>;
 	deleteMessage(messageId: string, conversationId?: string): Promise<void>;
-	retryLast(): Promise<void>;
+	retryLast(conversationId?: string): Promise<void>;
 }
 
 /** 有一轮在飞？老实现只判 `session.isStreaming`，新树的相位同样代表「在飞」（含编辑重问的窗口）。 */
@@ -285,7 +290,7 @@ export function createTurnsEditHandlers(options: TurnsEditDeps): TurnsEditHandle
 	}
 
 	return {
-		editMessage(messageId, text, attachments): Promise<void> {
+		editMessage(messageId, text, attachments, conversationId): Promise<void> {
 			const resolve = editorPort("editMessage");
 			const reask = reaskPort("editMessage");
 			const trimmed = text.trim();
@@ -295,7 +300,7 @@ export function createTurnsEditHandlers(options: TurnsEditDeps): TurnsEditHandle
 				flush();
 				return Promise.resolve();
 			}
-			const conv = options.registry.activeConv();
+			const conv = conversationId ? options.registry.get(conversationId) : options.registry.activeConv();
 			if (!conv) {
 				notice(
 					"error",
@@ -339,9 +344,9 @@ export function createTurnsEditHandlers(options: TurnsEditDeps): TurnsEditHandle
 			return runDelete(conv, editor, messageId);
 		},
 
-		retryLast(): Promise<void> {
+		retryLast(conversationId?: string): Promise<void> {
 			const resolve = editorPort("retryLast");
-			const conv = options.registry.activeConv();
+			const conv = conversationId ? options.registry.get(conversationId) : options.registry.activeConv();
 			if (!conv) {
 				notice(
 					"error",

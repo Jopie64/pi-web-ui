@@ -143,6 +143,8 @@ export function buildRunningAll(conversations: ConversationSummary[], elsewhere:
 
 		filteredElsewhere.push({
 			id: rowId,
+			...(w.engine ? { engine: w.engine } : {}),
+			...(w.channel ? { channel: w.channel } : {}),
 			title: w.title,
 			cwd: w.cwd,
 			messageCount: 0,

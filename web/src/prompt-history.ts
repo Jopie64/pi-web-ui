@@ -1,6 +1,13 @@
+import { toDraftAttachments, type DraftAttachmentRef } from "./composer-draft";
+
 const PROMPT_HISTORY_KEY = "pi-web-ui:prompt-history";
 export const PROMPT_HISTORY_MAX = 100;
 const PROMPT_HISTORY_SETTINGS_KEY = "pi-web-ui:prompt-history-settings";
+
+export interface PromptHistoryEntry {
+	text: string;
+	attachments?: DraftAttachmentRef[];
+}
 
 interface PromptHistorySettings {
 	maxEntries: number;
@@ -46,35 +53,63 @@ export function savePromptHistorySettings(s: PromptHistorySettings): void {
 	try {
 		let history = loadPromptHistory();
 		if (norm.charLimitEnabled) {
-			history = history.map((v) => (v.length > norm.charLimit ? v.slice(0, norm.charLimit) : v));
+			history = history.map((v) =>
+				v.text.length > norm.charLimit ? { ...v, text: v.text.slice(0, norm.charLimit) } : v,
+			);
 		}
 		if (history.length > norm.maxEntries) history = history.slice(history.length - norm.maxEntries);
 		persist(history);
 	} catch {}
 }
 
-export function normalizeHistory(raw: unknown): string[] {
+function normalizeEntry(text: string, attachments?: DraftAttachmentRef[]): PromptHistoryEntry | null {
+	const t = text.trim();
+	const refs = toDraftAttachments(attachments);
+	if (!t && refs.length === 0) return null;
+	return refs.length > 0 ? { text: t, attachments: refs } : { text: t };
+}
+
+export function normalizeHistory(raw: unknown): PromptHistoryEntry[] {
 	if (!Array.isArray(raw)) return [];
-	const out: string[] = [];
+	const out: PromptHistoryEntry[] = [];
 	for (const v of raw) {
-		if (typeof v !== "string") continue;
-		const t = v.trim();
-		if (!t) continue;
-		out.push(t);
+		if (typeof v === "string") {
+			const entry = normalizeEntry(v);
+			if (entry) out.push(entry);
+			continue;
+		}
+		if (!v || typeof v !== "object") continue;
+		const o = v as { text?: unknown; attachments?: unknown };
+		const text = typeof o.text === "string" ? o.text : "";
+		const attachments = Array.isArray(o.attachments) ? (o.attachments as DraftAttachmentRef[]) : undefined;
+		const entry = normalizeEntry(text, attachments);
+		if (entry) out.push(entry);
 	}
 	return out;
 }
 
-export function appendHistory(history: string[], text: string, max: number = PROMPT_HISTORY_MAX): string[] {
-	const t = text.trim();
-	if (!t) return history;
-	if (history.length > 0 && history[history.length - 1] === t) return history;
-	const next = [...history, t];
+export function appendHistory(
+	history: PromptHistoryEntry[],
+	entry: string | PromptHistoryEntry,
+	max: number = PROMPT_HISTORY_MAX,
+): PromptHistoryEntry[] {
+	const normalized = typeof entry === "string" ? normalizeEntry(entry) : normalizeEntry(entry.text, entry.attachments);
+	if (!normalized) return history;
+	if (history.length > 0) {
+		const last = history[history.length - 1];
+		if (
+			last.text === normalized.text &&
+			JSON.stringify(last.attachments ?? []) === JSON.stringify(normalized.attachments ?? [])
+		) {
+			return history;
+		}
+	}
+	const next = [...history, normalized];
 	if (next.length > max) return next.slice(next.length - max);
 	return next;
 }
 
-export function loadPromptHistory(): string[] {
+export function loadPromptHistory(): PromptHistoryEntry[] {
 	try {
 		const raw = localStorage.getItem(PROMPT_HISTORY_KEY);
 		if (!raw) return [];
@@ -84,8 +119,8 @@ export function loadPromptHistory(): string[] {
 	}
 }
 
-function persist(history: string[]): void {
-	let cur: string[] | null = history;
+function persist(history: PromptHistoryEntry[]): void {
+	let cur: PromptHistoryEntry[] | null = history;
 	while (cur) {
 		try {
 			localStorage.setItem(PROMPT_HISTORY_KEY, JSON.stringify(cur));
@@ -100,13 +135,14 @@ function persist(history: string[]): void {
 	}
 }
 
-export function pushPromptHistory(text: string): void {
-	let t = text.trim();
-	if (!t) return;
+export function pushPromptHistory(text: string, attachments?: DraftAttachmentRef[]): void {
 	const settings = loadPromptHistorySettings();
+	let t = text.trim();
 	if (settings.charLimitEnabled && t.length > settings.charLimit) t = t.slice(0, settings.charLimit);
+	const entry = normalizeEntry(t, attachments);
+	if (!entry) return;
 	const cur = loadPromptHistory();
-	const next = appendHistory(cur, t, settings.maxEntries);
+	const next = appendHistory(cur, entry, settings.maxEntries);
 	if (next === cur) return;
 	persist(next);
 }

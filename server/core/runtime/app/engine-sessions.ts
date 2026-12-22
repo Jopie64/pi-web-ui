@@ -43,6 +43,8 @@ import type { SubagentRuntime } from "./subagent-runtime.js";
 import type { HostFaces } from "./host-faces.js";
 import { restoreTranscriptTitle } from "./host-frames.js";
 import { restoreSubagentLink } from "../subagent-link.js";
+import { restoreChannel } from "../channel-marker.js";
+import { restoreAgentProfile, syncAgentProfileMarker } from "../agent-profile.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { PluginToolsBinder } from "./plugin-tools-binder.js";
 import type { PluginAgentToolFilter } from "../adapters/tools/plugin-agent-tools.js";
@@ -124,6 +126,22 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				(typeof currentClientId === "string" && currentClientId.length > 0
 					? deps.findApprovalWaiter?.(currentClientId)
 					: undefined) ?? deps.approvalWaiter;
+			// 通用投递：审批等待也是交互投递（插件不需要解析工具参数或全频道广播）。
+			let argsText: string | undefined;
+			try {
+				argsText = params !== undefined ? JSON.stringify(params) : undefined;
+			} catch {}
+			deps.onRunEvent?.({
+				type: "approval_request",
+				conversationId: conv.id,
+				clientId: typeof currentClientId === "string" && currentClientId ? currentClientId : deps.clientId,
+				...(conv.meta.sessionFile ? { sessionId: conv.meta.sessionFile, sessionFile: conv.meta.sessionFile } : {}),
+				toolCallId: _toolCallId,
+				toolName,
+				...(argsText ? { argsText } : {}),
+				...(reason !== undefined ? { reason } : reasonEn !== undefined ? { reason: reasonEn } : {}),
+				at: Date.now(),
+			});
 			return targetWaiter.request({
 				conversationId: conv.id,
 				toolName,
@@ -490,6 +508,9 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				// 家谱落盘：从子会话转录里读回父子边（完成 / 切走 / 重启后重开历史子会话时，
 				// parentId 与 child 身份装回对话对象；运行中派发的路径自带 parentId，这里不动）。
 				restoreSubagentLink(conv, opened);
+				restoreChannel(conv, opened);
+				restoreAgentProfile(conv, opened);
+				syncAgentProfileMarker(conv, opened);
 				restoreTranscriptTitle(conv, opened.title);
 				// 上次压缩在进程死掉时没走完（#1042）：打开时提示一句，读完即删（只说一次）。
 				const interruptedNotice = interruptedCompactionNotice(deps.compactionMarker, sessionFile);

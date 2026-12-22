@@ -39,16 +39,14 @@ export interface PromptEntryDeps {
 	pushConversations(): void;
 	/** 记一笔「用户在这条对话里喂过轮」（老 `conv.promptedSinceActive = true`）：保留判据的一半。 */
 	markPrompted?(conversationId: string): void;
-	/** 唯一喂轮出口。 */
-	feedTurn(input: string | TurnInput, queue?: boolean): Promise<void>;
+	/** 唯一喂轮出口（`target` 缺省 = 当前活动对话）。 */
+	feedTurn(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<void>;
 	/** 压缩门开后排空该对话排队的消息（#1048）。 */
 	drainParked?(conversationId: string): Promise<boolean>;
 	/** 只注册并激活一条对话（`botId` → 会话级 Bot 身份）。 */
 	createConversation(
 		init?: Partial<{ kind: "bot"; ephemeral: boolean; botId: string; botName: string; title: string }>,
 	): Conversation;
-	/** 新建（非复用空白）对话前检查并腾出项目驻留名额；返回 false 时取消创建。 */
-	canCreateConversation?(ephemeral: boolean, previous: Conversation | undefined): boolean;
 	/** 换工作区（`/cwd` 走它：重绑 + 帧 + 宿主收尾都在里面）。 */
 	workspace(): WorkspacePort;
 	setModel(modelId: string): Promise<void>;
@@ -68,7 +66,21 @@ export interface PromptEntryDeps {
 
 export interface PromptEntry {
 	/** `prompt` handler：先斜杠命令、再附件、最后喂轮。 */
-	submit(text: string, attachments?: PromptAttachment[], queue?: boolean, clientId?: string): Promise<void>;
+	submit(
+		text: string,
+		attachments?: PromptAttachment[],
+		queue?: boolean,
+		clientId?: string,
+		controllerId?: string,
+	): Promise<void>;
+	/** 向指定对话投递（多端共享视图）：不切宿主活动对话，直接以目标对话作为本轮输入。 */
+	submitTo(
+		conv: Conversation,
+		text: string,
+		attachments?: readonly PromptAttachment[],
+		queue?: boolean,
+		opts?: { clientId?: string; controllerId?: string },
+	): Promise<void>;
 	/**
 	 * `new_chat`：空白对话复用，否则真建一条；两边都出帧。返回收尾后的活动对话。
 	 * `allowReuse: false` = 临时对话（老实现 `ephemeral` 分支**不**复用空白对话：它要的是一条新记录）。
@@ -122,9 +134,6 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 			publishNewChat(true);
 			return active;
 		}
-		if (deps.canCreateConversation && !deps.canCreateConversation(ephemeral, active)) {
-			return undefined;
-		}
 		// 临时对话（`ephemeral: true`）：会话开在内存里，不写 `.jsonl`（`persist_conversation` 才转正）。
 		const conv = deps.createConversation({
 			...(botId ? { kind: "bot" as const, botId, ...(botName ? { botName, title: botName } : {}) } : {}),
@@ -167,6 +176,7 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		attachments?: PromptAttachment[],
 		queue?: boolean,
 		clientId?: string,
+		controllerId?: string,
 	): Promise<void> {
 		if (deps.currentCwd && !deps.currentCwd()) {
 			notice("error", "请先打开一个项目再开始对话。", "Please open a project before starting a conversation.");
@@ -196,8 +206,38 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		// 换对话时据此保留（否则��过的对话一切走就被退役）。
 		if (active) deps.markPrompted?.(active.id);
 		deps.checkParallelWork?.(active);
-		const turnInput = clientId ? { ...prepared, clientId } : prepared;
+		const turnInput = {
+			...prepared,
+			...(clientId ? { clientId } : {}),
+			controllerId: controllerId ?? deps.clientId,
+		};
 		await deps.feedTurn(turnInput, queue);
+	}
+
+	/**
+	 * 向指定对话投递（多端共享视图）：不碰宿主活动对话，直接以目标对话作为本轮输入。
+	 * 不入斜杠命令 / 委派分支（那些绑定“当前活动对话 / 当前工作区”的语义）；只挡住只读对话。
+	 */
+	async function submitTo(
+		conv: Conversation,
+		text: string,
+		attachments?: readonly PromptAttachment[],
+		queue?: boolean,
+		opts?: { clientId?: string; controllerId?: string },
+	): Promise<void> {
+		if (deps.isDisposed()) return;
+		if (conv.meta.readOnly) {
+			throw new Error("本会话为只读会话（仅供查看），不能继续发送消息");
+		}
+		const prepared = await prepareTurn(text, attachments, conv);
+		deps.markPrompted?.(conv.id);
+		deps.checkParallelWork?.(conv);
+		const turnInput = {
+			...prepared,
+			...(opts?.clientId ? { clientId: opts.clientId } : {}),
+			controllerId: opts?.controllerId ?? deps.clientId,
+		};
+		await deps.feedTurn(turnInput, queue, conv);
 	}
 
 	async function execSlash(text: string): Promise<boolean> {
@@ -274,5 +314,5 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		return handled;
 	}
 
-	return { submit, startNewChat, prepareUserTurn: prepareTurn, publishNewChat };
+	return { submit, submitTo, startNewChat, prepareUserTurn: prepareTurn, publishNewChat };
 }

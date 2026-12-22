@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { importOnDemand } from "./on-demand-dep.mjs";
 
 export function speechReplyText(input, maxChars = 160) {
 	let text = String(input || "")
@@ -52,9 +53,10 @@ async function ffmpegPcm(executable, input, signal) {
 export function createQqVoiceRenderer(host) {
 	let codecPromise;
 	let ffmpegPromise;
-	async function dependency(spec, load) {
-		if (!(await host.ensureDeps?.([spec]))) throw new Error(`QQ 语音组件 ${spec} 安装失败，请检查网络`);
-		return load();
+	async function dependency(name, spec) {
+		const mod = await importOnDemand(host, name, spec);
+		if (!mod) throw new Error(`QQ 语音组件 ${spec} 安装失败，请检查网络`);
+		return mod;
 	}
 	return async (text, config, { signal } = {}) => {
 		const audio = await host.tts.synthesize({
@@ -66,7 +68,7 @@ export function createQqVoiceRenderer(host) {
 		});
 		signal?.throwIfAborted();
 		if (!codecPromise)
-			codecPromise = dependency("silk-wasm@3.7.1", () => import("silk-wasm")).catch((error) => {
+			codecPromise = dependency("silk-wasm", "silk-wasm@3.7.1").catch((error) => {
 				codecPromise = undefined;
 				throw error;
 			});
@@ -77,7 +79,7 @@ export function createQqVoiceRenderer(host) {
 		let sampleRate = audio.sampleRate || 0;
 		if (audio.format !== "wav" && audio.format !== "pcm") {
 			if (!ffmpegPromise)
-				ffmpegPromise = dependency("ffmpeg-static@5.3.0", () => import("ffmpeg-static")).catch((error) => {
+				ffmpegPromise = dependency("ffmpeg-static", "ffmpeg-static@5.3.0").catch((error) => {
 					ffmpegPromise = undefined;
 					throw error;
 				});

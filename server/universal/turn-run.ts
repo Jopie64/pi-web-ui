@@ -105,6 +105,7 @@ export interface ActiveTurnInput {
 	text: string;
 	attachments?: PromptAttachment[];
 	clientId?: string;
+	controllerId?: string;
 	isSlash: boolean;
 }
 
@@ -115,7 +116,7 @@ export interface ActiveTurnInput {
 export async function handleActiveTurnInput(host: UniversalTurnRunHost, input: ActiveTurnInput): Promise<boolean> {
 	const { turn, text, attachments } = input;
 	if (input.open.kind === "queue-follow-up") {
-		const entry = createQueuedEntry(text, { clientId: input.clientId, attachments });
+		const entry = createQueuedEntry(text, { clientId: input.clientId, controllerId: input.controllerId, attachments });
 		turn.followUpQueue.push(entry);
 		host.flushSnapshot();
 		host.emitNotice(
@@ -138,7 +139,7 @@ export async function handleActiveTurnInput(host: UniversalTurnRunHost, input: A
 	}
 	if (!turnStillActive) return false;
 	if (effectivePlan === "enqueue-steer") {
-		const entry = createQueuedEntry(text, { clientId: input.clientId, attachments });
+		const entry = createQueuedEntry(text, { clientId: input.clientId, controllerId: input.controllerId, attachments });
 		turn.steeringQueue.push(entry);
 		host.flushSnapshot();
 		host.emitNotice(
@@ -165,10 +166,12 @@ export interface ContinueTurnInput {
 	targetConv: UniversalConversation;
 	targetCwd: string;
 	rebuiltContext: string;
+	clientId?: string;
+	controllerId?: string;
 }
 
 export async function continueUniversalTurn(host: UniversalTurnRunHost, input: ContinueTurnInput): Promise<void> {
-	const { targetConv, targetCwd, text, attachments, queue, rebuiltContext } = input;
+	const { targetConv, targetCwd, text, attachments, queue, rebuiltContext, clientId, controllerId } = input;
 	// A historical conversation may still be replaying its native children; the
 	// transient ACP run owns the driver, so wait instead of failing "already running".
 	const pendingReplay = host.acpReplay.promises.get(targetConv.id);
@@ -209,7 +212,7 @@ export async function continueUniversalTurn(host: UniversalTurnRunHost, input: C
 		return;
 	if (typeof host.stateStore?.remember === "function") host.stateStore.remember(host.clientId, targetCwd);
 	void host.pushProjects().catch(() => {});
-	await runUniversalTurn(host, { targetConv, targetCwd, text, attachments, rebuiltContext });
+	await runUniversalTurn(host, { targetConv, targetCwd, text, attachments, rebuiltContext, clientId, controllerId });
 }
 
 interface RunTurnInput {
@@ -218,10 +221,12 @@ interface RunTurnInput {
 	text: string;
 	attachments?: PromptAttachment[];
 	rebuiltContext: string;
+	clientId?: string;
+	controllerId?: string;
 }
 
 async function runUniversalTurn(host: UniversalTurnRunHost, input: RunTurnInput): Promise<void> {
-	const { targetConv, targetCwd, text, attachments, rebuiltContext } = input;
+	const { targetConv, targetCwd, text, attachments, rebuiltContext, controllerId } = input;
 	const driver = host.conversationDriver(targetConv);
 	const runId = `ur-${randomUUID()}`;
 	const turn: ActiveUniversalTurn = {
@@ -239,6 +244,7 @@ async function runUniversalTurn(host: UniversalTurnRunHost, input: RunTurnInput)
 		followUpQueue: [],
 		pendingToolCalls: 0,
 		runId,
+		controllerId: controllerId ?? host.clientId,
 		turnTimer: new PluginTurnTimer((event) => host.onRunEvent?.(event), {
 			conversationId: targetConv.id,
 			clientId: host.clientId,

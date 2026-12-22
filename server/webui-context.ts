@@ -293,7 +293,7 @@ export class WebUIContext {
 	}
 
 	/**
-	 * 一条对话的扩展绑定结束了（内核 `SessionRegistry.onClosed`：退役 / 容量淘汰 / 删除 / 过户离开）：
+	 * 一条对话的扩展绑定结束了（内核 `SessionRegistry.onClosed`：退役 / 删除 / 过户离开）：
 	 * 它写下的条目到此为止。**这是 `dispose()` 之外唯一会删条目的地方**。
 	 *
 	 * 判据是「写者死了」，不是「读的那一屏现在看不到它」：只有内核知道会话真的结束（那是事件，

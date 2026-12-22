@@ -96,13 +96,9 @@ export function useSessionMenu({
 				if (entry.id === "host:conv-rename")
 					return target.kind === "running" || target.kind === "history" ? entry : { ...entry, hidden: true };
 				if (entry.id === "host:conv-takeover") {
-					const isScheduler = Boolean(target.pseudo && target.owner?.startsWith("scheduler:"));
-					const isShared = elsewhere.some(
-						(w) => w.owner === target.owner && w.convId === takeId && w.independent === false,
-					);
-					return isElsewhere && takeId && target.owner && !isScheduler && !isShared
-						? entry
-						: { ...entry, hidden: true };
+					const isScheduler = Boolean(target.owner?.startsWith("scheduler:"));
+					// 过户已退化为轻量控制权交接：任何别处托管的对话都可交接（不迁移会话）。
+					return isElsewhere && takeId && target.owner && !isScheduler ? entry : { ...entry, hidden: true };
 				}
 				if (isElsewhere && entry.id === "host:conv-dismiss-subagents") return { ...entry, hidden: true };
 				if (entry.id === "host:conv-dismiss-subagents")

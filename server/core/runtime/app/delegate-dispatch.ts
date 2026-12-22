@@ -91,8 +91,8 @@ export async function dispatchToDelegate(host: DelegateDispatchHost, text: strin
 				host.transport.send({
 					type: "notice",
 					level: "error",
-					text: `审查者模式：无法创建执行对话（${msg}）。请关闭审查者模式，或先释放一些对话名额。`,
-					textEn: `Reviewer mode: could not create the executor conversation (${msg}). Turn reviewer mode off, or free up some conversation slots first.`,
+					text: `审查者模式：无法创建执行对话（${msg}）。请关闭审查者模式后重试。`,
+					textEn: `Reviewer mode: could not create the executor conversation (${msg}). Turn reviewer mode off and try again.`,
 				});
 				host.publisher.request();
 			}

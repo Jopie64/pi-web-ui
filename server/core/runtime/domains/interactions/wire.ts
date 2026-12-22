@@ -95,6 +95,8 @@ export function createApprovalWaiter(input: {
 	nextId?: () => string;
 	/** 服务端内部拒绝理由（中止 / 通道关闭 / 重复 id）的语言；缺省按中文（旧行为）。 */
 	lang?: () => string;
+	/** 待批集合变化（新增 / 结算）：让快照与多端共享视图同步刷新。 */
+	onChanged?: () => void;
 }): ApprovalWaiter {
 	const { inbox, transport } = input;
 	const lang = input.lang ?? (() => "zh");
@@ -121,6 +123,9 @@ export function createApprovalWaiter(input: {
 			}
 		}
 		inbox.settle("approval", id, result);
+		try {
+			input.onChanged?.();
+		} catch {}
 		return true;
 	};
 
@@ -168,6 +173,9 @@ export function createApprovalWaiter(input: {
 			} catch {
 				settleEntry(id, { decision: "deny", reason: pick(lang(), SEND_FAILED_ZH, SEND_FAILED_EN) });
 			}
+			try {
+				input.onChanged?.();
+			} catch {}
 			return promise;
 		},
 

@@ -196,7 +196,6 @@ export const ENV_SPECS: readonly EnvSpec[] = [
 	{ name: "KEEL_LOCALE", scope: "public" },
 	{ name: "KEEL_LOCALE_BASE_URL", scope: "public" },
 	{ name: "KEEL_MANAGED", scope: "public" },
-	{ name: "KEEL_MAX_OPEN_CONVERSATIONS", scope: "public" },
 	{ name: "KEEL_MAX_SUBAGENTS", scope: "public" },
 	{ name: "KEEL_OFFLINE_ROWS_TTL_MS", scope: "public" },
 	{ name: "KEEL_PATH_CAPTURE", scope: "public" },

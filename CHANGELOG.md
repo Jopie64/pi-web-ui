@@ -12,13 +12,21 @@
 
 ### Added
 
+- **通用对话投递编排层（`ConversationDeliveryRouter`）**：渠道插件（QQ / 飞书 / 企微 / 钉钉 / Telegram…）不再各自维护 `pendingRuns` / `sessionRoutes` / 早到事件状态机。宿主在 `host.chat({ delivery })` 起轮瞬间把会话（`sessionFile` / `conversationId` / `runId`）绑定到渠道目标，统一产出 `progress`（心跳 / 工具摘要 / 节流增量）、`interaction`（`ask_user_question` / 工具审批）与 `result`（终稿 + `stopReason` / `errorMessage`）信封，按 `pluginId + channel` 下接现有 `DeliveryQueue`（退避 / 幂等 / 死信）。QQ 插件作为首个试点已迁移。
+- **多端共享会话 + 输入控制权租约（取代「会话过户」）**：对话始终留在服务端宿主运行态（不再被浏览器「过户」搬走），任何端（网页 / 渠道插件…）都可随时附着为共享视图：实时看快照与流式输出、直接发送 / 排队 / 抢占 / 中止、作答问卷与工具审批、删除/编辑重问/切换会话模型；同一时刻只有一个活跃运行与输入控制端（`Conversation.controller`，随本轮开始颁发、`endTurn` 自动释放）。侧栏「别处」行点击即打开可写共享视图；`take_over_conversation` 退化为轻量控制权交接（附着 + 抢占当前轮，不动所有权）；`switch_session` 命中别处持有的转录时也附着共享视图而不是迁移或拒开。pi 与通用引擎（claude / codex / agy / opencode / dsh / durable / keel）都走同一模型：通用引擎的共享视图由 `SharedSeatViews` 实现，宿主非活动对话同样实时刷新，观众输入路由回宿主目标对话，模型 / 思考档位等席位级设置或不支持的项回提示而不是静默误操作。
 - **插件列表每个插件可单独「检查更新」**：设置 → 插件 → 安装的插件，每行（以及展开后的概览）多一个检查按钮，只查这一个插件（协议 `check_plugin_updates` 新增可选 `id`），结果并进当前列表；单个插件检查不再重跑全部插件。
 
 ### Fixed
 
+- **QQ 群聊里 @ 机器人没反应**：QQ 开放平台把群消息拆成两个事件——`GROUP_AT_MESSAGE_CREATE`（只在 @ 机器人时推送，且 `content` 已剥掉 @ 前缀）与 `GROUP_MESSAGE_CREATE`（开启「接收群内全部消息」后的全量事件）。旧代码只订阅前者，还拿 `content` 里有没有 `<@!botId>` 做 `requireMention` 判断（永远为假，等于把群 @ 全丢）；全量模式下群内 @ 走 `GROUP_MESSAGE_CREATE`，完全没被处理——私聊正常、群里 @ 毫无反应且入站账本没有任何记录。现在两个事件都接：@ 事件按平台语义直接认定被 @；全量事件按 `mentions` 列表判断是否 @ 我（`requireMention=false` 时全部进回合），同一消息 id 的两种事件共用一个入站幂等键；群发送者身份取 `author.member_openid`，白名单按任一场景 openid 命中放行，`allowAllSenders=true` 真正表示允许所有人（不再被遗留白名单反压）；网关关闭码与未处理事件类型补上日志；QQ 插件版本 0.6.7 → 0.6.8（manifest / catalog / index.mjs）。
+- **QQ 设置面板「保存配置」只认模型区那个按钮**：以前面板里有两个「保存配置」（模型区一个、页脚一个），各自拼一份 config 提交，页脚那份漏了模型 / 思考强度 / 遥控器模式——改完模型点页脚保存，等于把旧值写回服务器。现在面板只有一条保存路径：整张表单（含模型、思考强度、遥控器模式）读成一份完整 config，由页脚「保存配置」一次提交；模型区的重复按钮删掉，「恢复默认」只清空表单字段、随保存一起落盘。QQ 插件版本 0.6.6 → 0.6.7（manifest / catalog / index.mjs）。
 - **「检查更新」经常失败 / 很慢**：插件更新检查以前对每个插件串行做两轮网络请求（GitHub 清单 6s 超时 + `git ls-remote` 15s 超时），而 npm 包里只带 `plugins/catalog.json`、不带各插件 `manifest.json`，于是内置插件的「最新版」只能靠网络拿——超时就直接显示「检查更新失败」。现在：① 随包 `catalog.json` 的版本作为本地基线（断网/超时也有结论，不再报错）；② 版本号能定结论时跳过 `git ls-remote`；③ 同一仓库的多个插件共用一次 `ls-remote`；④ 插件间并发 4；⑤ 更新中心里 npm 侧与插件侧互不连坐（一边抛错不抹掉另一边的结果），插件检查无论成败都回一帧 `plugin_updates`（前端「检查中」不再卡住）。
 - **QQ 等渠道插件把失败的回合回成「✅ 任务已完成（无文本输出）」**：`run_end` 运行事件以前不带这一轮的结局，失败轮（例如模型 403）正文为空，在插件眼里和「正常完成但没正文」一模一样。现在 pi 与 universal 两个引擎共用同一份结局判定（`lastAssistantOutcome`：只看最后一条 assistant 的 `stopReason` / `errorMessage`，中止另报），`run_end` 带上 `stopReason` / `errorMessage` / `isError`；QQ 插件照实回「❌ 任务执行失败：<原因>」/「⏹️ 任务已停止。」，只有真的正常结束又没正文才回「任务已完成（无文本输出）」。
 - **渠道插件的会话级模型选择不再改掉网页端该项目的模型**：`chatFromPlugin` 套 `req.model` 走 `setModel(id, { remember: false })`——插件的模型是会话级选择，以前会写进项目记忆（全局共享），网页端选的模型与 QQ / 微信的模型互相覆盖，看起来就是「模型选择记不住」；同时 `ensure()` 现在等项目记忆恢复落定后才返回（`onOpened` 可返回 Promise），不再与调用方的显式模型抢写同一格；模型没真的套上时 `chatFromPlugin` 直接报错（以前 `setModel` 把错误发成插件运行时看不见的 notice，静默滑回旧模型）；QQ 插件的 `/model default`、`/thinking default` 清掉后补上落盘。
+
+### Removed
+
+- **打开 / 运行中对话数量上限与驻留统计**：移除 `MAX_OPEN_CONVERSATIONS` / `KEEL_MAX_OPEN_CONVERSATIONS`、`server/core/runtime/domains/sessions/slots.ts`、驻留名额统计、LRU 自动收起、`maxOpenConversations` 服务端配置与相关提示；打开、切换、恢复历史会话永不受数量限制，也不再统计对话数（子代理只由既有 `KEEL_MAX_SUBAGENTS` 管）。
 
 ## [0.135.0] - 2026-12-16
 
@@ -271,7 +279,7 @@
 
 - **OpenCode & DSH ACP 驱动与通用计划面板**：新增 `opencode`、`dsh` ACP 驱动（`server/universal/drivers/opencode-acp-driver.ts`、`dsh-acp-driver.ts`）；ACP `plan` / `plan_update` / `plan_removed` 与 Markdown 计划内容同步映射到统一 `PlanStep` 模型，前端 `PlanBoard` 支持步骤清单与 Markdown 计划视图及对应样式。
 - **Claude 原生子代理只读子会话（#1071）**：将 Claude 原生子代理事件映射为只读子会话并同步到侧栏与消息流。
-- **打开对话上限 LRU 槽位与更新检查服务**：`packages/keel/src/domains/sessions/slots.ts` 为打开对话数引入 LRU 回收槽位与超限提示；新增 `server/update-service.ts` 统一更新检查调度；桌面端 `mac-updater.ts` 与 `desktop-release.yml` 支持按壳变更检测与通道同步。
+- **更新检查服务**：新增 `server/update-service.ts` 统一更新检查调度；桌面端 `mac-updater.ts` 与 `desktop-release.yml` 支持按壳变更检测与通道同步。
 - **UI 端到端套件重写**：用 8 条真实浏览器旅程（`tests/e2e-ui/run.mjs`）替换旧的 smoke/E2E 套件，并将红线守卫下沉到单元测试。
 
 ### Changed
@@ -484,7 +492,7 @@
 
 - **版本化存储不再把「认不出」当「空库」写回**：新增 `server/versioned-doc.ts` 作为「读−校验−写」唯一出口，四态判据（不存在／认识／完好但版本或形状不认识／读不出）写死在同一个 handle 里 —— 完好但认不出的文件原地保留并拒写，写入被拒抛 `StorageBlockedError` 并回成失败回执，解析不了的文件改名 `.corrupt-<ts>` 留存一次后按空库继续；被挡住的存储统一进 `/api/health.storage`。已迁移 SSH 主机配置（`global-hosts.json`，此前版本不认识会清空全部主机与密封口令）、插件投递账本（此前清空幂等记录会导致历史消息重复投递并真实重跑 agent）、设备任务公平调度状态（此前归零会让热房间饿死冷房间）、Hub 分区日志（此前把认不出的行当坏行重写掉，导致已删记录复活）与会话转录（此前无人读 `header.version`，会往看不懂的转录里追加）（守卫：`tests/unit/versioned-doc-single-source.test.ts`、`tests/unit/versioned-doc.test.ts`，#982）。
 
-- **定时任务不再把报告投进「同项目最活跃的另一条对话」**：唤醒链路把「暂时投不进去」当成「目标没了」，于是改投同项目最活跃对话并**写回任务绑定**——触发条件可以是几秒的上下文压缩窗口、会话退役换绑、服务重启，或打开对话数超上限时的 LRU 收起（`makeRoomForConversation` 会把老对话从内存收走，转录还在盘上）；周期任务从此汇报到别人的对话，回落也失败时绑定被清空、永久转无头。现在寻址只认转录文件（`sessionFile`）：有持有者就投给它，没有就按转录**恢复**一份后台持有方再投，真不行才转后台执行且**绑定一字不改**；已删除「同项目最活跃」回落、`trySteerScheduler` 那道把「门关着」当失败的并行门，以及把运行时 `c<N>`（每客户端各自的序号，跨客户端会重号）当身份用的找法；失败原因不再被吞掉（原先只报笼统的「原对话不在」）。投递策略从 `server/index.ts` 的执行器闭包里搬到 `server/scheduler-delivery.ts`，可单测（守卫：`tests/unit/delivery-gate-single-source.test.ts`、`tests/unit/scheduler-wake-delivery.test.ts`、`tests/unit/scheduler-wake-addressing.test.ts`，#959）。
+- **定时任务不再把报告投进「同项目最活跃的另一条对话」**：唤醒链路把「暂时投不进去」当成「目标没了」，于是改投同项目最活跃对话并**写回任务绑定**——触发条件可以是几秒的上下文压缩窗口、会话退役换绑、服务重启；周期任务从此汇报到别人的对话，回落也失败时绑定被清空、永久转无头。现在寻址只认转录文件（`sessionFile`）：有持有者就投给它，没有就按转录**恢复**一份后台持有方再投，真不行才转后台执行且**绑定一字不改**；已删除「同项目最活跃」回落、`trySteerScheduler` 那道把「门关着」当失败的并行门，以及把运行时 `c<N>`（每客户端各自的序号，跨客户端会重号）当身份用的找法；失败原因不再被吞掉（原先只报笼统的「原对话不在」）。投递策略从 `server/index.ts` 的执行器闭包里搬到 `server/scheduler-delivery.ts`，可单测（守卫：`tests/unit/delivery-gate-single-source.test.ts`、`tests/unit/scheduler-wake-delivery.test.ts`、`tests/unit/scheduler-wake-addressing.test.ts`，#959）。
 
 - **远程工作区 `read` 不再把图片当文本回传，也不再为读几行把整个文件传回内存**：SDK 的 `ReadOperations` 里 `detectImageMimeType` / `createReadStream` 都是**可选项**，`createRemoteSdkOperations()` 只实现了 `readFile` / `access` —— `?` 天然绕过 TS 的赋值检查，SDK 于是退回默认行为：PNG/JPEG 被按 UTF-8 解码成 `\x89PNG` 乱码，文本 `read` 则把整份文件 SFTP 下载后 `Buffer.concat` 进服务端堆（远端 1 GB 日志能把进程打爆）。现在三件事一起收口：①**图片判据**先看扩展名（与 UI 的 `previewKind` 同口径，命名清楚的图片零额外往返），只有无扩展名的构建产物才读 `IMAGE_SNIFF_BYTES`（4100，与 SDK 本地探测对齐）字节头按魔数判，0 字节或读不出返回 `null` 而不是把异常扔给 SDK；②**补上 `createReadStream`** 复用 `sftpCreateReadStream`，分行/截断/`offset` 仍由 SDK 负责，`signal` abort 即刻销毁 SFTP 流；③**契约锚点**：每组 ops 加 `satisfies <SDK Ops 类型>`，并新增 `tests/unit/remote-ops-contract.test.ts`（`Record<keyof Required<XxxOperations>, true>` 字面量 + 运行时键比对）—— 上游任何成员变更（含可选项）都会编译失败，逼桥接层做显式决定而不是静默降级。顺带：`setGlobalRemoteSshService()` 接受 `null`（测试不必再 `as never`）、`sftpCreateReadStream()` 返回类型收窄到 `Readable`、图片 MIME 表与嗅探字节数单源到 `server/text-sniff.ts`（`imageMimeOfExt` / `IMAGE_SNIFF_BYTES`）。已知取舍：文件名撒谎（`foo.png` 里装文本）时远程按扩展名、本地按内容，两处行为不同（守卫：`tests/unit/remote-ops-contract.test.ts`、`tests/unit/remote-workspace.test.ts`、`tests/unit/text-sniff.test.ts`，文档 `docs/archive/architecture-remote-workspace.md`）。
 
@@ -821,7 +829,7 @@
 - **Docker 与定时任务**：修复容器启动路径、随包资源和数据目录权限；修复下次触发时间过期、执行重叠及长任务影响其他排期，后台任务超时后中止对应会话。
 - **问卷与 Claude Code**：修复重连或会话过户后的问卷答复失效、重复弹出，以及部分工具事件遗漏或重复展示；选择官方模型时不再注入应用内第三方服务凭据。
 - **插件 SDK**：拆分服务端、浏览器和测试入口，修复浏览器加载 Node 依赖导致插件视图空白；已有插件可运行 pi-web-ui plugin upgrade-sdk 更新。
-- **历史加载与分发卫生**：修复历史预览切换完整会话时重复挂载与闪烁、浏览历史挤占运行名额，以及清理过期客户端时丢失最近项目的问题；脱敏公开文档中的主机地址，排除 dist 根目录临时文件及已删除源码的旧编译文件进入 npm 包。
+- **历史加载与分发卫生**：修复历史预览切换完整会话时重复挂载与闪烁，以及清理过期客户端时丢失最近项目的问题；脱敏公开文档中的主机地址，排除 dist 根目录临时文件及已删除源码的旧编译文件进入 npm 包。
 
 ### Changed
 
@@ -1562,7 +1570,7 @@
 
 - **任务计划跨会话隔离防串台** —— `PlanManager` 架构重构：按持久化 `sessionId` 独立落盘至 `<dataDir>/plans.json`，而运行时按 `conversationId` 存入只活在进程内存的临时缓存，启动与载入时严格过滤易变短 ID（`c\d+`），绑定新会话时主动清理旧内存缓存，杜绝服务重启或短 ID 复用导致新会话被上一会话的任务串台附体。回归：`plan-state.test.ts`。
 - **工具契约与运行时脱节修复（#462、#537）** —— 落地三处未对齐的契约细节：`eval` 将 `python` 别名统一归一为 `py`，非法语言显式抛错提示候选；`patch` 真正接入 schema 声明的 `timeout`（1-300s）超时控制并通过 Promise.race 竞速；`bash` 的 `head`/`tail` 参数严密钳制在 schema 上限 5000 以内，防止异常大数冲垮工具结果缓冲与转录。
-- **目标模式 `stopDelegated` 串行化与时序窗口（#464、#536）** —— `stopDelegated` 改为按会话串行化队列执行，`setGoal`/`clearGoal`/`stopAllGoals` 增加 `await` 落定，解决满员边缘重设目标时旧执行者尚未完全移出、同步名额检查误报「名额已满」的问题。
+- **目标模式 `stopDelegated` 串行化与时序窗口（#464、#536）** —— `stopDelegated` 改为按会话串行化队列执行，`setGoal`/`clearGoal`/`stopAllGoals` 增加 `await` 落定，解决重设目标时旧执行者尚未完全移出的竞态问题。
 
 ### Changed
 
@@ -1776,7 +1784,7 @@
 
 ### Added
 
-- **临时对话（🎭 无痕会话，issue #285）** — 顶栏「新对话」旁新增 **🎭 临时对话** 按钮：新开的对话**只活在内存里**（`SessionManager.inMemory`，不落盘、不进历史会话列表、不计入每项目 8 个的持久对话名额），关闭即销毁，用来跑连通性探测、随手一问、或临时分析不想留档的敏感内容。临时对话在左栏「运行的对话」里带紫色「临时」徽标，对话流顶部常驻一条提示条（🎭 当前为临时对话…）并附「💾 保存为正式对话」按钮 —— 这就是**一键转正**：点一下即把内存里的全部消息落盘成 `.jsonl`、清掉临时标记、登记进历史（对话 id 与内容原地保留，不丢上下文）；不想点按钮也可以右键该行选同一动作。转正后与普通对话完全一致（可继续、可派生分支、可被 AI 按 path 读）。DSH 引擎不提供该入口（其 `newChat` 无 inMemory 分流，画出来只会得到普通持久对话）。回归：`tests/ephemeral-chat-test.mjs`（含「普通新对话确实落盘」的对照组）。
+- **临时对话（🎭 无痕会话，issue #285）** — 顶栏「新对话」旁新增 **🎭 临时对话** 按钮：新开的对话**只活在内存里**（`SessionManager.inMemory`，不落盘、不进历史会话列表），关闭即销毁，用来跑连通性探测、随手一问、或临时分析不想留档的敏感内容。临时对话在左栏「运行的对话」里带紫色「临时」徽标，对话流顶部常驻一条提示条（🎭 当前为临时对话…）并附「💾 保存为正式对话」按钮 —— 这就是**一键转正**：点一下即把内存里的全部消息落盘成 `.jsonl`、清掉临时标记、登记进历史（对话 id 与内容原地保留，不丢上下文）；不想点按钮也可以右键该行选同一动作。转正后与普通对话完全一致（可继续、可派生分支、可被 AI 按 path 读）。DSH 引擎不提供该入口（其 `newChat` 无 inMemory 分流，画出来只会得到普通持久对话）。回归：`tests/ephemeral-chat-test.mjs`（含「普通新对话确实落盘」的对照组）。
 
 - **审批规则可自定义（规则引擎 + 设置面板管理）** — 支持在设置面板「审批规则」页自由添加、编辑、启用/停用、排序和删除审批拦截规则，规则持久化于全局 `<dataDir>/approval-rules.json`（对所有会话实时生效）。支持多工具匹配（bash / write / edit / edit_soft / 通配 *）、多字段检测（命令 command / 路径 path / 完整参数 JSON params）以及五种匹配模式（正则 regex / 通配符 glob / 包含 contains / 前缀 prefix / 工作区外写入 outside_workspace）；命中动作支持「需审批」(ask)、「直接拒绝」(deny，向模型报错且不弹窗) 与「免审放行」(allow，白名单直接执行)。内置高危规则（rm -rf / 破坏性 git / 格式化 / chmod / 敏感文件 / 越界写入等）均转化为可自定义规则，可独立停用、修改动作或一键恢复默认。
 - **审批不再一次次弹（三档放行）** — 人机协同审批弹窗现在有三条「别再问我」的路：① **全局关**（设置 →「工具」页的「工具执行审批」总开关，默认开）——关掉后一切审批都不弹（内置高危检测直接放行，插件 pre guard 的 `ask` 也按放行处理）；② 弹窗里的「**本对话全部允许**」——本对话后续高危操作都不再询问；③ 弹窗里的「**本对话允许同类**」——只对同一规则档位生效（`rm -rf` 类删除 / 破坏性 git / 磁盘写入 / 危险 chmod / 写入系统目录 / 敏感文件 `.env`·SSH·shell 配置 / 工作区外写入 / 每个插件各自一档），弹窗里会写明本次命中的档位。记住后同对话内已被覆盖的其它待审批项一并放行；撤销入口在设置 →「工具」页（列出当前对话已记住的放行，逐条「撤销」）。策略**只存内存**且跟对话走（手动过户一起搬），重启服务或新对话即恢复询问；全局开关被关掉时挂着的弹窗也自动放行，不让人对着窗口干等。
@@ -2323,7 +2331,7 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 
 - **正在聊的那条对话不再从左栏「运行的对话」里消失**（issue #140）—— 原来新对话只有「被换到后台且仍在流式输出」时才入列，于是你在当前对话里发消息时，左栏里根本没有它；只开一条对话时连「运行的对话」这个标题都不渲染，观感像是对话丢了。现在**当前对话一旦有内容**（有消息、或已被首条提示词命名）就立刻出现在列表里（还在流式输出时也会亮起绿点），行上标「当前」、点击是安全的空动作。
   - **空白新对话仍然不入列**（连点「新建对话」不会堆出一排空条目），历史对话列表也不受影响。
-  - 这是**纯展示口径**：`listed` 的语义，以及「被挤出后台时是保留还是释放 runtime」「每项目 8 个上限」这些规则完全没变（换走时该释放的仍然释放）；列表里当前对话那一行的 ✕ 按同一口径判定，真能移出（不再静默无反应）。
+  - 这是**纯展示口径**：`listed` 的语义，以及「被挤出后台时是保留还是释放 runtime」这些规则完全没变（换走时该释放的仍然释放）；列表里当前对话那一行的 ✕ 按同一口径判定，真能移出（不再静默无反应）。
   - 回归：`tests/unit/…` 无（口径在服务端），零 token 协议测试 `tests/running-list-test.mjs`（空白不入列 / 流式中入列 / 跑完留住 / 当前行 ✕ 可移出 / 后台运行语义不变），真浏览器 `tests/panel-layout-test.mjs`（区标题、「当前」副标签、流式绿点、只有一行）。DSH 引擎同口径一并改了（共用同一套左栏与 wire 协议）。
 
 - **切项目时左栏不再闪一下项目名**（#140 那个改动的回归）—— 切项目会自动切到该项目的对话；如果切过去时那个项目只有一条对话（就是这条当前对话），列表里只有一组，它顶上原来会闪出一行项目名再消失（实测约 8ms 一帧）。原因是两个信号不同时到达：`conversations` 推送先到（activeId 已是新项目的对话），带新 `cwd` 的快照后到，只按 `cwd` 分组的那一帧就把当前项目当成了「别的项目」。

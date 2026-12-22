@@ -175,8 +175,13 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	 * 是唯一实现，`dispatch-handlers` 只把它转成 `TurnsEditDeps.cancelDiscarded`。
 	 */
 	cancelDiscardedSchedules?(input: import("../domains/turns/index.js").CancelDiscardedInput): Promise<void>;
-	/** 别处开着且没在跑 → 把那条对话过户到本客户端（跨客户端单一写者）。 */
-	takeOverElsewhere?(owner: { clientId: string; conversationId: string }): Promise<boolean>;
+	/** 别处开着 → 把本客户端附着为共享可写视图（不迁移对话所有权）。 */
+	attachSharedConversation?(owner: {
+		clientId: string;
+		conversationId: string;
+		title: string;
+		isStreaming: boolean;
+	}): Promise<boolean>;
 	findRuntime?: (clientId: string) => ClientRuntime | undefined;
 	/** 跨引擎子代理挂靠的父对话判定（宿主缓存）：事实投影据此固定父行。 */
 	hasExternalSubagentChild?: (conversationId: string) => boolean;
@@ -230,7 +235,7 @@ export interface DispatchRuntime {
 	currentWorktreeInfo(): WorktreeInfo | null;
 	setWorktreeInfo(info: WorktreeInfo | null): void;
 	/** 唯一喂轮出口（目标运行交接与 `prompt` handler 共用）。 */
-	feedTurn(input: string | TurnInput, queue?: boolean): Promise<void>;
+	feedTurn(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<void>;
 	removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string): Promise<void>;
 	/** 压缩门开后重投留队输入；返回是否真的排空了一条。 */
 	drainParkedPrompts(conversationId: string): Promise<boolean>;

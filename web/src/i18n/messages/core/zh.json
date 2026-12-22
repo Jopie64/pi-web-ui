@@ -379,8 +379,8 @@
 	"schedulerViewTip": "点击直接查看此定时任务的实时对话",
 	"elsewhereTip": "在其他标签页 / 设备上打开的对话（运行中或已结束未关闭，右键可过户到本页查看）",
 	"elsewhereActions": "操作（过户到本页 / 复制 id…）",
-	"takeoverConversation": "过户到当前页面",
-	"takeoverConfirm": "确认过户到当前页面？",
+	"takeoverConversation": "接管控制权（不迁移会话）",
+	"takeoverConfirm": "确认接管控制权？",
 	"takeoverHasQuestion": "有问卷等答复，点击直接作答",
 	"waitingQuestionBadge": "有问卷等答复，点击查看",
 	"tabRunning": "运行中",
@@ -4282,5 +4282,7 @@
 	"conversationImport.pasting": "导入中…",
 	"conversationImport.pickFile": "选择文件…",
 	"exportDownload": "下载为 Markdown",
-	"conversationImport.overwritten": "覆盖 {{count}} 条"
+	"conversationImport.overwritten": "覆盖 {{count}} 条",
+	"channelConversationViewTip": "点击打开此渠道对话（多端共享，可直接继续聊）",
+	"sharedConversationViewTip": "点击打开共享会话（可直接查看并继续聊，不会迁移所有权）"
 }

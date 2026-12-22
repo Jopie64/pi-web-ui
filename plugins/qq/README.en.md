@@ -10,7 +10,7 @@
 - 🤖 **QQBot official WebSocket outbound long connection with duplex conversation**: built on the Tencent official open platform QQBot Gateway protocol, the client initiates the long connection itself — **zero public IP, no domain filing, no reverse proxy, no inbound ports opened**, ready to use on a LAN or a personal machine!
 - 📦 **Structure-aware Markdown chunking**: against QQ message length limits, uses a smart chunking algorithm similar to `dsh-im`, keeping code blocks (\`\`\`) auto-closed and syntax highlighting intact.
 - ⚡ **Slash shortcuts**: `/help`, `/clear` or `/new` (clear context and start a fresh conversation), `/status` (bot online metrics), `/abort` (same as `/stop`, `/8`; aborts the task at the current destination and says so explicitly on failure).
-- 🛡️ **Whitelist access control**: configure whitelists of QQ OpenID / user IDs allowed to converse; unauthorized users get a friendly refusal, so strangers cannot abuse the bot.
+- 🛡️ **Whitelist access control**: configure whitelists of QQ OpenID / user IDs allowed to converse (either the C2C `user_openid` or the group `member_openid` matches); unauthorized users get a friendly refusal, so strangers cannot abuse the bot, and “Allow every sender” is never overridden by a stale allow-list.
 - 💬 **Passive message replies and multi-target support**: QQ channel sub-channels (@bot), QQ group chats (@bot), and direct friend messages, automatically linking `msg_id` passive replies.
 - 🛠️ **AI tool**: registers a `qq` tool with the AI assistant, so the AI can push messages and notifications to QQ channels on its own.
 - 🖼️ **Rich media in both directions (image/voice/video/file)**:
@@ -61,11 +61,11 @@ The QR code is rendered locally by the host and the binding URL only goes to mob
 
 The plugin only decides what to do with a message; whether it arrives at all is a QQ-side permission:
 
-- **Answer only @-mentions in groups**: QQ's default. Keep “In groups, reply only when @-mentioned” on.
+- **Answer only @-mentions in groups**: QQ's default. Keep “In groups, reply only when @-mentioned” on. QQ splits group traffic into two events: `GROUP_AT_MESSAGE_CREATE` is pushed only when the bot is @-mentioned (the platform strips the @ prefix from `content`, so the plugin treats the event itself as the mention); with full-message mode enabled every group message arrives as `GROUP_MESSAGE_CREATE`, and the default switch only lets it through when the `mentions` list contains the bot.
 - **Let the AI read the whole group**: open both layers —
   1. In the QQ group: group settings → tap the bot avatar → settings, set “Messages the bot can read” to **all group messages**, and enable “bot may speak in the group proactively”;
-  2. In the plugin: turn off “In groups, reply only when @-mentioned”, otherwise every message is still filtered out.
-     Note: with it off, every group message starts a round — do not use this in busy public groups.
+  2. In the plugin: turn off “In groups, reply only when @-mentioned”, otherwise non-@ `GROUP_MESSAGE_CREATE` messages are still filtered out.
+     Note: with it off, every group message starts a round (an @-mentioned message will not fire twice: both event types share one inbound idempotency key per message id) — do not use this in busy public groups.
 - **Channels**: the bot must be in the channel first, and the sub-channel ID must be filled in the panel or settings; channels accept images only as public http(s) URLs.
 - **Proactive messages**: past the passive-reply window the plugin falls back to proactive messages, subject to the platform's proactive quota (delivery results show in the panel status).
 

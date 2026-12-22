@@ -29,6 +29,8 @@ import { caretVisualLineFlags } from "../caret-visual-line";
 import { isRasterImage } from "../image-paste";
 import { collectClipboardFiles } from "../clipboard-files";
 import { loadPromptHistory } from "../prompt-history";
+import { fromDraftAttachments, toDraftAttachments, type DraftAttachmentRef } from "../composer-draft";
+import { restoreComposerAttachments } from "../composer-bridge";
 import { detectTouchFirstDevice } from "../touch-device";
 import { resolveEnterAction, useEffectiveSendKey } from "../composer-keys";
 import { resolveBackspaceMention } from "../chat-input-backspace";
@@ -192,6 +194,7 @@ export const ChatInput = memo(function ChatInput({
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const historyIndexRef = useRef(-1);
 	const draftRef = useRef("");
+	const draftAttachmentsRef = useRef<DraftAttachmentRef[]>([]);
 	const [groupPlanOnly, setGroupPlanOnly] = useState(false);
 	const lastRecallSeqRef = useRef(0);
 	const selectedGroupDevices = useRef(new Set<string>());
@@ -324,6 +327,7 @@ export const ChatInput = memo(function ChatInput({
 		noteComposerEdit(next);
 		historyIndexRef.current = -1;
 		draftRef.current = "";
+		draftAttachmentsRef.current = [];
 		requestAnimationFrame(() => {
 			const ta = taRef.current;
 			if (!ta) return;
@@ -764,49 +768,41 @@ export const ChatInput = memo(function ChatInput({
 			const history = loadPromptHistory();
 			if (history.length === 0) return;
 			e.preventDefault();
+			const applyHistoryState = (nextText: string, nextAttachments?: DraftAttachmentRef[]) => {
+				setText(nextText);
+				restoreComposerAttachments(fromDraftAttachments(nextAttachments));
+				updateCompletions(nextText);
+				requestAnimationFrame(() => {
+					const el = taRef.current;
+					if (el) el.selectionStart = el.selectionEnd = nextText.length;
+				});
+			};
 			if (isUp) {
 				if (historyIndexRef.current === -1) {
 					draftRef.current = text;
+					draftAttachmentsRef.current = toDraftAttachments(attachments);
 					const idx = history.length - 1;
 					historyIndexRef.current = idx;
 					const next = history[idx];
-					setText(next);
-					updateCompletions(next);
-					requestAnimationFrame(() => {
-						const el = taRef.current;
-						if (el) el.selectionStart = el.selectionEnd = next.length;
-					});
+					applyHistoryState(next.text, next.attachments);
 				} else if (historyIndexRef.current > 0) {
 					const idx = historyIndexRef.current - 1;
 					historyIndexRef.current = idx;
 					const next = history[idx];
-					setText(next);
-					updateCompletions(next);
-					requestAnimationFrame(() => {
-						const el = taRef.current;
-						if (el) el.selectionStart = el.selectionEnd = next.length;
-					});
+					applyHistoryState(next.text, next.attachments);
 				}
 			} else {
 				const idx = historyIndexRef.current + 1;
 				if (idx < history.length) {
 					historyIndexRef.current = idx;
 					const next = history[idx];
-					setText(next);
-					updateCompletions(next);
-					requestAnimationFrame(() => {
-						const el = taRef.current;
-						if (el) el.selectionStart = el.selectionEnd = next.length;
-					});
+					applyHistoryState(next.text, next.attachments);
 				} else {
 					historyIndexRef.current = -1;
 					const draft = draftRef.current;
-					setText(draft);
-					updateCompletions(draft);
-					requestAnimationFrame(() => {
-						const el = taRef.current;
-						if (el) el.selectionStart = el.selectionEnd = draft.length;
-					});
+					const draftAtts = draftAttachmentsRef.current;
+					draftAttachmentsRef.current = [];
+					applyHistoryState(draft, draftAtts);
 				}
 			}
 			return;
@@ -814,8 +810,11 @@ export const ChatInput = memo(function ChatInput({
 		if (e.key === "Escape" && historyIndexRef.current !== -1) {
 			e.preventDefault();
 			const draft = draftRef.current;
+			const draftAtts = draftAttachmentsRef.current;
 			historyIndexRef.current = -1;
+			draftAttachmentsRef.current = [];
 			setText(draft);
+			restoreComposerAttachments(fromDraftAttachments(draftAtts));
 			updateCompletions(draft);
 			requestAnimationFrame(() => {
 				const el = taRef.current;

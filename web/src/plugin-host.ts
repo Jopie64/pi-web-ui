@@ -594,14 +594,14 @@ export function createPluginHostApi(deps: PluginHostDeps): PluginHostApi {
 				const before = deps.getConversationId() ?? "";
 				if (info.kind === "elsewhere" && info.owner) {
 					const target = info.conversationId ?? info.id;
-					// 别处开启的对话一律「接手打开」（只读共享视图本仓没有实现）：接手后本页就是它的发送方。
-					// 撞号时服务端会给它重新编号，所以等「id 命中或活动对话换了」而不是死等原 id。
-					deps.send({ type: "take_over_conversation", owner: info.owner, id: target });
+					// 多端共享：附着为可写共享视图（不迁移对话所有权）；旧引擎不支持时服务端会自动退回接管。
+					deps.send({ type: "open_shared_conversation", owner: info.owner, id: target, readOnly: false });
 					const switched = await waitFor(() => {
+						if (deps.getConversationOwner?.() === info.owner) return true;
 						const current = deps.getConversationId() ?? "";
 						return current === target || (current !== "" && current !== before);
 					});
-					if (!switched) return { ok: false, error: `打开并接入会话超时：${info.title}` };
+					if (!switched) return { ok: false, error: `打开共享会话超时：${info.title}` };
 					return { ok: true, sessionId: deps.getConversationId() ?? undefined };
 				}
 				if (info.kind === "running") deps.send({ type: "switch_conversation", id: info.id });

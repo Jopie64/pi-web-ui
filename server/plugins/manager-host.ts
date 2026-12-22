@@ -127,6 +127,9 @@ export function createManagerHost(manager: HostManager, state: PluginManagerStat
 		get chatProvider() {
 			return manager.chatProvider;
 		},
+		get newChatProvider() {
+			return manager.newChatProvider;
+		},
 		get workItemsProvider() {
 			return manager.workItemsProvider;
 		},

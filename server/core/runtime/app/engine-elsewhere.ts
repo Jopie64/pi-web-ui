@@ -94,6 +94,8 @@ export function listExternalRunning(
 
 			const qTitle = hasQ && deps.questionTitleOf ? deps.questionTitleOf(clientId, conv.id) : undefined;
 			const entry: ElsewhereRunning = {
+				engine: "pi",
+				...(conv.meta.channel ? { channel: conv.meta.channel } : {}),
 				title: conv.meta.title,
 				cwd: conv.meta.cwd,
 				isStreaming: streaming,
@@ -223,14 +225,14 @@ export async function checkHeldSessionNotice(
 			? {
 					type: "notice",
 					level: "info",
-					text: `该项目最近的对话「${owner.title}」正在另一处运行，为你停在了新对话 —— 直接打开会造出第二个写者。左栏「运行的对话」里能看到它（标着“另一处”），等它跑完再打开。`,
-					textEn: `The most recent conversation ("${owner.title}") is running in another window, so you landed on a new chat instead — opening it here would create a second writer. It is listed under Running chats (tagged "Elsewhere"); open it after it finishes.`,
+					text: `该项目最近的对话「${owner.title}」正在另一处运行，为你停在了新对话 —— 可在左栏直接点开它（共享视图：看实时进度、排队或接管控制），不会新开写者。`,
+					textEn: `The most recent conversation ("${owner.title}") is running in another window, so you landed on a new chat instead — open it from the sidebar as a shared view (live progress, queue or take control) without creating a second writer.`,
 				}
 			: {
 					type: "notice",
 					level: "info",
-					text: `该项目最近的对话「${owner.title}」在另一处开着（当前空闲），为你停在了空白新对话 —— 可在左栏「运行的对话」里把它过户过来继续看，或从历史对话里打开（只留一处发送消息，否则历史分叉）。`,
-					textEn: `The most recent conversation ("${owner.title}") is still open in another window (currently idle), so you landed on a blank chat instead — take it over from Running chats (tagged "Elsewhere") or reopen it from History (send new messages from only one place, or the history will fork).`,
+					text: `该项目最近的对话「${owner.title}」在另一处开着（当前空闲），为你停在了空白新对话 —— 可在左栏直接点开它（多端共享，可直接继续聊），或从历史对话里打开。`,
+					textEn: `The most recent conversation ("${owner.title}") is still open in another window (currently idle), so you landed on a blank chat instead — open it from Running chats as a shared conversation and keep chatting, or reopen it from History.`,
 				};
 	} catch {
 		return undefined;

@@ -37,6 +37,7 @@ export const STALE_REFUSALS: Record<string, () => unknown> = {
 	"ui.remove": () => {},
 	"ui.arrange": () => {},
 	chat: refused({ ok: false, conversationId: "", clientId: "", error: DISPOSED_REASON }),
+	newChat: refused({ conversationId: "", clientId: "", error: DISPOSED_REASON }),
 	chatWait: refused({ ok: false, error: DISPOSED_REASON }),
 	prompt: refused({ ok: false, error: DISPOSED_REASON }),
 	steer: refused({ ok: false, error: DISPOSED_REASON }),

@@ -1,5 +1,7 @@
 import { DEFAULT_CONV_TITLE } from "../../agent-formatters.js";
+import { normalizeConversationAgentProfile } from "../../agent-profile.js";
 import type { ClientId, ConversationId, SessionFile } from "../../contracts/ids.js";
+import type { ConversationAgentProfile } from "../../contracts/agent-profile.js";
 import type { UiApprovalPolicyState } from "../../../../../shared/protocol.js";
 import { isApprovalPolicyEmpty, type ApprovalPolicy } from "../../tool-approval.js";
 import { acceptsTurns, transition } from "./phase.js";
@@ -22,6 +24,8 @@ export interface ConversationInit {
 	ephemeral?: boolean;
 	botId?: string;
 	botName?: string;
+	/** 会话级智能体档案（提示词 / 工具白名单 / 技能白名单）；归一化由调用方或聚合方法负责。 */
+	agentProfile?: ConversationAgentProfile;
 	readOnly?: boolean;
 }
 
@@ -29,6 +33,12 @@ export interface ConversationInit {
  * 「正在压缩上下文」的门态（#1042）。只由会话事件写（`compaction_start` / `compaction_end`），
  * 读它的人只有两个：投递门与快照里的横幅投影。
  */
+/** 输入控制权租约：当前这一轮由哪个端点发起（null = 空闲，谁都可以发）。 */
+export interface ConversationControl {
+	holder: string;
+	since: number;
+}
+
 export interface ConversationCompaction {
 	reason: string;
 	startedAt: number;
@@ -59,8 +69,11 @@ export class Conversation {
 	private turnTimingState: { startedAt: number; finishedAt?: number } | null = null;
 	/** 本对话的审批策略；空策略归一为 `undefined`，判空只认 `isApprovalPolicyEmpty`。 */
 	private approvalPolicyState: ApprovalPolicy | undefined;
+	/** 输入控制权租约：随本轮开始颁发、随本轮收尾自动释放（同一时刻只有一个输入控制端）。 */
+	private controlState: ConversationControl | null = null;
 
 	constructor(init: ConversationInit) {
+		const normalizedAgentProfile = normalizeConversationAgentProfile(init.agentProfile);
 		this.meta = {
 			id: init.id,
 			clientId: init.clientId,
@@ -75,6 +88,7 @@ export class Conversation {
 			ephemeral: init.ephemeral === true,
 			botId: init.botId,
 			botName: init.botName,
+			...(normalizedAgentProfile ? { agentProfile: normalizedAgentProfile } : {}),
 			readOnly: init.readOnly === true ? true : undefined,
 		};
 	}
@@ -95,6 +109,24 @@ export class Conversation {
 		return this.turnTimingState;
 	}
 
+	/** 当前输入控制权持有人（空闲时为 null）。 */
+	get controller(): ConversationControl | null {
+		return this.controlState;
+	}
+
+	claimControl(holder: string, now = Date.now()): void {
+		const id = String(holder ?? "").trim();
+		if (!id) return;
+		if (this.controlState?.holder === id) return;
+		this.controlState = { holder: id, since: now };
+	}
+
+	releaseControl(holder?: string): void {
+		if (!this.controlState) return;
+		if (holder && this.controlState.holder !== holder) return;
+		this.controlState = null;
+	}
+
 	beginTurn(now: number): void {
 		if (!acceptsTurns(this.phaseState)) throw new ConversationPhaseError(this);
 		this.phaseState = transition(this.phaseState, "running");
@@ -110,6 +142,8 @@ export class Conversation {
 		// **回合收尾不是用户编辑**：这一次是引擎把话说完了。若拿它写 `lastEditedAt`，
 		// 多个对话同时跑时每个回合结束都会把那一行顶到左栏最上面（顺序自己跳）。
 		this.meta.lastActiveAt = now;
+		// 一轮收尾 = 输入锁释放：下一条消息谁先到谁拿。
+		this.controlState = null;
 	}
 
 	/** 退役第一步：立刻不再接新回合（fail-closed），资源释放留给 `finishRetire()`。 */
@@ -166,6 +200,13 @@ export class Conversation {
 	setBot(botId: string, botName?: string): void {
 		this.meta.botId = botId;
 		if (botName) this.meta.botName = botName;
+	}
+
+	/** 会话级档案唯一写口：`undefined` = 清空（回到跟随全局）。 */
+	setAgentProfile(profile?: ConversationAgentProfile): void {
+		const normalized = normalizeConversationAgentProfile(profile);
+		if (normalized) this.meta.agentProfile = normalized;
+		else delete this.meta.agentProfile;
 	}
 
 	setReadOnly(readOnly: boolean): void {

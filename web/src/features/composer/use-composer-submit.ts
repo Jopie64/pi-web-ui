@@ -260,7 +260,7 @@ export function useComposerSubmit({
 				setGoalPlan(false);
 			}
 			if (ok) {
-				if (trimmed) pushPromptHistory(trimmed);
+				if (trimmed || attachments.length > 0) pushPromptHistory(trimmed, attachments);
 				historyIndexRef.current = -1;
 				draftRef.current = "";
 				setText("");
@@ -299,7 +299,7 @@ export function useComposerSubmit({
 				}).catch((err: unknown) => {
 					onNotice("error", err instanceof Error ? err.message : String(err));
 				});
-				pushPromptHistory(trimmed);
+				pushPromptHistory(trimmed, attachments);
 				historyIndexRef.current = -1;
 				draftRef.current = "";
 				setText("");
@@ -319,7 +319,7 @@ export function useComposerSubmit({
 					...(conversationId ? { targetConversationId: conversationId } : {}),
 				})
 			) {
-				pushPromptHistory(trimmed);
+				pushPromptHistory(trimmed, attachments);
 				historyIndexRef.current = -1;
 				draftRef.current = "";
 				setText("");
@@ -342,7 +342,7 @@ export function useComposerSubmit({
 				...(conversationId ? { targetConversationId: conversationId } : {}),
 			})
 		) {
-			if (trimmed) pushPromptHistory(trimmed);
+			if (trimmed || attachments.length > 0) pushPromptHistory(trimmed, attachments);
 			historyIndexRef.current = -1;
 			draftRef.current = "";
 			setText("");
@@ -376,7 +376,7 @@ export function useComposerSubmit({
 				...(conversationId ? { targetConversationId: conversationId } : {}),
 			})
 		) {
-			if (trimmed) pushPromptHistory(trimmed);
+			if (trimmed || attachments.length > 0) pushPromptHistory(trimmed, attachments);
 			historyIndexRef.current = -1;
 			draftRef.current = "";
 			flushComposerDraft();

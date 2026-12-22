@@ -118,12 +118,14 @@ import { mountPluginClientPorts } from "./modules/plugin-client-ports/index.js";
 import { createPluginConsentState } from "./modules/plugin-consent/index.js";
 import { createCanvasRuntime } from "./modules/canvas-runtime/index.js";
 import { createEngineRegistry } from "./modules/engine-registry/index.js";
+import { ConversationDeliveryRouter } from "./core/runtime/conversation-delivery.js";
 import { createRuntimeAccessors } from "./modules/runtime-accessors/index.js";
 import { createEngineService } from "./modules/engine-service/index.js";
 import { createSchedulerRuntime } from "./modules/scheduler-runtime/index.js";
 import { mountHttpAssetsRoutes } from "./modules/http-assets/index.js";
 import { mountHttpAuthRoutes } from "./modules/http-auth-routes/index.js";
 import { mountHttpFilesRoutes } from "./modules/http-files/index.js";
+import { initAttachmentStore } from "./attachment-store.js";
 import { mountHttpPluginsRoutes } from "./modules/http-plugins/index.js";
 import { configFilePath } from "./server-config.js";
 import { type TrackedWebSocket, mountWsGateway } from "./modules/ws-gateway/index.js";
@@ -578,6 +580,8 @@ mountHealthRoute({
 	getBackgroundExecutors: () => backgroundExecutors,
 });
 
+initAttachmentStore(DATA_DIR);
+
 mountHttpFilesRoutes({
 	app,
 	cwd: CWD,
@@ -695,6 +699,7 @@ const { coreWebUis, coreWebUiOf, engineHolders, activeEngines, allParallelProjec
 		sharedStateStore,
 	});
 
+let conversationDelivery: ConversationDeliveryRouter | undefined;
 const { ensureEngine } = createEngineRegistry({
 	acpPool,
 	cwd: CWD,
@@ -725,6 +730,7 @@ const { ensureEngine } = createEngineRegistry({
 	resolveClientEngine,
 	getGlobalRemoteSshService,
 	appVersion,
+	getConversationDelivery: () => conversationDelivery,
 });
 
 const ownerRouting = createOwnerRouting({ holders: engineHolders });
@@ -754,6 +760,13 @@ const service: EngineService = createEngineService({
 });
 
 const pluginMgr = new PluginManager(DATA_DIR, CWD, join(pkgRoot, "plugins", "catalog.json"));
+// 通用对话投递编排层：进程单例，事件由引擎 hooks 喂入，出站下接各插件自己的 DeliveryQueue。
+conversationDelivery = new ConversationDeliveryRouter({
+	sink: {
+		send: (pluginId, req) => pluginMgr.deliveryFor(pluginId).sendNow(req),
+		hasChannel: (pluginId, channel) => pluginMgr.deliveryFor(pluginId).hasSender(channel),
+	},
+});
 const pluginInstaller = new PluginInstaller({ dataDir: DATA_DIR, pkgRoot, managed: MANAGED });
 /**
  * 后台执行者统一监管：监听端口后启动 `kind: "boot"` 的执行者（常驻插件、定时任务），
@@ -846,6 +859,7 @@ wireEngineHooks = createEngineHooks({
 	scheduleQuit,
 	scheduler,
 	claimStore,
+	...(conversationDelivery ? { conversationDelivery } : {}),
 	allParallelProjectPeers,
 });
 
@@ -861,6 +875,8 @@ mountPluginClientPorts({
 	resolveClientEngine,
 	getService: () => service,
 	deviceCenter,
+	stateStore: sharedStateStore,
+	skillCatalogFor,
 });
 
 function scheduleQuit(): boolean {
