@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conversationRowKind, isDefaultConversationTitle, withConversationRow } from "./conversation-rows.js";
+import { conversationRowKind, isDefaultConversationTitle } from "./conversation-rows.js";
 
 describe("conversation-rows", () => {
 	it("默认标题判定：空白 / 新对话 / New chat 等", () => {
@@ -34,14 +34,5 @@ describe("conversation-rows", () => {
 		it("parentId 不参与判定（它是树边，不是身份）", () => {
 			expect(conversationRowKind({ parentId: "p1", hasHistoryRow: true })).toBe("history");
 		});
-	});
-
-	it("withConversationRow 不覆盖引擎已经给的行归属", () => {
-		type Summary = Parameters<typeof withConversationRow>[0];
-		const summary = { id: "c1", title: "t", rowKind: "history" } as unknown as Summary;
-		expect(withConversationRow(summary, { isStreaming: true }).rowKind).toBe("history");
-		expect(withConversationRow({ id: "c2", title: "t" } as unknown as Summary, { hasHistoryRow: true }).rowKind).toBe(
-			"history",
-		);
 	});
 });

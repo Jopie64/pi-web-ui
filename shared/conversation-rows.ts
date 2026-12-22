@@ -1,5 +1,3 @@
-import type { ConversationSummary } from "./protocol.js";
-
 /**
  * 左栏行归属单源。
  *
@@ -56,12 +54,4 @@ export function conversationRowKind(input: ConversationRowInput): ConversationRo
 	if (input.isEphemeral) return "open";
 	// 未声明有历史行时宁可多一行（如新开空白对话或未进当前分页的运行对话），也不让对话凭空消失
 	return input.hasHistoryRow === true ? "history" : "open";
-}
-
-/** 给 `ConversationSummary` 打上行归属；调用方只传引擎已知的事实。 */
-export function withConversationRow<T extends ConversationSummary>(
-	summary: T,
-	input: ConversationRowInput,
-): T & Pick<ConversationSummary, "rowKind"> {
-	return { ...summary, rowKind: summary.rowKind ?? conversationRowKind(input) };
 }

@@ -639,3 +639,14 @@ Row 组件 (props: SessionRow)
   - 一致 → `[session-rows] 与旧路径一致`
   - 不一致 → `[session-rows] 与旧路径不一致：\n项目 <p>: 新路径少了 1 行（u-2）…`
   - 这让人工验收多一个自动信号（打开 flag 后看控制台即可），P2 删旧路径时本文件一起删。
+
+### 5.13 P1b-2 收口（已完成 · flag 默认开，可秒回滚）
+
+- `sessionRowsFlagEnabled()` **默认开**：侧栏默认吃 `session_rows`（经桥喂同一个模型）；旧两帧路径仍在，回滚 = `localStorage["keel:session-rows"]="0"`（或 `?session_rows=0`），重新打开 = `"1"` / `?session_rows=1`。
+- **兜底不空栏**：服务端还没发过 `session_rows`（`sessionRows` 未定义或空对象）时自动退回旧路径。
+- 影子比对（§5.12）随之默认生效：控制台会打 `[session-rows] 与旧路径一致` / `不一致：…`。
+- 删死代码 `withConversationRow`（`shared/conversation-rows.ts`，仅自测引用）+ 对应单测。
+
+**验收**：`npm run typecheck` + 全量 `npx vitest run`（101 文件 / 484 用例）+ `npm run lint` 通过。
+
+**下一步（P2，纯删）**：删 `ownsOpenRow` / `claimed` / `sessionLinkKeysOf` / `subagentKeyPath` / `attachHistorySubagentCounts` / `buildProjectBlocks` 分族 / `shared/conversation-rows.ts` / 过渡桥 / 影子比对 / flag / 旧行组件；`session_rows` 成为唯一行帧，`PROTOCOL_VERSION` 再升一版。

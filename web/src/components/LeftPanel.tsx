@@ -225,7 +225,8 @@ export const LeftPanel = memo(function LeftPanel({
 	// 关 = 老的两条帧。切换只换数据源，行组件与模型不动（P2 再换）。
 	const useSessionRowsSource = sessionRowsFlagEnabled();
 	const bridgedSessionRows = useMemo(() => {
-		if (!useSessionRowsSource || !sessionRows) return null;
+		// 服务端还没发过 `session_rows`（老服务端 / 断线首帧）→ 退回旧路径，绝不空栏。
+		if (!useSessionRowsSource || !sessionRows || Object.keys(sessionRows).length === 0) return null;
 		const bridged = bridgeSessionRows(sessionRows, normalizeSessionPathKey);
 		// 过渡期：原生 CLI 行的**实时相位**（`nativeCli` 投影）还在旧 `conversations` 帧里 → flag 期间从那边借。
 		const nativeCliById = new Map(conversations.map((c) => [c.id, c.nativeCli]));
