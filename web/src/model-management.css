@@ -968,6 +968,15 @@
 	overflow-y: auto;
 }
 
+.studio-sidebar-add {
+	padding: 12px 10px 6px;
+}
+
+.studio-sidebar-add .btn {
+	width: 100%;
+	justify-content: center;
+}
+
 .studio-sidebar-section {
 	padding: 12px 10px 6px;
 	display: flex;
@@ -1117,45 +1126,444 @@
 	overflow-wrap: anywhere;
 }
 
+/* 手机端模型管理：整屏 sheet + 横向服务商导航 + 单列详情 */
 @media (max-width: 768px) {
-	.studio-header {
-		padding: 10px 12px;
-		gap: 8px;
-	}
-	.studio-header-title-wrap .studio-header-badge {
-		display: none;
-	}
-	.studio-header-btn span {
-		display: none;
-	}
-	.studio-header-btn {
+	.modal-backdrop:has(> .modal.model-studio-modal) {
 		padding: 0;
-		width: 34px;
-		height: 34px;
+	}
+
+	.modal.model-studio-modal {
+		width: 100vw;
+		max-width: none;
+		height: 100%;
+		height: 100dvh;
+		max-height: none;
+		border: none;
+		border-radius: 0;
+		padding-top: var(--safe-top, env(safe-area-inset-top, 0px));
+		padding-bottom: env(safe-area-inset-bottom, 0px);
+	}
+
+	/* 头部：标题可截断，操作只留图标 */
+	.model-studio-modal .studio-header {
+		padding: 8px 10px;
+		gap: 8px;
+		min-height: 52px;
+	}
+	.model-studio-modal .studio-header-left {
+		min-width: 0;
+		flex: 1;
+	}
+	.model-studio-modal .studio-header-title-wrap {
+		min-width: 0;
+	}
+	.model-studio-modal .studio-header-title {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.model-studio-modal .studio-header-title-wrap .studio-header-badge {
+		display: none;
+	}
+	.model-studio-modal .studio-header-actions {
+		flex-shrink: 0;
+		gap: 4px;
+	}
+	.model-studio-modal .studio-header-btn span {
+		display: none;
+	}
+	.model-studio-modal .studio-header-btn {
+		padding: 0;
+		width: 36px;
+		height: 36px;
 		justify-content: center;
 		flex-shrink: 0;
 	}
-	.studio-header-iconbtn {
-		width: 34px;
-		height: 34px;
+	.model-studio-modal .studio-header-iconbtn {
+		width: 36px;
+		height: 36px;
 		font-size: var(--fs-16);
 		flex-shrink: 0;
 	}
-	.studio-header-iconbtn.close-btn {
-		width: 36px;
-		height: 36px;
+	.model-studio-modal .studio-header-iconbtn.close-btn {
+		width: 38px;
+		height: 38px;
 		background: var(--bg-elev2);
 		border: 1px solid var(--border-soft);
 		color: var(--text);
 	}
-	.model-studio-body {
+
+	/* 主体：导航在上、详情在下 */
+	.model-studio-modal .model-studio-body {
 		flex-direction: column;
 	}
-	.model-studio-sidebar {
+
+	/* 服务商导航：横向可滑动 chip 条，不再吃掉正文高度 */
+	.model-studio-modal .model-studio-sidebar {
+		flex-direction: row;
+		align-items: center;
 		width: 100%;
-		max-height: 180px;
+		max-height: none;
+		padding: 6px 8px;
+		gap: 6px;
+		overflow-x: auto;
+		overflow-y: hidden;
+		overscroll-behavior-x: contain;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
 		border-right: none;
 		border-bottom: 1px solid var(--border-soft);
+	}
+	.model-studio-modal .model-studio-sidebar::-webkit-scrollbar {
+		display: none;
+	}
+	.model-studio-modal .studio-sidebar-add {
+		padding: 0;
+		flex: 0 0 auto;
+	}
+	.model-studio-modal .studio-sidebar-add .btn {
+		height: 34px;
+		padding: 0 12px;
+		white-space: nowrap;
+	}
+	.model-studio-modal .studio-sidebar-section {
+		flex-direction: row;
+		align-items: center;
+		gap: 6px;
+		padding: 0;
+		flex: 0 0 auto;
+	}
+	.model-studio-modal .studio-sidebar-title,
+	.model-studio-modal .studio-sidebar-section > div:not(.studio-nav-item) {
+		display: none;
+	}
+	.model-studio-modal .studio-nav-item {
+		flex: 0 0 auto;
+		min-height: 34px;
+		padding: 7px 12px;
+		border-radius: 999px;
+		white-space: nowrap;
+	}
+	.model-studio-modal .studio-nav-label {
+		max-width: 45vw;
+	}
+	.model-studio-modal .studio-nav-label > span:last-child {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	/* 详情区 */
+	.model-studio-modal .model-studio-main {
+		padding: 10px;
+		gap: 10px;
+		min-height: 0;
+		overscroll-behavior-y: contain;
+	}
+	.model-studio-modal .studio-card {
+		padding: 10px;
+		gap: 10px;
+		border-radius: 10px;
+	}
+
+	/* 卡头吸顶：保存 / 关闭 / 测试连接始终可达 */
+	.model-studio-modal .studio-card-head {
+		position: sticky;
+		top: 0;
+		z-index: 6;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 8px;
+		margin: -10px -10px 0;
+		padding: 10px;
+		background: var(--bg-elev);
+		border-bottom: 1px solid var(--border-soft);
+		border-radius: 10px 10px 0 0;
+	}
+	.model-studio-modal .studio-card-title {
+		justify-content: space-between;
+		gap: 6px;
+		min-width: 0;
+		font-size: var(--fs-15);
+	}
+	.model-studio-modal .studio-card-title .iconbtn {
+		width: 36px;
+		height: 36px;
+	}
+	.model-studio-modal .studio-card-head > div:last-child {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+	.model-studio-modal .conn-test-box {
+		flex: 1 1 100%;
+		flex-wrap: wrap;
+	}
+	.model-studio-modal .conn-test-btn {
+		flex: 1 1 auto;
+		justify-content: center;
+		min-height: 38px;
+	}
+	.model-studio-modal .studio-card-head > div:last-child > .btn {
+		flex: 1 1 auto;
+		justify-content: center;
+		min-height: 38px;
+	}
+	.model-studio-modal .studio-card-head .studio-card-close {
+		width: 38px;
+		height: 38px;
+		flex: 0 0 auto;
+	}
+
+	/* 快捷预设横向滑动 */
+	.model-studio-modal .quick-chips-wrapper {
+		margin-bottom: 10px;
+	}
+	.model-studio-modal .quick-chips-grid {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		padding-bottom: 2px;
+		scrollbar-width: none;
+	}
+	.model-studio-modal .quick-chips-grid::-webkit-scrollbar {
+		display: none;
+	}
+	.model-studio-modal .quick-chip {
+		flex: 0 0 auto;
+		min-height: 36px;
+	}
+
+	/* 表单单列 */
+	.model-studio-modal .form-grid {
+		grid-template-columns: 1fr;
+		gap: 10px;
+	}
+
+	/* 输入框统一 16px：iOS 聚焦不再缩放页面 */
+	.model-studio-modal input:not([type="checkbox"]):not([type="radio"]),
+	.model-studio-modal select,
+	.model-studio-modal textarea,
+	.model-studio-modal .candidate-search-input {
+		font-size: 16px;
+	}
+	.model-studio-modal .field input,
+	.model-studio-modal .field select,
+	.model-studio-modal .key-input,
+	.model-studio-modal .matrix-input-field,
+	.model-studio-modal .thinking-raw-body-textarea {
+		min-height: 40px;
+	}
+
+	/* 模型区操作 */
+	.model-studio-modal .model-section-head {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 8px;
+	}
+	.model-studio-modal .model-section-actions {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.model-studio-modal .model-section-actions .btn {
+		flex: 1 1 auto;
+		justify-content: center;
+		min-height: 36px;
+	}
+	.model-studio-modal .model-section-actions .fetch-msg {
+		flex: 1 1 100%;
+	}
+
+	/* 模型矩阵 */
+	.model-studio-modal .model-matrix-card {
+		padding: 10px;
+		gap: 8px;
+	}
+	.model-studio-modal .matrix-main-row {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 8px;
+	}
+	.model-studio-modal .matrix-input-group.id-group,
+	.model-studio-modal .matrix-input-group.name-group {
+		min-width: 0;
+		width: 100%;
+		flex: none;
+		min-height: 42px;
+		padding: 0 10px;
+	}
+	.model-studio-modal .matrix-toggles {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.model-studio-modal .matrix-toggle-tag {
+		flex: 1 1 auto;
+		justify-content: center;
+		min-height: 36px;
+		padding: 6px 10px;
+	}
+	.model-studio-modal .matrix-star-btn {
+		flex: 1 1 auto;
+		justify-content: center;
+		min-height: 36px;
+	}
+	.model-studio-modal .matrix-delete-btn {
+		width: 40px;
+		height: 40px;
+		flex: 0 0 auto;
+	}
+	.model-studio-modal .matrix-spec-bar {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 6px;
+		padding: 8px;
+	}
+	.model-studio-modal .spec-combobox {
+		width: 100%;
+		justify-content: space-between;
+		gap: 6px;
+		padding: 4px 8px;
+	}
+	.model-studio-modal .spec-combobox-select {
+		flex: 1;
+		min-width: 0;
+		max-width: none;
+	}
+	.model-studio-modal .spec-combobox-custom-input {
+		flex: 1 1 80px;
+		width: auto;
+		min-width: 0;
+		min-height: 34px;
+		text-align: left;
+	}
+	.model-studio-modal .matrix-spec-quick-pills {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.model-studio-modal .matrix-spec-quick-pills .param-pill {
+		min-height: 32px;
+		padding: 4px 10px;
+	}
+
+	/* 思考配置抽屉 */
+	.model-studio-modal .matrix-thinking-config-drawer {
+		padding: 8px;
+		gap: 8px;
+	}
+	.model-studio-modal .thinking-drawer-header {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.model-studio-modal .thinking-presets-row {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 6px;
+	}
+	.model-studio-modal .thinking-preset-pills {
+		gap: 5px;
+	}
+	.model-studio-modal .thinking-preset-pills .param-pill {
+		min-height: 32px;
+	}
+	.model-studio-modal .thinking-levels-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 6px;
+	}
+	.model-studio-modal .thinking-level-col {
+		padding: 8px;
+	}
+	.model-studio-modal .level-val-input {
+		min-height: 34px;
+	}
+	.model-studio-modal .thinking-advanced-row {
+		padding: 8px;
+	}
+	.model-studio-modal .thinking-advanced-head {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 8px;
+	}
+	.model-studio-modal .thinking-format-selector {
+		justify-content: space-between;
+	}
+	.model-studio-modal .save-preset-inline {
+		flex-wrap: wrap;
+	}
+	.model-studio-modal .thinking-raw-body-textarea {
+		min-height: 80px;
+	}
+
+	/* 密钥与追加模型 */
+	.model-studio-modal .provider-key-item {
+		min-height: 40px;
+		padding: 6px 10px;
+	}
+	.model-studio-modal .provider-key-item .iconbtn {
+		width: 32px;
+		height: 32px;
+	}
+	.model-studio-modal .provider-add-key {
+		flex-direction: column;
+		align-items: stretch;
+	}
+	.model-studio-modal .provider-add-key .key-input-name,
+	.model-studio-modal .provider-add-key .key-input-value {
+		flex: none;
+		width: 100%;
+	}
+	.model-studio-modal .provider-add-key .btn {
+		width: 100%;
+		justify-content: center;
+		min-height: 40px;
+	}
+	.model-studio-modal .studio-card .key-input {
+		flex: 1 1 100%;
+	}
+
+	/* 候选模型列表：整屏 */
+	.model-studio-modal .candidate-picker-backdrop {
+		padding: 0;
+		align-items: stretch;
+	}
+	.model-studio-modal .candidate-picker-modal {
+		width: 100%;
+		max-height: none;
+		height: 100%;
+		border: none;
+		border-radius: 0;
+	}
+	.model-studio-modal .candidate-header {
+		padding: 12px;
+		padding-top: calc(12px + env(safe-area-inset-top, 0px));
+	}
+	.model-studio-modal .candidate-filter-bar {
+		padding: 8px 12px;
+	}
+	.model-studio-modal .candidate-list-scroll {
+		padding: 6px 8px;
+	}
+	.model-studio-modal .candidate-item-card {
+		padding: 10px 12px;
+		min-height: 52px;
+	}
+	.model-studio-modal .candidate-actions-footer {
+		padding: 10px 12px;
+		padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+}
+
+/* 超窄屏再收一档 */
+@media (max-width: 480px) {
+	.model-studio-modal .studio-header-actions > div {
+		display: none;
+	}
+	.model-studio-modal .studio-header-icon-box {
+		display: none;
+	}
+	.model-studio-modal .studio-nav-label {
+		max-width: 38vw;
 	}
 }
 

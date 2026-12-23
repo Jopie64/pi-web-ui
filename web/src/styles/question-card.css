@@ -187,3 +187,18 @@
 	flex: 1;
 	min-width: 0;
 }
+
+@media (max-width: 768px) {
+	.qcard-wrap {
+		padding: 8px;
+	}
+	.qcard-option {
+		padding: 6px 8px;
+	}
+	.qcard-question,
+	.qcard-opt-label,
+	.qcard-opt-desc {
+		overflow-wrap: anywhere;
+		word-break: break-word;
+	}
+}

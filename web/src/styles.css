@@ -4152,6 +4152,15 @@
 			height: 100%;
 			border: none;
 		}
+		.panel-drawer .panel-collapse-btn,
+		.panel-drawer .lp-section-action {
+			width: 30px;
+			height: 30px;
+		}
+		.panel-drawer .panel-collapse-btn svg {
+			width: 16px;
+			height: 16px;
+		}
 
 		/* 抽屉是 fixed 定位（top:0/bottom:0），绕开了 .app 的安全区 padding：
 		   手机壳里单独让出状态栏和手势条，否则抽屉头部又压到状态栏上。 */

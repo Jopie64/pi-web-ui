@@ -43,7 +43,7 @@
 	min-width: 0;
 	max-width: 100%;
 }
-@media (max-width: 600px) {
+@media (max-width: 768px) {
 	.question-queue-item {
 		flex-wrap: wrap;
 	}
@@ -1144,4 +1144,98 @@
 	border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
 	color: var(--accent);
 	font-weight: 600;
+}
+
+@media (max-width: 768px) {
+	.question-queue-list {
+		margin: 0 8px 8px;
+		padding: 8px 10px;
+	}
+	.question-queue-actions .btn {
+		min-height: 30px;
+		padding: 4px 10px;
+	}
+
+	.dialog-inline {
+		margin: 0 8px 8px;
+		padding: 10px 12px;
+		gap: 6px;
+		max-height: min(480px, 58dvh);
+		border-radius: 12px;
+	}
+	.dialog-inline.collapsed {
+		padding: 8px 12px;
+	}
+	.dialog-inline.collapsed .dialog-head {
+		margin: -8px -12px;
+		padding: 8px 12px;
+	}
+	.question-head-main {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.dialog-inline:not(.collapsed) .question-head {
+		order: 2;
+		flex: 1 1 100%;
+	}
+	.question-head-main .dialog-head-actions {
+		margin-left: auto;
+	}
+	.dialog-head-actions .question-step-arrow,
+	.dialog-head-actions .dialog-toggle-collapse,
+	.dialog-head-actions .dialog-dismiss {
+		min-width: 30px;
+		min-height: 30px;
+	}
+	.dialog-head-actions .btn {
+		min-height: 30px;
+		padding: 4px 10px;
+	}
+
+	/* 手机端无 hover，不能靠 title 悬浮看全文：选项标题与说明必须完整换行展示 */
+	.dialog-inline .set-row.question-option {
+		padding: 8px 10px;
+		min-height: 40px;
+		align-items: flex-start;
+		gap: 8px;
+	}
+	.question-option-body {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 2px;
+	}
+	.question-option .set-row-name,
+	.question-option .set-row-name .md,
+	.question-option .set-row-name .md > *,
+	.question-option .set-row-desc {
+		white-space: normal;
+		overflow: visible;
+		text-overflow: clip;
+		overflow-wrap: anywhere;
+		word-break: break-word;
+	}
+	.question-key-badge {
+		min-width: 22px;
+		height: 22px;
+	}
+
+	.dialog-inline .dialog-nav.question-sub-bar {
+		flex-wrap: wrap;
+		gap: 8px;
+		padding: 6px 2px 2px;
+		opacity: 1;
+	}
+	.dialog-inline .dialog-nav.question-sub-bar .question-auto-submit {
+		order: 3;
+		flex: 1 1 100%;
+	}
+	.dialog-inline .dialog-nav.question-sub-bar .question-other-actions {
+		margin-left: auto;
+	}
+	.dialog-inline .dialog-nav.question-sub-bar .dialog-dismiss-inline,
+	.dialog-inline .dialog-nav.question-sub-bar .question-skip,
+	.dialog-inline .dialog-nav.question-sub-bar .dialog-submit {
+		min-height: 34px;
+		padding: 6px 12px;
+	}
 }

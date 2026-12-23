@@ -292,11 +292,10 @@ export function ModelConfigModal({
 
 				<div className="model-studio-body">
 					<div className="model-studio-sidebar">
-						<div style={{ padding: "12px 10px 6px" }}>
+						<div className="studio-sidebar-add">
 							<button
 								type="button"
 								className="btn primary sm"
-								style={{ width: "100%", justifyContent: "center" }}
 								onClick={() => {
 									setActiveNav({ type: "custom", id: "" });
 									setEditing(emptyDraft());

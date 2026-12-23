@@ -637,8 +637,8 @@ export function WorkspaceShell({
 									quickAskReferenceMenus={chat.settings?.quickAskReferenceMenus !== false}
 									botDraftPrompt={chat.settings?.botDraftPrompt}
 									botDraftDefaultPrompt={chat.settings?.botDraftDefaultPrompt}
-									collapsible={!isMobile}
-									onToggleCollapse={toggleLeft}
+									collapsible
+									onToggleCollapse={isMobile ? () => setDrawer(null) : toggleLeft}
 									panelSend={panelSend}
 									onCreateCli={openNativeCliCreate}
 									active={!isMobile || drawer === "left"}
@@ -1284,8 +1284,8 @@ export function WorkspaceShell({
 								<RightPanel
 									desktopVisible={chatPaneVisible && (isMobile ? drawer === "right" : !rightCollapsed)}
 									quickAskReferenceMenus={chat.settings?.quickAskReferenceMenus !== false}
-									collapsible={!isMobile}
-									onToggleCollapse={toggleRight}
+									collapsible
+									onToggleCollapse={isMobile ? () => setDrawer(null) : toggleRight}
 									panelSend={panelSend}
 									files={chat.files}
 									fileSearch={chat.fileSearch}
