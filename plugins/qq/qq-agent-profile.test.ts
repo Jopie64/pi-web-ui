@@ -34,4 +34,28 @@ describe("QQ 专属智能体配置投影", () => {
 		expect("agentTools" in normalized).toBe(false);
 		expect(normalized.agentSkills).toEqual(["alpha", "beta"]);
 	});
+
+	it("传入群聊或私聊场景元信息时，系统提示词额外追加对应渠道与对象说明", () => {
+		const groupProfile = qqAgentProfileFromConfig(
+			{},
+			{
+				scope: { key: "group:g1", title: "研发群" },
+				replyTarget: { eventType: "GROUP_AT_MESSAGE_CREATE", groupOpenid: "g1", msgId: "m1" },
+			},
+		);
+		expect(groupProfile?.promptMode).toBe("append");
+		expect(groupProfile?.systemPrompt).toContain("QQ 群聊「研发群」");
+		expect(groupProfile?.systemPrompt).toContain("group_openid: g1");
+
+		const dmProfile = qqAgentProfileFromConfig(
+			{},
+			{
+				scope: { key: "dm:u1", title: "QQ 私聊 小明" },
+				replyTarget: { eventType: "C2C_MESSAGE_CREATE", userOpenid: "u1", msgId: "m2" },
+			},
+		);
+		expect(dmProfile?.promptMode).toBe("append");
+		expect(dmProfile?.systemPrompt).toContain("QQ 私聊（QQ 私聊 小明");
+		expect(dmProfile?.systemPrompt).toContain("user_openid: u1");
+	});
 });

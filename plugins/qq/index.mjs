@@ -1491,7 +1491,7 @@ export class QqBotBridge {
 					accountId,
 					conversationId: activeScopeRun.canonicalId || conversationId,
 					title: scope.title,
-					agentProfile: qqAgentProfileFromConfig(cfg),
+					agentProfile: qqAgentProfileFromConfig(cfg, { scope, replyTarget }),
 				};
 				if (resumeSessionId) steerReq.sessionId = resumeSessionId;
 				if (attachments.length) steerReq.attachments = attachments;
@@ -1555,8 +1555,8 @@ export class QqBotBridge {
 						minIntervalMs: 5000,
 					},
 				},
-				// 会话级档案：QQ 专属提示词 / 工具白名单 / 技能白名单（空 = null 清掉旧档案）。
-				agentProfile: qqAgentProfileFromConfig(cfg),
+				// 会话级档案：QQ 专属提示词（含当前群聊/私聊身份） / 工具白名单 / 技能白名单。
+				agentProfile: qqAgentProfileFromConfig(cfg, { scope, replyTarget }),
 			};
 			if (resumeSessionId) chatReq.sessionId = resumeSessionId;
 			if (attachments.length) chatReq.attachments = attachments;
@@ -1769,7 +1769,7 @@ export class QqBotBridge {
 				...(workspace ? { cwd: workspace } : {}),
 				...(model ? { model } : {}),
 				...(thinkingLevel ? { thinkingLevel } : {}),
-				agentProfile: qqAgentProfileFromConfig(cfg),
+				agentProfile: qqAgentProfileFromConfig(cfg, { scope, replyTarget }),
 			});
 			if (r?.sessionId) this.rememberConvSession(scope.key, cfg, r.sessionId);
 			if (r?.conversationId) {
@@ -2288,17 +2288,35 @@ export function normalizeAgentConfigFields(cfg) {
 	return out;
 }
 
+/** 生成 QQ 渠道会话身份提示词（私聊对象 / 群名与群 ID / 频道），让模型明确当前对话场景。 */
+export function formatQqChannelContextPrompt({ scope = {}, replyTarget = {} } = {}) {
+	if (replyTarget.groupOpenid) {
+		const title = String(scope.title || replyTarget.title || "QQ 群").trim();
+		return `当前对话场景：QQ 群聊「${title}」（group_openid: ${replyTarget.groupOpenid}）。群消息以「【昵称 | msg_id:xxx】正文」标识说话人与消息 ID；如需分别回复或引用某条消息，可调用 qq_reply(reply_to_msg_id)。`;
+	}
+	if (replyTarget.channelId) {
+		const title = String(scope.title || replyTarget.title || "QQ 频道").trim();
+		return `当前对话场景：QQ 频道「${title}」（channel_id: ${replyTarget.channelId}）。`;
+	}
+	const peer = String(scope.title || replyTarget.title || replyTarget.userOpenid || "").trim();
+	const uid = String(replyTarget.userOpenid || "").trim();
+	if (!peer && !uid) return "";
+	return `当前对话场景：QQ 私聊（${peer || "QQ 用户"}${uid && !peer.includes(uid) ? `，user_openid: ${uid}` : ""}）。`;
+}
+
 /** 把 QQ 配置投影成 host.chat 的 agentProfile（无配置 = null，显式清掉会话旧档案）。 */
-export function qqAgentProfileFromConfig(cfg) {
+export function qqAgentProfileFromConfig(cfg, contextMeta) {
 	const profile = {};
 	const preset = String(cfg?.agentPromptPreset ?? "")
 		.trim()
 		.slice(0, 200);
 	if (preset) profile.promptPreset = preset;
-	const prompt = String(cfg?.agentPrompt ?? "").trim();
-	if (prompt) {
-		profile.systemPrompt = prompt.slice(0, 32000);
-		profile.promptMode = cfg?.agentPromptMode === "replace" ? "replace" : "append";
+	const channelPrompt = contextMeta ? formatQqChannelContextPrompt(contextMeta) : "";
+	const customPrompt = String(cfg?.agentPrompt ?? "").trim();
+	const combinedPrompt = [customPrompt, channelPrompt].filter(Boolean).join("\n\n");
+	if (combinedPrompt) {
+		profile.systemPrompt = combinedPrompt.slice(0, 32000);
+		profile.promptMode = customPrompt && cfg?.agentPromptMode === "replace" ? "replace" : "append";
 	}
 	for (const [src, dst] of [
 		["agentTools", "tools"],
