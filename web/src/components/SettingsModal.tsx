@@ -502,6 +502,9 @@ function LoadedSettingsModal({
 											isClaude={isClaude}
 											isCodex={isCodex}
 											nativeCliInheritModel={settings.nativeCliInheritModel}
+											settings={settings}
+											models={models}
+											onPatch={setPartial}
 											onPatchInheritModel={(nativeCliInheritModel) => setPartial({ nativeCliInheritModel })}
 											onOpenManageModels={onOpenManageModels}
 											onRunTerminalCommand={runTerminalCommand}

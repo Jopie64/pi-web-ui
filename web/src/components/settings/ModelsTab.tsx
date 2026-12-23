@@ -3,9 +3,10 @@ import { FiAperture, FiCpu, FiDownload, FiRefreshCw, FiTerminal, FiTrash2 } from
 import { ENGINE_CATALOG } from "../../../../shared/engine-catalog";
 import { appSend } from "../../app-globals";
 import { useT } from "../../i18n";
-import type { EngineId, EngineStatus, UiSettingsState } from "../../types";
+import type { EngineId, EngineStatus, UiModelInfo, UiSettingsState } from "../../types";
 import { SUPPORTED_ENGINES } from "../EnginePicker";
 import { HintTip } from "../HintTip";
+import { DecisionModelSection } from "./DecisionModelSection";
 import { MemoryEmbeddingSection } from "./MemoryEmbeddingSection";
 import { ToggleRow } from "./ToggleRow";
 
@@ -16,6 +17,9 @@ export function ModelsTab({
 	isClaude,
 	isCodex,
 	nativeCliInheritModel,
+	settings,
+	models,
+	onPatch,
 	onPatchInheritModel,
 	onOpenManageModels,
 	onRunTerminalCommand,
@@ -25,6 +29,11 @@ export function ModelsTab({
 	isClaude: boolean;
 	isCodex: boolean;
 	nativeCliInheritModel?: UiSettingsState["nativeCliInheritModel"];
+	settings: Pick<UiSettingsState, "decisionProvider" | "decisionModel" | "decisionEndpoint" | "decisionApiKey">;
+	models: UiModelInfo[];
+	onPatch: (
+		patch: Partial<Pick<UiSettingsState, "decisionProvider" | "decisionModel" | "decisionEndpoint" | "decisionApiKey">>,
+	) => void;
 	onPatchInheritModel: (next: UiSettingsState["nativeCliInheritModel"]) => void;
 	onOpenManageModels?: () => void;
 	onRunTerminalCommand: (title: string, command: string) => void;
@@ -251,6 +260,7 @@ export function ModelsTab({
 						}
 					/>
 				))}
+			<DecisionModelSection settings={settings} models={models} onPatch={onPatch} />
 			<MemoryEmbeddingSection />
 		</div>
 	);

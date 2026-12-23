@@ -315,6 +315,10 @@ export interface UiSettingsState {
 	folderUploadMaxMb?: number;
 	visionBridgeEnabled: boolean;
 	visionBridgeModel: string | null;
+	decisionProvider?: "builtin" | "jev" | "openai-json";
+	decisionModel?: string | null;
+	decisionEndpoint?: string;
+	decisionApiKey?: string;
 	visionBridgePromptMode: "append" | "replace";
 	visionBridgePrompt: string;
 	scmCommitMsgPromptMode: "append" | "replace";

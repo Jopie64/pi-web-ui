@@ -211,6 +211,23 @@ export function commitSettingsPatch(
 	if (partial.visionBridgeModel !== undefined) {
 		next.visionBridgeModel = partial.visionBridgeModel ?? null;
 	}
+	if (
+		partial.decisionProvider === "builtin" ||
+		partial.decisionProvider === "jev" ||
+		partial.decisionProvider === "openai-json"
+	) {
+		next.decisionProvider = partial.decisionProvider;
+	}
+	if (partial.decisionModel !== undefined) {
+		const m = partial.decisionModel?.trim() ?? "";
+		next.decisionModel = m ? m : null;
+	}
+	if (partial.decisionEndpoint !== undefined) {
+		next.decisionEndpoint = String(partial.decisionEndpoint ?? "").trim();
+	}
+	if (partial.decisionApiKey !== undefined) {
+		next.decisionApiKey = String(partial.decisionApiKey ?? "").trim();
+	}
 	if (partial.subagentDefaultModel !== undefined) {
 		const m = partial.subagentDefaultModel?.trim() ?? "";
 		next.subagentDefaultModel = m ? m : null;
