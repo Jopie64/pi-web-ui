@@ -12,6 +12,22 @@
 
 暂无未发布内容。
 
+## [0.138.0] - 2026-12-23
+
+### Added
+
+- **手机端模型管理独立排版**：≤768px 下模型管理弹窗改成整屏 sheet（让出状态栏与手势条）、服务商列表改成横向可滑 chip 条、详情卡头（测试连接 / 保存 / 关闭）在正文内吸顶、表单与模型矩阵单列化、触控目标 36–40px、输入框统一 16px 消除 iOS 聚焦缩放；同一媒体查询内补齐问题卡、评审对话框与面板抽屉的窄屏尺寸（面板折叠 / 关闭按钮在手机上真的可点）。不复制一套 JSX，仅响应式重排。
+
+### Fixed
+
+- **同一句话被受理两遍（重连重发 / 连击发送 / 多端共享转发）**：`clientId` 一直是协议里的幂等键，但服务端从没在「受理」这一步去重。现在新增 `PromptIdempotencyGate`（按 `(会话, clientId)` 认领、留队重投前撤销认领），内核 `TurnSubmission` 与通用引擎 `UniversalSession` 各自在喂轮前认领（通用引擎自己回合收尾的续投不算新入站）；前端发送区块同渲染帧内再加一道提交闸，兜住连击 Enter / 双击发送（`setText("")` 是异步的）。
+- **插队消息在队列横幅与转录里显示两遍**：乐观队列核销只认「已确认后从队列消失」那条路径，流式期间未经服务端队列、直接落账的插队消息不会核销，同一条用户消息于是同时出现在队列横幅与正文。
+
+### Changed
+
+- **别处会话行由服务端统一合成**：另一处 / 已离线持有方的会话行不再由前端靠旁表拼伪行（`RowConv` 附加字段 + `buildRunningAll()`），改为出帧时合进 `session_rows`：与本地驻留行按 `file:` / `sid:` / convId 三级认领去重，已驻留的只补 `activity.elsewhere`，新增 `activity.elsewhereOffline`；前端视图只读 `rowView()` 单一口径，`splitSessionRows` 把别处行归「运行中」。
+- **每轮事实落账收成一个账本**：内核 `TurnRunner` 与通用引擎 `UniversalSession` 原本各练一份「当前事实该不该说 / 说过没有」的去重记账，现统一为 `contracts/turn-context.ts` 的 `TurnContextLedger`（行为等价）。
+
 ## [0.137.1] - 2026-12-23
 
 ### Added
@@ -3120,7 +3136,8 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.90.1]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.1
 [0.90.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.0
 [0.89.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.89.0
-[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.137.0...main
+[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.138.0...main
+[0.138.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.138.0
 [0.137.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.137.0
 [0.136.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.136.0
 [0.135.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.135.0
