@@ -325,9 +325,10 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 				});
 			}
 		}
-		if (msg.type === "question_answer" && msg.global) {
-			dispatch({ type: "global_question", id: msg.id, owner: msg.owner });
-		} else if (msg.type === "question_answer") {
+		if (msg.type === "question_answer") {
+			if (msg.global) {
+				dispatch({ type: "global_question", id: msg.id, owner: msg.owner });
+			}
 			dispatch({ type: "question_queue_answered", id: msg.id, owner: msg.owner });
 			answeredQuestionsRef.current.add(msg.id);
 			if (answeredQuestionsRef.current.size > 64) {

@@ -46,7 +46,20 @@ export function resolveQuestionQueue(
 		createdAt: q.createdAt ?? 0,
 	}));
 	const merge = (local: QueueQuestion[]) => mergeOwnedPending(local, global, sharedOwner);
-	if (queue !== null) return merge(queue.filter((q) => q.audience === "user"));
+	if (queue !== null) {
+		const queued = queue.filter((q) => q.audience === "user");
+		// 远程/共享视图下，连接期的 question_queue 可能因 cwd 不同或通用引擎未跨席位汇总而不包含当前快照的 pendingQuestion；
+		// 必须把 snapshot/live 同步进来的 question 一并纳入（同时避免与 queue/global 重复）。
+		const hasQuestion =
+			question !== null &&
+			(queued.some((q) => q.id === question.id && (!sharedOwner || !q.owner || q.owner === sharedOwner)) ||
+				global.some((q) => q.id === question.id && (!sharedOwner || !q.owner || q.owner === sharedOwner)));
+		const local =
+			question && !hasQuestion
+				? [...queued, { ...question, createdAt: question.createdAt ?? 0, audience: "user" as const }]
+				: queued;
+		return merge(local);
+	}
 	const result: QueueQuestion[] = [];
 	for (const fallback of [
 		question && { ...question, createdAt: 0, audience: "user" as const },

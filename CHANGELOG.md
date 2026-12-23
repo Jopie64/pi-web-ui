@@ -12,6 +12,18 @@
 
 暂无未发布内容。
 
+## [0.137.1] - 2026-12-23
+
+### Added
+
+- **系统决策模型（`decision`）与 QQ 群聊智能门控**：新增系统决策模型服务、`host.decision` / `decide` 工具、ModelsTab 中的 Jev 决策模型设置项，以及 QQ 工作台 `groupGateEnabled` 开关；QQ 私聊/群聊身份自动注入 `agentProfile.systemPrompt`，支持群聊 steer 队列、`msg_id` 目标缓存、`qq_reply` 工具与超过 60 秒语音自动分段发送。
+
+### Fixed
+
+- **手机/远程连接共享对话问卷不显示**：修复 `resolveQuestionQueue` 在 `question_queue` 已初始化为 `[]` 时忽略快照 `pendingQuestion` 的问题，并补齐共享视图 `global` 问卷作答后的本地状态清理。
+- **QQ 工作区切换与工具白名单**：按工作区隔离记忆的 `sessionId`（切换项目时在新 `cwd` 开启会话），并将 `qq` 与 `qq_reply` 纳入 `agentOptions` 工具列表。
+- **不可用工具调用清理**：在 context hook 中清理不可用的工具调用记录，避免对话回合因历史残留工具调用而中断。
+
 ## [0.137.0] - 2026-12-23
 
 ### Added
@@ -3117,6 +3129,7 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.132.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.132.0
 [0.131.1]: https://github.com/xing-shuyin/keel/releases/tag/v0.131.1
 [0.131.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.131.0
+[0.137.1]: https://github.com/xing-shuyin/keel/releases/tag/v0.137.1
 [0.130.1]: https://github.com/xing-shuyin/keel/releases/tag/v0.130.1
 [0.130.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.130.0
 [0.129.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.129.0
