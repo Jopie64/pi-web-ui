@@ -9,7 +9,7 @@ type DecisionPatch = Partial<
 	Pick<UiSettingsState, "decisionProvider" | "decisionModel" | "decisionEndpoint" | "decisionApiKey">
 >;
 
-/** 设置页「决策模型（GEV / Jev）」区块：配置系统级快速判断模型或专用外部决策端点。 */
+/** 设置页「决策模型（Jev）」区块：配置系统级快速判断模型或专用外部决策端点。 */
 export function DecisionModelSection({
 	settings,
 	models,
