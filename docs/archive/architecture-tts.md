@@ -23,6 +23,8 @@ flowchart LR
 | 浏览器目录读取与音频播放适配               | `web/src/tts-client.ts`                                           |
 | 播报设置、句子队列与播放状态               | `web/src/tts.ts`、`web/src/components/SoundSettings.tsx`          |
 | 豆包、DeepSeek 引擎实现与凭据              | `plugins/tts/index.mjs`                                           |
+| OpenAI 兼容 / MiniMax / ElevenLabs 适配器  | `plugins/tts/lib/engines/`（单源入口 `index.mjs`）                |
+| 在线引擎配置模型与默认值                   | `plugins/tts/lib/engines/config.mjs`                              |
 | QQ 回复路由与语音编码                      | `plugins/qq/index.mjs`、`plugins/qq/voice.mjs`                    |
 | 画布语音节点与媒体产物                     | `server/canvas/canvas-speech.ts`、`server/canvas/canvas-media.ts` |
 
@@ -60,7 +62,7 @@ const audio = await host.tts.synthesize({
 
 `builtin` 总是由宿主注册，不需要 TTS 插件。音色来自**服务器所在设备**：Windows 使用 `System.Speech`，macOS 使用 `say`，Linux 使用 `espeak-ng` / `espeak`。Windows、macOS、Linux 均可枚举已安装音色；没有系统语音程序时返回可诊断错误。系统合成输出 WAV，不向服务器扬声器播放。
 
-旧网页设置中 `builtin` 的浏览器 `voiceURI` 与服务器音色 ID 不兼容，首次载入新通道时清除旧 ID；后续保存带 `voiceCatalog: "server"`。插件引擎 ID `doubao-tts`、`deepseek-tts` 和原有音色 key 保持兼容。语音设置仍按浏览器保存，QQ 独立保存回复方式及所选引擎、音色。
+旧网页设置中 `builtin` 的浏览器 `voiceURI` 与服务器音色 ID 不兼容，首次载入新通道时清除旧 ID；后续保存带 `voiceCatalog: "server"`。插件引擎 ID `doubao-tts`、`deepseek-tts`、`openai-tts`、`minimax-tts`、`elevenlabs-tts` 和原有音色 key 保持兼容。语音设置仍按浏览器保存，QQ 独立保存回复方式及所选引擎、音色。
 
 ## HTTP 与网页
 
@@ -78,9 +80,27 @@ const audio = await host.tts.synthesize({
 
 ## TTS 插件与 AI 工具
 
-TTS 插件注册 `doubao-tts` 和 `deepseek-tts`，继续保管已有豆包 Cookie / API Key 与 DeepSeek token。其试听、兼容的 `/plugins-api/tts/speak` 接口、以及 AI `tts` 工具都调用中心。AI 工具 `action: "list"` 列出全部引擎，带 `engine` 时列出音色；合成时可以选择 `builtin` 或其他插件注册的引擎。旧 `doubao` / `deepseek` 参数映射到原有引擎 ID。
+TTS 插件注册 `doubao-tts` 和 `deepseek-tts`，并按插件配置注册 `openai-tts`、`minimax-tts`、`elevenlabs-tts`；豆包 API Key / Cookie 与 DeepSeek userToken 可在插件页面填写（加密存 `host.secrets`），文件与系统设置保留为兼容回退。其试听、兼容的 `/plugins-api/tts/speak` 接口、以及 AI `tts` 工具都调用中心。AI 工具 `action: "list"` 列出全部引擎，带 `engine` 时列出音色；合成时可以选择 `builtin` 或其他插件注册的引擎。旧 `doubao` / `deepseek` 参数映射到原有引擎 ID。
 
 AI `tts` 工具由 TTS 插件提供；其他插件始终可以通过宿主的 `host.tts` 使用系统引擎，不需要依赖 TTS 插件。
+
+### 在线引擎（OpenAI 兼容 / MiniMax / ElevenLabs）
+
+在线引擎在 `plugins/tts/lib/engines/` 中实现，配置由插件自己拥有：非机密字段存 `host.storage`（`plugin-data/tts/storage.json` 的 `engineConfig`），API Key 存 `host.secrets`（加密），在**插件页面**编辑；不再占用系统设置页。字段 schema 的单源是 `lib/engines/config.mjs`，服务端引擎构造、面板表单与本文表都从它派生。
+
+保存时插件写 storage / secrets，然后按配置签名重建引擎注册（签名不变就不打断进行中的合成）；卸载或清空密钥即撤销。密钥永不回传浏览器，面板只看到 `hasValue`。
+
+| 引擎 ID          | 适配器           | 接口                                                    | 可配置字段                                                       |
+| ---------------- | ---------------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
+| `openai-tts`     | `openai.mjs`     | `POST {baseUrl}/audio/speech`（OpenAI 事实标准）        | `apiKey` / `baseUrl` / `model` / `voice` / `voices` / `authMode` |
+| `minimax-tts`    | `minimax.mjs`    | `POST {baseUrl}/t2a_v2?GroupId=` 与 `POST /get_voice`   | `apiKey` / `groupId` / `baseUrl` / `model` / `voice`             |
+| `elevenlabs-tts` | `elevenlabs.mjs` | `POST /v1/text-to-speech/{voiceId}` 与 `GET /v1/voices` | `apiKey` / `model` / `voice`                                     |
+
+OpenAI 兼容适配器同时覆盖 Groq、SiliconFlow、Together、Fireworks、Azure OpenAI（`api-key` 鉴权 + deployment Base URL）以及本地 Kokoro / openedai-speech / Speaches / LM Studio / vLLM。Base URL 的 query 会保留，因此 Azure 的 `api-version` 和 MiniMax 的 `GroupId` 不会被覆盖。
+
+三个适配器共用 `http.mjs` 的 URL 拼接、错误归一、超时/取消与 16 MiB 音频上限；厂商差异只在各自的请求体和响应字段里。MiniMax 把业务错误放在 HTTP 200 的 `base_resp` 中，适配器显式检查；其音频是 hex 字符串，解码后交给中心。ElevenLabs 声明 `supportsRate: false`。音色目录：OpenAI 兼容来自配置里的逗号分隔清单，MiniMax 来自 `get_voice`，ElevenLabs 来自 `/voices`。
+
+AI 工具和 `/plugins-api/tts/speak` 也接受短名 `openai` / `minimax` / `elevenlabs`，由 `engineId()` 映射到上述注册 ID。
 
 ## 画布语音节点
 
@@ -98,4 +118,4 @@ QQ 通过 `silk-wasm@3.7.1` 转成 SILK，按 `file_type: 3` 上传并用 `msg_t
 
 ## 验证
 
-核心回归覆盖 `tts-service`、`tts-routes`、`tts-system`、`tts-client`、`tts-audio`、`tts`、`tts-pipeline`、`qq-voice`、`qq-features`、`qq-media`，以及插件宿主和 SDK mock。涉及运行态修改时验证原生系统 WAV 导出与 WAV/AAC → SILK 的真实编码链路；QQ 线上投递需要可用机器人账号与平台授权，离线测试使用隔离的 QQ API mock。
+核心回归覆盖 `tts-service`、`tts-routes`、`tts-system`、`tts-client`、`tts-audio`、`tts`、`tts-pipeline`、`qq-voice`、`qq-features`、`qq-media`、在线适配器（`plugins/tts/lib/engines/engines.test.ts`，注入 fetch，不依赖真实密钥），以及插件宿主和 SDK mock。涉及运行态修改时验证原生系统 WAV 导出与 WAV/AAC → SILK 的真实编码链路；QQ 线上投递需要可用机器人账号与平台授权，离线测试使用隔离的 QQ API mock。

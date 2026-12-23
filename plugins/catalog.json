@@ -154,7 +154,7 @@
 		"descriptionEn": "WeChat channel (ilink protocol, same origin as Tencent openclaw-weixin): outbound long-polling, drive the agent from WeChat, no public IP needed.",
 		"source": "xing-shuyin/keel/plugins/wechat-ilink",
 		"homepage": "https://github.com/xing-shuyin/keel/tree/main/plugins/wechat-ilink",
-		"version": "0.5.11"
+		"version": "0.6.0"
 	},
 	{
 		"id": "feishu",

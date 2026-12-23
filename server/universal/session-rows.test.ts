@@ -177,4 +177,16 @@ describe("通用引擎会话行 · 目标项目 / hasMore（旧 sessions 帧退�
 		expect(frame.rows.map((r) => r.key.id)).toEqual(["a"]);
 		expect(frame.rows[0]?.resident).toBe(true);
 	});
+
+	it("盘上遗留的空白「新对话」（零消息、未置顶、默认标题）不出历史行", () => {
+		const { host, sent } = hostOf({
+			disk: [
+				conv("empty-1", { title: "新对话", messages: [] }),
+				conv("empty-pinned", { title: "新对话", messages: [], pinned: true }),
+				conv("named", { title: "自定义标题", messages: [] }),
+			],
+		});
+		emitUniversalShadowSessionRows(host, "opencode");
+		expect(rowsOf(sent).rows.map((r) => r.key.id)).toEqual(["empty-pinned", "named"]);
+	});
 });

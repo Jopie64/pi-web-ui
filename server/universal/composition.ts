@@ -23,6 +23,7 @@ import type {
 } from "../../shared/protocol.js";
 
 import { PlanStore } from "../core/runtime/domains/goals/plan-store.js";
+import { hasUniversalHistoryRow } from "./session-rows.js";
 import { FilesService } from "../files-service.js";
 import { uploadLimitBytes } from "../payload-limits.js";
 import { TerminalManager } from "../terminals.js";
@@ -619,7 +620,7 @@ export function composeUniversalSession(
  * 服务装好之后的初始化：恢复/新建对话、记住工作区、探测引擎可用性。
  */
 export function bootstrapUniversalSession(opts: UniversalSessionOptions, host: UniversalSessionCompositionHost): void {
-	const existing = host.store.listConversations(host.cwd);
+	const existing = host.store.listConversations(host.cwd).filter(hasUniversalHistoryRow);
 	if (existing.length > 0) {
 		// 存储返回的是缓存快照（外壳拷贝）；进内存的活跃对话必须各自独立一份，否则写入会污染缓存。
 		const loaded = existing.map((conv) => {

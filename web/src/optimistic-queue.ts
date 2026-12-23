@@ -3,13 +3,10 @@ import { hasSendableContent } from "./composer-gate";
 import { removeQueuedByIndexOrText } from "../../shared/queue-utils.js";
 import { formatStreamingPrompt, readTextQuote, splitQuotedPrompt } from "../../shared/text-quote.js";
 
-export const OPTIMISTIC_ADD_TTL_MS = 15_000;
-export const OPTIMISTIC_REMOVE_TTL_MS = 3_000;
 export const OPTIMISTIC_ECHO_TTL_MS = 15_000;
 /**
- * 已入队回显的「安全上限」：压缩期间服务端回执 `prompt_queued` 后，气泡不能按 15 秒 TTL 消失
- * （压缩常超过 15 秒，消失再冒出来比直接报错更糟）。真正的回收点是真实 user 消息落账。
- * 这里只给一个「不会变成永久幽灵」的上限：服务端丢弃排队意图会另有 warning 提示。
+ * 已回执回显的泄漏上限（**不是对账机制**）：压缩期多条消息合并排空时，一条 user 消息只能带一个
+ * 幂等键，其余回显等不到自己的 id；服务端静默丢意图也需要一个出口。正常路径靠 clientId 精确收口。
  */
 export const OPTIMISTIC_ECHO_QUEUED_TTL_MS = 10 * 60_000;
 export const OPTIMISTIC_ECHO_ID_PREFIX = "echo-";
@@ -25,29 +22,32 @@ export function isEchoMessageId(id: string | undefined): boolean {
 export interface PendingQueueAdd {
 	conversationId: string;
 	kind: "steer" | "followUp";
-	clientId?: string;
+	/** 客户端生成的幂等键：对账的唯一依据（服务端队列条目把它原样回显）。 */
+	clientId: string;
 	rawText: string;
 	formattedText: string;
-	baselineQueueMatches: number;
+	/** 交接给转录时的基线：`UiMessage` 不带 clientId，这一段只能按正文认领。 */
 	baselineUserMsgMatches: number;
 	createdAt: number;
-	/** 已入服务端队列后的最后一次确认时间：交接期用于防止队列先清空、用户消息尚未落账时气泡闪没。 */
-	lastConfirmedAt?: number;
+	/** 服务端队列第一次出现该 `clientId` 的时刻：此后从队列消失 = 已交付。 */
+	confirmedAt?: number;
 	item: QueuedPromptItem;
 }
 
 export interface PendingQueueRemove {
 	conversationId: string;
 	kind: "steer" | "followUp";
-	text: string;
-	index?: number;
+	/** 目标服务端条目的身份：有 id 用 id，否则用 clientId。 */
 	id?: string;
-	expectedRemainingMatches: number;
+	clientId?: string;
+	text: string;
 	createdAt: number;
 }
 
 export interface PendingPromptEcho {
 	conversationId: string;
+	/** 发出时的幂等键：`prompt_queued` 回执按它精确标记。 */
+	clientId?: string;
 	rawText: string;
 	messageId: string;
 	baselineUserMsgMatches: number;
@@ -162,14 +162,6 @@ export function isSameQueuedPrompt(a: string, b: string): boolean {
 	return normalizeQueuedPromptKey(a) === normalizeQueuedPromptKey(b);
 }
 
-export function countMatchingInQueue(list: readonly string[], target: string): number {
-	let count = 0;
-	for (const item of list) {
-		if (isSameQueuedPrompt(item, target)) count += 1;
-	}
-	return count;
-}
-
 export function countMatchingUserMessages(messages: readonly UiMessage[], rawText: string): number {
 	const norm = rawText.trim();
 	let count = 0;
@@ -220,6 +212,7 @@ export function recordOptimisticPromptEcho(
 	opts: {
 		text: string;
 		attachments?: readonly PromptAttachment[];
+		clientId?: string;
 		now?: number;
 	},
 ): { tracker: OptimisticQueueTracker; state: UiState | null } {
@@ -232,6 +225,7 @@ export function recordOptimisticPromptEcho(
 	const seq = nextEchoSeq(tracker);
 	const entry: PendingPromptEcho = {
 		conversationId: state.conversationId,
+		...(opts.clientId ? { clientId: opts.clientId } : {}),
 		rawText,
 		messageId: makeEchoId(seq),
 		baselineUserMsgMatches: countMatchingUserMessages(state.messages, rawText),
@@ -249,7 +243,10 @@ function echoesOf(tracker: OptimisticQueueTracker): PendingPromptEcho[] {
 	return tracker.echoes ?? [];
 }
 
-/** 回显气泡该不该回收：已入队的从入队时刻起算更长的上限，其余仍是 15 秒 TTL。 */
+/**
+ * 回显气泡该不该按时间回收：未回执的走 15 秒；已回执的只留 10 分钟泄漏上限，
+ * 正常由真实 user 消息（带 clientId）落账或错误回滚收掉，压缩再久也不消失。
+ */
 function echoExpired(echo: PendingPromptEcho, now: number): boolean {
 	if (echo.queuedAt === undefined) return now - echo.createdAt >= OPTIMISTIC_ECHO_TTL_MS;
 	return now - echo.queuedAt >= OPTIMISTIC_ECHO_QUEUED_TTL_MS;
@@ -262,15 +259,14 @@ function echoExpired(echo: PendingPromptEcho, now: number): boolean {
 export function markOptimisticPromptEchoQueued(
 	tracker: OptimisticQueueTracker,
 	conversationId: string,
-	text: string,
+	clientId: string,
 	now = Date.now(),
 ): OptimisticQueueTracker {
-	const target = (text ?? "").trim();
-	if (!target) return tracker;
+	if (!clientId) return tracker;
 	let changed = false;
 	const echoes = echoesOf(tracker).map((echo) => {
 		if (changed || echo.queuedAt !== undefined) return echo;
-		if (echo.conversationId !== conversationId || echo.rawText !== target) return echo;
+		if (echo.conversationId !== conversationId || echo.clientId !== clientId) return echo;
 		changed = true;
 		return { ...echo, queuedAt: now };
 	});
@@ -322,7 +318,9 @@ export function recordOptimisticQueueAdd(
 			queue: opts.queue,
 			goalReviewing: opts.goalReviewing,
 		}) ||
-		!state
+		!state ||
+		// 没有幂等键就不画乐观气泡：气泡只能按 id 兑付，猜不出来不如交给服务端帧。
+		!opts.clientId
 	) {
 		return { tracker, state };
 	}
@@ -333,21 +331,10 @@ export function recordOptimisticQueueAdd(
 	const kind: "steer" | "followUp" = opts.queue || !steerSupported ? "followUp" : "steer";
 	const formattedText = formatOptimisticQueuedPrompt(opts.text, opts.attachments);
 	const rawText = splitQuotedPrompt(formattedText).text.trim();
-	const currentList = kind === "steer" ? state.queue.steering : state.queue.followUp;
-
-	const unconfirmedSameCount = tracker.adds.filter(
-		(a) =>
-			a.conversationId === state.conversationId &&
-			a.kind === kind &&
-			isSameQueuedPrompt(a.formattedText, formattedText),
-	).length;
-	const currentTotalMatches = countMatchingInQueue(currentList, formattedText);
-	const baselineQueueMatches = Math.max(0, currentTotalMatches - unconfirmedSameCount);
-	const baselineUserMsgMatches = countMatchingUserMessages(state.messages, rawText);
 
 	const item: QueuedPromptItem = {
-		id: `optimistic-${state.conversationId}-${now}-${tracker.adds.length}`,
-		...(opts.clientId ? { clientId: opts.clientId } : {}),
+		id: `optimistic-${opts.clientId}`,
+		clientId: opts.clientId,
 		text: formattedText,
 		...(opts.attachments?.length ? { attachments: [...opts.attachments] } : {}),
 		createdAt: now,
@@ -355,11 +342,10 @@ export function recordOptimisticQueueAdd(
 	const addEntry: PendingQueueAdd = {
 		conversationId: state.conversationId,
 		kind,
-		...(opts.clientId ? { clientId: opts.clientId } : {}),
+		clientId: opts.clientId,
 		rawText,
 		formattedText,
-		baselineQueueMatches,
-		baselineUserMsgMatches,
+		baselineUserMsgMatches: countMatchingUserMessages(state.messages, rawText),
 		createdAt: now,
 		item,
 	};
@@ -408,34 +394,32 @@ export function recordOptimisticQueueRemove(
 	const currentList = kind === "steer" ? state.queue.steering : state.queue.followUp;
 	const nextList = removeQueuedByIndexOrText(currentList, text, index);
 	const currentEntries = queueEntriesOf(state.queue);
+	const entriesOfKind = kind === "steer" ? currentEntries.steering : currentEntries.followUp;
+	// 撤回也带上身份：优先用调用方给的 id，其次按列表位置/正文找到那条服务端条目。
+	const targetEntry =
+		(id ? entriesOfKind.find((e) => e.id === id) : undefined) ??
+		(typeof index === "number" ? entriesOfKind[index] : undefined) ??
+		entriesOfKind.find((e) => isSameQueuedPrompt(e.text, text));
 	const nextEntries =
 		kind === "steer"
 			? { ...currentEntries, steering: removeQueueEntry(currentEntries.steering, text, index, id) }
 			: { ...currentEntries, followUp: removeQueueEntry(currentEntries.followUp, text, index, id) };
 
-	let nextAdds = tracker.adds;
-	const pendingAddIdx = nextAdds.findIndex(
-		(a) => a.conversationId === state.conversationId && a.kind === kind && isSameQueuedPrompt(a.formattedText, text),
-	);
-	if (pendingAddIdx >= 0) {
-		nextAdds = [...nextAdds.slice(0, pendingAddIdx), ...nextAdds.slice(pendingAddIdx + 1)];
-	}
-	let nextBridges = bridgesOf(tracker);
-	const bridgeIdx = nextBridges.findIndex(
-		(a) => a.conversationId === state.conversationId && a.kind === kind && isSameQueuedPrompt(a.formattedText, text),
-	);
-	if (bridgeIdx >= 0) {
-		nextBridges = [...nextBridges.slice(0, bridgeIdx), ...nextBridges.slice(bridgeIdx + 1)];
-	}
+	const matchesTarget = (a: PendingQueueAdd): boolean =>
+		a.conversationId === state.conversationId &&
+		a.kind === kind &&
+		(targetEntry?.clientId ? a.clientId === targetEntry.clientId : isSameQueuedPrompt(a.formattedText, text));
 
-	const expectedRemainingMatches = countMatchingInQueue(nextList, text);
+	const nextAdds = tracker.adds.filter((a) => !matchesTarget(a));
+	const nextBridges = bridgesOf(tracker).filter((a) => !matchesTarget(a));
+
+	const targetId = targetEntry?.id ?? id;
 	const removeEntry: PendingQueueRemove = {
 		conversationId: state.conversationId,
 		kind,
+		...(targetId ? { id: targetId } : {}),
+		...(targetEntry?.clientId ? { clientId: targetEntry.clientId } : {}),
 		text,
-		index,
-		...(id ? { id } : {}),
-		expectedRemainingMatches,
 		createdAt: now,
 	};
 
@@ -468,60 +452,50 @@ export function reconcileOptimisticQueue(
 	}
 
 	const convId = incomingState.conversationId;
-	if (!incomingState.isStreaming) {
-		const keptAdds = tracker.adds.filter(
-			(a) => a.conversationId !== convId && now - a.createdAt < OPTIMISTIC_ADD_TTL_MS,
-		);
-		const keptRemoves = tracker.removes.filter(
-			(r) => r.conversationId !== convId && now - r.createdAt < OPTIMISTIC_REMOVE_TTL_MS,
-		);
-		const keptBridges = bridgesOf(tracker).filter(
-			(a) => a.conversationId !== convId && now - (a.lastConfirmedAt ?? a.createdAt) < OPTIMISTIC_ADD_TTL_MS,
-		);
-		if (
-			keptAdds.length === tracker.adds.length &&
-			keptRemoves.length === tracker.removes.length &&
-			keptBridges.length === bridgesOf(tracker).length
-		) {
-			return { tracker, state: incomingState };
-		}
-		return {
-			tracker: { ...tracker, adds: keptAdds, removes: keptRemoves, bridges: keptBridges },
-			state: incomingState,
-		};
-	}
+	// 乐观账只记当前对话：切走 / 重连后没有可兑的权威帧，留着就是幽灵；重连时服务端队列帧（带 clientId）直接恢复。
+	const keptAdds = tracker.adds.filter((a) => a.conversationId === convId);
+	const keptRemoves = tracker.removes.filter((r) => r.conversationId === convId);
+	const keptBridges = bridgesOf(tracker).filter((a) => a.conversationId === convId);
+	const foreignDropped =
+		keptAdds.length !== tracker.adds.length ||
+		keptRemoves.length !== tracker.removes.length ||
+		keptBridges.length !== bridgesOf(tracker).length;
 
-	let steering = [...incomingState.queue.steering];
-	let followUp = [...incomingState.queue.followUp];
+	const steering = [...incomingState.queue.steering];
+	const followUp = [...incomingState.queue.followUp];
 	const incomingEntries = queueEntriesOf(incomingState.queue);
-	let steeringEntries = [...incomingEntries.steering];
-	let followUpEntries = [...incomingEntries.followUp];
+	const steeringEntries = [...incomingEntries.steering];
+	const followUpEntries = [...incomingEntries.followUp];
 	let queueMutated = false;
 
+	const listOf = (kind: "steer" | "followUp"): string[] => (kind === "steer" ? steering : followUp);
+	const entriesOf = (kind: "steer" | "followUp"): QueuedPromptItem[] =>
+		kind === "steer" ? steeringEntries : followUpEntries;
+
+	// 撤回：服务端队列帧里目标身份消失 = 已生效（帧即回执）；还在 = 继续按住，别让旧帧把它闪回来。
 	const nextRemoves: PendingQueueRemove[] = [];
-	for (const rem of tracker.removes) {
-		if (now - rem.createdAt >= OPTIMISTIC_REMOVE_TTL_MS) continue;
-		if (rem.conversationId !== convId) {
+	for (const rem of keptRemoves) {
+		const entries = entriesOf(rem.kind);
+		const at = entries.findIndex(
+			(e) =>
+				(rem.id !== undefined && e.id === rem.id) ||
+				(rem.id === undefined && rem.clientId !== undefined && e.clientId === rem.clientId),
+		);
+		if (at >= 0) {
+			const [entry] = entries.splice(at, 1);
+			const textAt = entry ? listOf(rem.kind).indexOf(entry.text) : -1;
+			if (textAt >= 0) listOf(rem.kind).splice(textAt, 1);
+			queueMutated = true;
 			nextRemoves.push(rem);
 			continue;
 		}
-		const targetList = rem.kind === "steer" ? steering : followUp;
-		const serverMatches = countMatchingInQueue(targetList, rem.text);
-		if (serverMatches > rem.expectedRemainingMatches) {
-			let stripped = removeQueuedByIndexOrText(targetList, rem.text, rem.index);
-			if (stripped.length === targetList.length) {
-				const fallbackIdx = targetList.findIndex((item) => isSameQueuedPrompt(item, rem.text));
-				if (fallbackIdx >= 0) {
-					stripped = [...targetList.slice(0, fallbackIdx), ...targetList.slice(fallbackIdx + 1)];
-				}
-			}
-			if (rem.kind === "steer") {
-				steering = stripped;
-				steeringEntries = removeQueueEntry(steeringEntries, rem.text, rem.index, rem.id);
-			} else {
-				followUp = stripped;
-				followUpEntries = removeQueueEntry(followUpEntries, rem.text, rem.index, rem.id);
-			}
+		// 身份对不上（老帧 / 引擎没回 entries）：按正文按住同一条，别让旧帧闪回。
+		const list = listOf(rem.kind);
+		const textAt = list.findIndex((t) => isSameQueuedPrompt(t, rem.text));
+		if (textAt >= 0) {
+			list.splice(textAt, 1);
+			const entryAt = entries.findIndex((e) => isSameQueuedPrompt(e.text, rem.text));
+			if (entryAt >= 0) entries.splice(entryAt, 1);
 			queueMutated = true;
 			nextRemoves.push(rem);
 		}
@@ -529,70 +503,49 @@ export function reconcileOptimisticQueue(
 
 	const nextAdds: PendingQueueAdd[] = [];
 	const nextBridges: PendingQueueAdd[] = [];
-	const claimedServerExtras = new Map<string, number>();
-	const claimedUserMessages = new Map<string, number>();
 
-	const reconcileEntry = (add: PendingQueueAdd, isBridge: boolean): void => {
-		if (add.conversationId !== convId) {
-			if (!(now - (add.lastConfirmedAt ?? add.createdAt) >= OPTIMISTIC_ADD_TTL_MS)) {
-				(isBridge ? nextBridges : nextAdds).push(add);
-			}
+	const reconcileEntry = (add: PendingQueueAdd): void => {
+		const entries = entriesOf(add.kind);
+		if (entries.some((entry) => entry.clientId === add.clientId)) {
+			// 服务端队列已持有这条：展示源是服务端条目，只记住「曾确认」用于交付交接。
+			nextBridges.push(add.confirmedAt === undefined ? { ...add, confirmedAt: now } : add);
 			return;
 		}
-		const key = `${add.kind}:${normalizeQueuedPromptKey(add.formattedText)}`;
-		const targetList = add.kind === "steer" ? steering : followUp;
-		const targetEntries = add.kind === "steer" ? steeringEntries : followUpEntries;
-		const claimed = claimedServerExtras.get(key) ?? 0;
-
-		const confirmedByClientId = Boolean(add.clientId && targetEntries.some((entry) => entry.clientId === add.clientId));
-		const serverQueueMatches = countMatchingInQueue(targetList, add.formattedText);
-		const confirmedInQueue = confirmedByClientId || serverQueueMatches > add.baselineQueueMatches + claimed;
-		if (confirmedInQueue) {
-			claimedServerExtras.set(key, claimed + 1);
-			const last = add.lastConfirmedAt;
-			const refreshed = !isBridge || last === undefined || now - last >= 1000 ? { ...add, lastConfirmedAt: now } : add;
-			nextBridges.push(refreshed);
+		if (add.confirmedAt !== undefined) {
+			// 已确认后从队列消失 = 已交付：等 user 消息落账。带 clientId 的消息精确认领；
+			// 快照里压根没有标注时（历史/未标注引擎）才退回正文基线。
+			if (incomingState.messages.some((m) => m.role === "user" && m.clientId === add.clientId)) return;
+			const canFallback = !incomingState.messages.some((m) => m.role === "user" && m.clientId);
+			if (canFallback && countMatchingUserMessages(incomingState.messages, add.rawText) > add.baselineUserMsgMatches)
+				return;
+			// 转录还没落账：桥接显示，避免交付瞬间闪没；回合已收口还没落账 = 被丢弃，不再幽灵。
+			if (!incomingState.isStreaming) return;
+		} else if (!incomingState.isStreaming) {
+			// 从未进过服务端队列且回合已结束 = 服务端没收下。
 			return;
 		}
-
-		const claimedMsg = claimedUserMessages.get(key) ?? 0;
-		const serverUserMsgMatches = countMatchingUserMessages(incomingState.messages, add.rawText);
-		if (serverUserMsgMatches > add.baselineUserMsgMatches + claimedMsg) {
-			claimedUserMessages.set(key, claimedMsg + 1);
-			return;
-		}
-
-		// 既不在服务端队列、也未落账为用户消息：保持乐观气泡可见（桥接服务端队列已清空、
-		// user 消息还没进入快照的交接窗口，避免插队消息先闪没）。
-		if (isBridge) {
-			const last = add.lastConfirmedAt ?? add.createdAt;
-			if (now - last >= OPTIMISTIC_ADD_TTL_MS) return;
-		} else if (now - add.createdAt >= OPTIMISTIC_ADD_TTL_MS) {
-			return;
-		}
-		if (add.kind === "steer") {
-			steering.push(add.formattedText);
-			steeringEntries.push(add.item);
-		} else {
-			followUp.push(add.formattedText);
-			followUpEntries.push(add.item);
-		}
-		claimedServerExtras.set(key, claimed + 1);
+		const list = listOf(add.kind);
+		list.push(add.formattedText);
+		entries.push(add.item);
 		queueMutated = true;
-		(isBridge ? nextBridges : nextAdds).push(add);
+		if (add.confirmedAt !== undefined) nextBridges.push(add);
+		else nextAdds.push(add);
 	};
 
 	// 先处理已入队的桥接项，再处理尚未被服务端确认的新增项，保持原排队顺序。
-	for (const bridge of bridgesOf(tracker)) reconcileEntry(bridge, true);
-	for (const add of tracker.adds) reconcileEntry(add, false);
+	for (const bridge of keptBridges) reconcileEntry(bridge);
+	for (const add of keptAdds) reconcileEntry(add);
 
-	const prevBridges = bridgesOf(tracker);
 	const bridgesChanged =
-		prevBridges.length !== nextBridges.length || nextBridges.some((entry, index) => prevBridges[index] !== entry);
-	const nextTracker =
-		nextAdds.length === tracker.adds.length && nextRemoves.length === tracker.removes.length && !bridgesChanged
-			? tracker
-			: { ...tracker, adds: nextAdds, removes: nextRemoves, bridges: nextBridges };
+		keptBridges.length !== nextBridges.length || nextBridges.some((entry, index) => keptBridges[index] !== entry);
+	const trackerChanged =
+		foreignDropped ||
+		nextAdds.length !== keptAdds.length ||
+		nextRemoves.length !== keptRemoves.length ||
+		bridgesChanged;
+	const nextTracker = trackerChanged
+		? { ...tracker, adds: nextAdds, removes: nextRemoves, bridges: nextBridges }
+		: tracker;
 
 	if (!queueMutated) {
 		return { tracker: nextTracker, state: incomingState };
@@ -697,8 +650,14 @@ export function reconcileOptimisticPromptEchoes(
 			keptEchoes.push(echo);
 			continue;
 		}
+		if (echo.clientId && incomingState.messages.some((m) => m.role === "user" && m.clientId === echo.clientId)) {
+			staleEchoIds.add(echo.messageId);
+			continue;
+		}
+		// 有标注的快照只认 id：同文本的另一条落账不能把这条误收。
+		const canFallback = !echo.clientId || !incomingState.messages.some((m) => m.role === "user" && m.clientId);
 		const serverMatches = countMatchingUserMessages(incomingState.messages, echo.rawText);
-		if (serverMatches > echo.baselineUserMsgMatches) {
+		if (canFallback && serverMatches > echo.baselineUserMsgMatches) {
 			staleEchoIds.add(echo.messageId);
 			continue;
 		}

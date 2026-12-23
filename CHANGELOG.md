@@ -12,6 +12,25 @@
 
 暂无未发布内容。
 
+## [0.137.0] - 2026-12-23
+
+### Added
+
+- **统一会话行模型（`session_rows`）全链路落地**：服务端与前端完成从旧 `sessions` / `conversations` 帧向统一 `session_rows` 帧的迁移，统一承载跨引擎会话分页（`hasMore`）、CLI 实时相位（`badges.nativeCliLive`）、徽标（`agentPreset` / `error` / `botId` / `botName`）、`elsewhere` 与活动对话标识，并补齐服务端闲置驻留自动淘汰（idle LRU）。
+- **TTS 插件支持多在线语音引擎（1.5.5 → 1.8.0）**：新增 OpenAI 兼容（OpenAI / Groq / SiliconFlow / Together / Azure / 本地 Kokoro 等）、MiniMax T2A v2 与 ElevenLabs 在线语音引擎，密钥加密保存于插件数据目录，支持在插件页直接配置。
+- **浏览器 `allowEval` 默认开启**：浏览器扩展与原生浏览器默认允许 `allowEval`，相关文案同步更新。
+
+### Fixed
+
+- **补齐 `keel-engine` 运行时依赖声明（#1228）**：打包复查阶段校验 `dist/**` 裸包 import，防止全局安装缺少运行时依赖。
+- **后台任务批量唤醒（#1230）**：修复 `batch` 唤醒模式被其他无关在跑任务阻塞的问题。
+- **乐观队列幂等对账与微信通道升级**：前端乐观队列引入 `clientId` 精确对账，避免交接期气泡闪烁或幽灵回显；微信通道插件（`wechat-ilink` 0.5.11 → 0.6.0）优化消息与会话处理并补充单测。
+- **更新手机本地引擎 `libtalloc` pin（2.5.0 → 2.6.0）**：解决 Termux 上游旧包清理导致的构建 404 问题。
+
+### Changed
+
+- **协议升级（v71 → v78）与旧帧退场**：全面退场旧 `sessions` 与 `conversations` 帧及相关本地缓存；存储层收敛至 `SessionDirectory` 单入口，标题收敛至会话文件单写，血缘父指针只认子会话 link。
+
 ## [0.136.0] - 2026-12-22
 
 ### Added
@@ -3089,7 +3108,8 @@ when?, children?}`，也收 `topbar` / `settings` 这类简写别名）；宿主
 [0.90.1]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.1
 [0.90.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.90.0
 [0.89.0]: https://github.com/xing-shuyin/pi-web-ui/releases/tag/v0.89.0
-[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.136.0...main
+[Unreleased]: https://github.com/xing-shuyin/keel/compare/v0.137.0...main
+[0.137.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.137.0
 [0.136.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.136.0
 [0.135.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.135.0
 [0.134.0]: https://github.com/xing-shuyin/keel/releases/tag/v0.134.0

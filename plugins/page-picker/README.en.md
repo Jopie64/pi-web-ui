@@ -248,7 +248,7 @@ informational only, no interception, fades after 2 seconds, so you don't think t
 | `scroll` | `selector?`, `to?{x,y}`, `by?{x,y}`                   | Scrolls, or scrolls an element into view                                                                                                 |
 | `goto`   | `url`                                                 | Navigates (returns the result first, then navigates, so the call never turns into "no response")                                         |
 | `wait`   | `selector?`, `text?`, `timeoutMs?`                    | Waits for an element/text to appear (what SPA async rendering relies on)                                                                 |
-| `eval`   | `code`                                                | Executes a snippet of JS in the page (**on by default**, see below)                                                                     |
+| `eval`   | `code`                                                | Executes a snippet of JS in the page (**on by default**, see below)                                                                      |
 | `shot`   | `selector?`, `maxEdge?`                               | **Screenshot** (the AI's eyes): whole viewport or one element, long edge 1280 by default, max 1568. Needs extra authorization, see below |
 
 Besides listing pages, `pages` / `status` also answer "**which page is the user looking at**": the `active` tab in the last focused window,

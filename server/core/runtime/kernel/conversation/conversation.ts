@@ -71,6 +71,10 @@ export class Conversation {
 	private approvalPolicyState: ApprovalPolicy | undefined;
 	/** 输入控制权租约：随本轮开始颁发、随本轮收尾自动释放（同一时刻只有一个输入控制端）。 */
 	private controlState: ConversationControl | null = null;
+	/** user 消息 id → 提示词幂等键：投影时按投递 FIFO 认领并缓存（#1229）。 */
+	private readonly promptClientIds = new Map<string, string>();
+	/** 首次投影时已存在的 user 消息 id：历史消息没有幂等键，不能被新投递误认领。 */
+	private promptBaseline: Set<string> | null = null;
 
 	constructor(init: ConversationInit) {
 		const normalizedAgentProfile = normalizeConversationAgentProfile(init.agentProfile);
@@ -275,6 +279,28 @@ export class Conversation {
 	compactionView(): { reason: string; startedAt: number } | null {
 		const gate = this.compactionState;
 		return gate?.phase === "running" ? { reason: gate.reason, startedAt: gate.startedAt } : null;
+	}
+
+	/**
+	 * 投影前登记当前全部 user 消息 id：第一次调用记下历史基线（旧消息永远不认领新投递），
+	 * 之后清掉已不在转录里的缓存，避免重问/回退后留下错标。
+	 */
+	beginPromptProjection(userMessageIds: readonly string[]): void {
+		if (this.promptBaseline === null) this.promptBaseline = new Set(userMessageIds);
+		if (this.promptClientIds.size === 0) return;
+		const alive = new Set(userMessageIds);
+		for (const id of this.promptClientIds.keys()) if (!alive.has(id)) this.promptClientIds.delete(id);
+	}
+
+	/** 认领这条 user 消息的幂等键：已缓存则复用，否则按投递 FIFO 取最早一条。 */
+	claimPromptClientId(messageId: string): string | undefined {
+		const known = this.promptClientIds.get(messageId);
+		if (known) return known;
+		if (this.promptBaseline?.has(messageId)) return undefined;
+		const next = this.queues.takeDelivery();
+		if (!next?.clientId) return undefined;
+		this.promptClientIds.set(messageId, next.clientId);
+		return next.clientId;
 	}
 
 	/** 自动重试态：`null` = 未在自动重试。 */

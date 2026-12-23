@@ -8,11 +8,7 @@ interface ConvGroup {
 	convs: SessionRow[];
 }
 
-export function groupConversations(
-	list: SessionRow[],
-	currentCwd: string,
-	activeConversationId: string,
-): ConvGroup[] {
+export function groupConversations(list: SessionRow[], currentCwd: string, activeConversationId: string): ConvGroup[] {
 	const byId = new Map(list.map((c) => [rowId(c), c]));
 	const resolvedCwds = new Map<string, string>();
 	const groupCwdOf = (c: SessionRow): string => {
@@ -88,10 +84,7 @@ export interface ConvRowItem {
 	hasQuestion: boolean;
 }
 
-export function buildConversationRows(
-	convs: SessionRow[],
-	collapsedParentIds: Set<string> = new Set(),
-): ConvRowItem[] {
+export function buildConversationRows(convs: SessionRow[], collapsedParentIds: Set<string> = new Set()): ConvRowItem[] {
 	const byId = new Map(convs.map((x) => [rowId(x), x]));
 	const kids = new Map<string, SessionRow[]>();
 	const roots: SessionRow[] = [];

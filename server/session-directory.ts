@@ -34,7 +34,11 @@ import { piSessionIdFromFile } from "./core/runtime/app/session-rows.js";
 import { scanSessionListInfo } from "./core/runtime/session-list-scan.js";
 import { isInsideSessionsDir, piSessionsRoot } from "./core/runtime/session-search.js";
 import { SessionIndex, type SessionRecord, type SessionSource } from "./session-index.js";
-import { crossProjectSubagentConversations, universalConversationRecord } from "./universal/session-rows.js";
+import {
+	crossProjectSubagentConversations,
+	hasUniversalHistoryRow,
+	universalConversationRecord,
+} from "./universal/session-rows.js";
 import { UniversalSessionStore } from "./universal/session-store.js";
 import type { UniversalConversation } from "./universal/universal-types.js";
 
@@ -67,11 +71,6 @@ export interface SessionDirectoryOptions {
 	engines?: readonly EngineId[];
 	/** pi 转录根解析（缺省 `HistoryRoots`：按 dataDir / cwd 推导）。 */
 	historyRoots?: HistoryRootResolver;
-}
-
-function hasUniversalHistoryRow(conv: UniversalConversation): boolean {
-	if (conv.isSubagent && conv.isEphemeral) return false;
-	return conv.messages.length > 0 || Boolean(conv.pinned) || !isDefaultConversationTitle(conv.title);
 }
 
 function clipDisplayName(text: string): string {

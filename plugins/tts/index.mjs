@@ -8,6 +8,15 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createSession, postCompletion, buildRepeatPrompt } from "./lib/session.mjs";
 import { obtainPowHeader, POW_TARGET_COMPLETION } from "./lib/pow.mjs";
 import { synthesizeToWavBuffer } from "./lib/tts.mjs";
+import {
+	createHttpEngines,
+	engineConfigSignature,
+	ENGINE_PROVIDERS,
+	HTTP_ENGINE_IDS,
+	httpEngineStatus,
+	normalizeEngineConfig,
+	providerById,
+} from "./lib/engines/index.mjs";
 
 const DOUBAO_SPEAKERS = {
 	yangguang: "zh_male_qingyiyuxuan_mars_bigtts",
@@ -142,7 +151,35 @@ export default {
 		const dsSessionFile = path.join(host.dir, "deepseek_bridge_session.json");
 		const extDir = path.join(host.dir, "extension");
 
+		// 豆包 / DeepSeek 的凭据也在插件页面配置（加密存入 host.secrets），文件与系统设置保留为兼容回退。
+		const VOICE_CREDENTIAL_PROVIDERS = [
+			{
+				id: "doubao",
+				label: "豆包语音",
+				labelEn: "Doubao Voice",
+				fields: [
+					{ key: "apiKey", type: "password", secret: true, label: "火山引擎 API Key", labelEn: "Volcengine API key" },
+					{ key: "cookie", type: "password", secret: true, label: "网页 Cookie", labelEn: "Web cookie" },
+				],
+			},
+			{
+				id: "deepseek",
+				label: "DeepSeek 语音",
+				labelEn: "DeepSeek Voice",
+				fields: [{ key: "token", type: "password", secret: true, label: "userToken", labelEn: "userToken" }],
+			},
+		];
+		const secretValue = (key) => {
+			try {
+				return String(host.secrets?.get?.(key) ?? "").trim();
+			} catch {
+				return "";
+			}
+		};
+
 		async function readDoubaoCookie() {
+			const saved = secretValue("doubao.cookie");
+			if (saved) return saved;
 			try {
 				if (existsSync(cookieFile)) return (await fs.readFile(cookieFile, "utf-8")).trim();
 				if (existsSync(legacyCookieFile)) return (await fs.readFile(legacyCookieFile, "utf-8")).trim();
@@ -151,6 +188,8 @@ export default {
 		}
 
 		async function readDeepSeekToken() {
+			const saved = secretValue("deepseek.token");
+			if (saved) return saved;
 			const settings = host.getSettings?.() ?? {};
 			if (settings.deepseekToken && settings.deepseekToken.trim()) {
 				return settings.deepseekToken.trim();
@@ -159,6 +198,50 @@ export default {
 				if (existsSync(dsTokenFile)) return (await fs.readFile(dsTokenFile, "utf-8")).trim();
 			} catch {}
 			return "";
+		}
+
+		async function voiceCredentialStatus() {
+			const cookie = await readDoubaoCookie();
+			const token = await readDeepSeekToken();
+			const settings = host.getSettings?.() ?? {};
+			const hasDoubaoApiKey = Boolean(secretValue("doubao.apiKey") || settings.doubaoApiKey?.trim());
+			const hasDoubaoCookie = Boolean(cookie && cookie.includes("sessionid"));
+			const hasDeepseek = Boolean(token && token.length > 20);
+			const hasValue = (providerId, fieldKey) => {
+				if (secretValue(`${providerId}.${fieldKey}`)) return true;
+				if (providerId === "doubao" && fieldKey === "apiKey") return Boolean(settings.doubaoApiKey?.trim());
+				if (providerId === "doubao" && fieldKey === "cookie") return Boolean(cookie);
+				if (providerId === "deepseek" && fieldKey === "token") return Boolean(token);
+				return false;
+			};
+			return {
+				hasDoubao: hasDoubaoCookie,
+				hasDoubaoApiKey,
+				hasDeepseek,
+				credentials: VOICE_CREDENTIAL_PROVIDERS.map((provider) => ({
+					id: provider.id,
+					label: provider.label,
+					labelEn: provider.labelEn,
+					configured: provider.id === "doubao" ? hasDoubaoApiKey || hasDoubaoCookie : hasDeepseek,
+					fields: provider.fields.map((field) => ({
+						...field,
+						value: "",
+						hasValue: hasValue(provider.id, field.key),
+					})),
+				})),
+			};
+		}
+
+		async function saveVoiceCredentials(providerId, values) {
+			const provider = VOICE_CREDENTIAL_PROVIDERS.find((item) => item.id === providerId);
+			if (!provider) throw new Error(`未知的凭据来源: ${providerId}`);
+			for (const field of provider.fields) {
+				if (!values || !Object.prototype.hasOwnProperty.call(values, field.key)) continue;
+				const value = String(values[field.key] ?? "").trim();
+				if (value) await host.secrets.set(`${providerId}.${field.key}`, value);
+				else await host.secrets.delete(`${providerId}.${field.key}`);
+			}
+			if (providerId === "deepseek") await clearDeepSeekSession();
 		}
 
 		async function getStableDeviceInfo() {
@@ -183,7 +266,7 @@ export default {
 			const requestSignal = AbortSignal.any([AbortSignal.timeout(20000), ...(signal ? [signal] : [])]);
 			requestSignal.throwIfAborted();
 			const settings = host.getSettings?.() ?? {};
-			const apiKey = (settings.doubaoApiKey || "").trim();
+			const apiKey = secretValue("doubao.apiKey") || (settings.doubaoApiKey || "").trim();
 
 			if (apiKey) {
 				const officialVoiceMap = {
@@ -222,7 +305,7 @@ export default {
 
 			const cookie = await readDoubaoCookie();
 			if (!cookie) {
-				throw new Error("尚未获取豆包登录凭据，请在浏览器中安装配套扩展并点击一键同步。");
+				throw new Error("尚未获取豆包登录凭据，请在本插件页面填入豆包 API Key / Cookie，或安装配套扩展一键同步。");
 			}
 
 			const speakerId =
@@ -370,7 +453,7 @@ export default {
 				const token = await readDeepSeekToken();
 				if (!token) {
 					throw new Error(
-						"尚未配置 DeepSeek 登录凭据，请在插件设置中填入 userToken 或通过配套扩展在 chat.deepseek.com 页面同步。",
+						"尚未配置 DeepSeek 登录凭据，请在本插件页面填入 userToken，或在系统设置中配置、通过配套扩展同步。",
 					);
 				}
 
@@ -501,11 +584,7 @@ export default {
 				}
 
 				host.log(`已接收并保存凭据: ${updated.join(", ")}`);
-				host.broadcast({
-					type: "credentials-updated",
-					hasDoubao: Boolean(doubaoCookie || cookie),
-					hasDeepseek: Boolean(deepseekToken),
-				});
+				host.broadcast({ type: "credentials-updated", ...(await voiceCredentialStatus()) });
 
 				res.writeHead(200, corsJson(req));
 				res.end(JSON.stringify({ ok: true, updated }));
@@ -565,7 +644,66 @@ export default {
 				}),
 			}),
 		];
-		const engineId = (id) => (id === "doubao" || id === "deepseek" ? `${id}-tts` : id);
+		const LEGACY_ENGINE_IDS = {
+			doubao: "doubao-tts",
+			deepseek: "deepseek-tts",
+			openai: HTTP_ENGINE_IDS.openai,
+			minimax: HTTP_ENGINE_IDS.minimax,
+			elevenlabs: HTTP_ENGINE_IDS.elevenlabs,
+		};
+		const engineId = (id) => LEGACY_ENGINE_IDS[id] ?? id;
+
+		// 在线引擎配置由插件自己拥有：非机密字段进 storage，API Key 进加密 secrets，在插件页面编辑。
+		const ENGINE_CONFIG_KEY = "engineConfig";
+		function readEngineConfig() {
+			const stored = host.storage?.get?.(ENGINE_CONFIG_KEY, {}) ?? {};
+			const config = normalizeEngineConfig(stored);
+			for (const provider of ENGINE_PROVIDERS) {
+				const value = host.secrets?.get?.(`${provider.id}.apiKey`);
+				if (value) config[provider.id].apiKey = value;
+			}
+			return config;
+		}
+
+		async function saveEngineConfig(providerId, values) {
+			const provider = providerById(providerId);
+			if (!provider) throw new Error(`未知的语音引擎: ${providerId}`);
+			const stored = { ...(host.storage?.get?.(ENGINE_CONFIG_KEY, {}) ?? {}) };
+			const next = { ...(stored[providerId] ?? {}) };
+			for (const field of provider.fields) {
+				if (!values || !Object.prototype.hasOwnProperty.call(values, field.key)) continue;
+				const value = String(values[field.key] ?? "").trim();
+				if (field.secret) {
+					if (value) await host.secrets.set(`${providerId}.${field.key}`, value);
+					else await host.secrets.delete(`${providerId}.${field.key}`);
+				} else {
+					next[field.key] = value;
+				}
+			}
+			stored[providerId] = next;
+			await host.storage.set(ENGINE_CONFIG_KEY, stored);
+			syncHttpEngines();
+		}
+
+		// 在线引擎随配置增删：只在真正影响引擎的字段变化时重建，避免无谓打断进行中的合成。
+		let httpEngineOffs = [];
+		let httpEngineSignature = null;
+		function syncHttpEngines() {
+			const config = readEngineConfig();
+			const signature = engineConfigSignature(config);
+			if (signature === httpEngineSignature) return;
+			httpEngineSignature = signature;
+			httpEngineOffs.forEach((off) => off());
+			httpEngineOffs = [];
+			for (const engine of createHttpEngines(config)) {
+				try {
+					httpEngineOffs.push(host.tts.registerEngine(engine));
+				} catch (error) {
+					host.log(`注册在线语音引擎失败 ${engine.id}: ${error?.message ?? error}`);
+				}
+			}
+		}
+		syncHttpEngines();
 
 		host.route("POST", "/speak", async (req, res) => {
 			try {
@@ -680,7 +818,7 @@ export default {
 					engine: {
 						type: "string",
 						description:
-							"Registered engine ID from action=list; defaults to plugin settings. Legacy doubao/deepseek IDs are accepted.",
+							"Registered engine ID from action=list; defaults to plugin settings. Short names doubao/deepseek/openai/minimax/elevenlabs are accepted.",
 					},
 					rate: { type: "number", description: "Speech speed, 0.5 to 2 (default 1)." },
 					speaker: {
@@ -749,15 +887,11 @@ export default {
 					host.broadcast({ type: "voices-response", engine, voices: [], error: error.message });
 				}
 			} else if (msg.action === "get-status") {
-				const doubaoCookie = await readDoubaoCookie();
-				const dsToken = await readDeepSeekToken();
-				const settings = host.getSettings?.() ?? {};
 				host.broadcast({
 					type: "status-response",
 					engines: host.tts.listEngines(),
-					hasDoubao: Boolean(doubaoCookie && doubaoCookie.includes("sessionid")),
-					hasDoubaoApiKey: Boolean(settings.doubaoApiKey?.trim()),
-					hasDeepseek: Boolean(dsToken && dsToken.length > 20),
+					providers: httpEngineStatus(readEngineConfig()),
+					...(await voiceCredentialStatus()),
 				});
 			} else if (msg.action === "test-speak") {
 				try {
@@ -781,12 +915,49 @@ export default {
 						error: err.message,
 					});
 				}
+			} else if (msg.action === "save-voice-credentials") {
+				try {
+					await saveVoiceCredentials(msg.provider, msg.values);
+					host.broadcast({
+						type: "voice-credentials",
+						ok: true,
+						...(await voiceCredentialStatus()),
+					});
+				} catch (error) {
+					host.broadcast({
+						type: "voice-credentials",
+						ok: false,
+						error: error?.message ?? String(error),
+						...(await voiceCredentialStatus()),
+					});
+				}
+			} else if (msg.action === "save-engine-config") {
+				try {
+					await saveEngineConfig(msg.provider, msg.values);
+					host.broadcast({
+						type: "engine-config",
+						ok: true,
+						providers: httpEngineStatus(readEngineConfig()),
+						engines: host.tts.listEngines(),
+					});
+				} catch (error) {
+					host.broadcast({
+						type: "engine-config",
+						ok: false,
+						error: error?.message ?? String(error),
+						providers: httpEngineStatus(readEngineConfig()),
+						engines: host.tts.listEngines(),
+					});
+				}
 			} else if (msg.action === "clear-credentials") {
 				try {
 					if (existsSync(cookieFile)) await fs.unlink(cookieFile);
 					if (existsSync(dsTokenFile)) await fs.unlink(dsTokenFile);
+					for (const provider of VOICE_CREDENTIAL_PROVIDERS) {
+						for (const field of provider.fields) await host.secrets.delete(`${provider.id}.${field.key}`);
+					}
 					await clearDeepSeekSession();
-					host.broadcast({ type: "status-response", hasDoubao: false, hasDeepseek: false });
+					host.broadcast({ type: "status-response", ...(await voiceCredentialStatus()) });
 				} catch {}
 			} else if (msg.action === "reset-deepseek-session") {
 				try {
@@ -800,6 +971,7 @@ export default {
 
 		return () => {
 			offMessage?.();
+			httpEngineOffs.forEach((off) => off());
 			unregisterEngines.forEach((off) => off());
 		};
 	},

@@ -644,6 +644,7 @@ export function ProjectsSection({
 									idleSessions,
 									orderedBlocks,
 									maxVisible,
+									idleQuota,
 									hasMore,
 									actuallyRunningCount,
 									unreadCount,
@@ -973,7 +974,7 @@ export function ProjectsSection({
 																		...prev,
 																		[pNorm]: nextVisible,
 																	}));
-																	if (serverHasMore && nextVisible >= rootHistoryCount) {
+																	if (serverHasMore && nextVisible >= rootHistoryCount + (maxVisible - idleQuota)) {
 																		const limit = Math.max(SESSION_LIST_FIRST_PAGE, nextVisible + SESSION_ROWS_STEP);
 																		requestSessions({ type: "list_sessions", path: p.path, limit });
 																	}
@@ -984,8 +985,8 @@ export function ProjectsSection({
 																		? t("loadingSessions")
 																		: t("lpShowMore", {
 																				n:
-																					rootHistoryCount > maxVisible
-																						? `${rootHistoryCount - maxVisible}${serverHasMore ? "+" : ""}`
+																					rootHistoryCount > idleQuota
+																						? `${rootHistoryCount - idleQuota}${serverHasMore ? "+" : ""}`
 																						: "…",
 																			})}
 																</span>

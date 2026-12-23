@@ -2,14 +2,14 @@
 	"id": "tts",
 	"name": "语音合成 (TTS)",
 	"nameEn": "TTS Voice Engine",
-	"version": "1.5.5",
+	"version": "1.8.0",
 	"icon": "volume",
 	"iconSvg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"11 5 6 9 2 9 2 15 6 15 11 19 11 5\"/><path d=\"M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07\"/></svg>",
-	"description": "将豆包和 DeepSeek 语音及音色注册到系统统一 TTS 中心，供网页播报、QQ 自动回复和其他工具共用。支持浏览器扩展同步凭据、引擎音色查询与音频文件生成。",
-	"descriptionEn": "Registers Doubao and DeepSeek engines and voices in the shared TTS center for web playback, QQ replies, and other tools. Includes credential synchronization, engine/voice discovery, and audio-file generation.",
+	"description": "将豆包、DeepSeek、OpenAI 兼容、MiniMax、ElevenLabs 语音及音色注册到系统统一 TTS 中心，供网页播报、QQ 自动回复和其他工具共用。在线引擎在插件页面配置，支持浏览器扩展同步凭据、引擎音色查询与音频文件生成。",
+	"descriptionEn": "Registers Doubao, DeepSeek, OpenAI-compatible, MiniMax and ElevenLabs engines and voices in the shared TTS center for web playback, QQ replies, and other tools. Online engines are configured on the plugin page; includes credential synchronization, engine/voice discovery, and audio-file generation.",
 	"apiVersion": 2,
 	"alwaysOn": true,
-	"permissions": ["ui", "http", "tools", "fs:write", "fs:read", "net"],
+	"permissions": ["ui", "http", "tools", "fs:write", "fs:read", "net", "storage", "secrets"],
 	"view": true,
 	"settings": [
 		{
@@ -18,9 +18,9 @@
 			"label": "默认语音引擎",
 			"labelEn": "Default voice engine",
 			"default": "doubao",
-			"options": ["builtin", "doubao", "deepseek"],
-			"hint": "AI tts 工具默认使用的引擎；builtin 为服务器系统语音，其他引擎使用本插件凭据。工具 action=list 可查询中心全部引擎与音色。",
-			"hintEn": "The default engine for the AI tts tool; builtin is the server system voice, other engines use this plugin's credentials. Use action=list to query all center engines and voices."
+			"options": ["builtin", "doubao", "deepseek", "openai", "minimax", "elevenlabs"],
+			"hint": "AI tts 工具默认使用的引擎；builtin 为服务器系统语音，其他引擎使用本插件凭据。在线引擎（OpenAI 兼容 / MiniMax / ElevenLabs）的密钥与参数在插件页面配置。工具 action=list 可查询中心全部引擎与音色。",
+			"hintEn": "The default engine for the AI tts tool; builtin is the server system voice, other engines use this plugin's credentials. Keys and options for the online engines (OpenAI-compatible / MiniMax / ElevenLabs) live on the plugin page. Use action=list to query all center engines and voices."
 		},
 		{
 			"key": "doubaoApiKey",

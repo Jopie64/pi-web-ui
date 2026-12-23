@@ -43,7 +43,10 @@ export class ConversationQueues {
 	private readonly reconciledIds = new Set<string>();
 	private readonly pendingPayloads: Record<QueueKind, PendingQueueToken[]> = { steer: [], followUp: [] };
 	private rewriteDepth = 0;
+	private applyingRewrite = false;
 	private deferred: Partial<Record<QueueKind, readonly string[]>> = {};
+	/** SDK 已消费、等转录落账的条目（FIFO，带 clientId）：投影时按顺序认领（#1229）。 */
+	private readonly delivered: QueuedMessageEntry[] = [];
 
 	enqueue(kind: QueueKind, text: string, opts?: QueueEntryOptions): QueuedMessageEntry {
 		const entry = createQueuedEntry(text, opts);
@@ -133,6 +136,8 @@ export class ConversationQueues {
 	}
 
 	clear(kind?: QueueKind): void {
+		// 清空（中止/回退/重编辑）后投递 FIFO 不再可信：宁可退回文本基线，也不给后续消息错标。
+		this.delivered.length = 0;
 		if (kind) {
 			for (const entry of this.lists[kind]) this.reconciledIds.delete(entry.id);
 			this.lists[kind] = [];
@@ -156,6 +161,19 @@ export class ConversationQueues {
 		return this.lists[kind];
 	}
 
+	/** 登记一条即将进入转录的提示词：投影按 FIFO 把它认领给下一条新 user 消息。 */
+	noteDelivery(clientId: string | undefined): void {
+		if (clientId) this.delivered.push({ id: "", clientId, text: "" });
+	}
+
+	takeDelivery(): QueuedMessageEntry | undefined {
+		return this.delivered.shift();
+	}
+
+	clearDeliveries(): void {
+		this.delivered.length = 0;
+	}
+
 	texts(kind: QueueKind): string[] {
 		return this.lists[kind].map((entry) => entry.text);
 	}
@@ -175,9 +193,14 @@ export class ConversationQueues {
 		const deferred = this.deferred;
 		this.deferred = {};
 		let changed = false;
-		for (const kind of ["steer", "followUp"] as const) {
-			const texts = deferred[kind];
-			if (texts) changed = this.applyReconcile(kind, texts) || changed;
+		this.applyingRewrite = true;
+		try {
+			for (const kind of ["steer", "followUp"] as const) {
+				const texts = deferred[kind];
+				if (texts) changed = this.applyReconcile(kind, texts) || changed;
+			}
+		} finally {
+			this.applyingRewrite = false;
 		}
 		return changed;
 	}
@@ -194,6 +217,11 @@ export class ConversationQueues {
 	private applyReconcile(kind: QueueKind, texts: readonly string[]): boolean {
 		const before = this.lists[kind];
 		const after = reconcileQueuedEntries(before, texts);
+		// 从镜像里消失 = SDK 消费掉了（显式撤回/清空/重写不走这里），记入投递 FIFO。
+		if (!this.applyingRewrite) {
+			const afterIds = new Set(after.map((entry) => entry.id));
+			for (const entry of before) if (!afterIds.has(entry.id)) this.noteDelivery(entry.clientId);
+		}
 		if (after.length === before.length && after.every((entry, index) => entry === before[index])) return false;
 		const beforeIds = new Set(before.map((entry) => entry.id));
 		const afterIds = new Set(after.map((entry) => entry.id));

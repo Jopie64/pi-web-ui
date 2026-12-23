@@ -82,6 +82,26 @@ export default {
             </div>
           </div>
 
+          <!-- Voice credentials (Doubao / DeepSeek) configured here -->
+          <div style="margin-bottom: 14px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
+              <div data-i18n="credentials.title" style="font-size: 12px; font-weight: 500; color: var(--text-dim, #a1a1aa);">${t("credentials.title")}</div>
+              <span id="credential-status" style="font-size: 11px;"></span>
+            </div>
+            <div id="voice-credentials"></div>
+          </div>
+
+          <!-- Online HTTP engines (OpenAI-compatible / MiniMax / ElevenLabs): configured here, not in system settings -->
+          <div style="margin-bottom: 14px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;">
+              <div data-i18n="online.title" style="font-size: 12px; font-weight: 500; color: var(--text-dim, #a1a1aa);">${t("online.title")}</div>
+              <span id="engine-config-status" style="font-size: 11px;"></span>
+            </div>
+            <div id="engine-config">
+              <div style="font-size: 11px; color: var(--text-dim, #71717a);">${t("online.loading")}</div>
+            </div>
+          </div>
+
           <!-- Companion extension install and locate section -->
           <div style="border-top: 1px dashed var(--border-subtle, rgba(255,255,255,0.08)); padding-top: 14px;">
             <div data-i18n="extension.title" style="font-weight: 500; font-size: 13px; margin-bottom: 8px;">📦 ${t("extension.title")}</div>
@@ -154,6 +174,10 @@ export default {
 		const doubaoDetail = el.querySelector("#doubao-detail");
 		const deepseekBadge = el.querySelector("#deepseek-badge");
 		const deepseekDetail = el.querySelector("#deepseek-detail");
+		const onlineEngines = el.querySelector("#engine-config");
+		const engineConfigStatus = el.querySelector("#engine-config-status");
+		const voiceCredentials = el.querySelector("#voice-credentials");
+		const credentialStatus = el.querySelector("#credential-status");
 
 		const selEngine = el.querySelector("#sel-engine");
 		const selSpeaker = el.querySelector("#sel-speaker");
@@ -174,14 +198,130 @@ export default {
 			ctx.send({ action: "get-status" });
 		}
 
+		const openProviders = new Set(["openai"]);
+
+		function fieldNode(field) {
+			const wrap = document.createElement("div");
+			wrap.style.cssText = "display:flex; flex-direction:column; gap:4px; min-width:150px; flex:1;";
+			const label = document.createElement("label");
+			label.textContent = labelOf(field);
+			label.style.cssText = "font-size:11px; color:var(--text-dim, #a1a1aa);";
+			let input;
+			if (field.type === "select") {
+				input = document.createElement("select");
+				for (const option of field.options || []) input.add(new Option(option, option));
+				input.value = String(field.value ?? "");
+			} else {
+				input = document.createElement("input");
+				input.type = field.secret ? "password" : "text";
+				input.value = field.secret ? "" : String(field.value ?? "");
+				if (field.secret) input.placeholder = field.hasValue ? t("online.keepKey") : t("online.enterKey");
+			}
+			input.dataset.field = field.key;
+			input.autocomplete = "off";
+			input.style.cssText =
+				"padding:6px 8px; background:var(--bg-input, #27272a); border:1px solid var(--border-subtle, #3f3f46); border-radius:6px; color:inherit; font-size:12px;";
+			wrap.append(label, input);
+			return wrap;
+		}
+
+		function providerCard(provider, saveAction = "save-engine-config", statusEl = engineConfigStatus) {
+			const details = document.createElement("details");
+			details.dataset.provider = provider.id;
+			details.open = openProviders.has(provider.id);
+			details.addEventListener("toggle", () => {
+				if (details.open) openProviders.add(provider.id);
+				else openProviders.delete(provider.id);
+			});
+			details.style.cssText =
+				"border:1px solid var(--border-subtle, #3f3f46); border-radius:8px; padding:8px 10px; margin-bottom:8px; background:rgba(0,0,0,0.15);";
+
+			const summary = document.createElement("summary");
+			summary.style.cssText =
+				"cursor:pointer; font-size:12px; font-weight:500; display:flex; align-items:center; gap:8px;";
+			const badge = document.createElement("span");
+			badge.textContent = provider.configured ? t("online.ready") : t("online.missing");
+			badge.style.cssText = `font-size:10px; padding:2px 7px; border-radius:9999px; border:1px solid ${
+				provider.configured ? "rgba(34,197,94,0.35)" : "rgba(234,179,8,0.3)"
+			}; color:${provider.configured ? "#22c55e" : "#eab308"};`;
+			summary.append(labelOf(provider), badge);
+			details.append(summary);
+
+			const grid = document.createElement("div");
+			grid.style.cssText = "display:flex; flex-wrap:wrap; gap:10px; margin-top:10px;";
+			for (const field of provider.fields) grid.append(fieldNode(field));
+			details.append(grid);
+
+			const actions = document.createElement("div");
+			actions.style.cssText = "display:flex; align-items:center; gap:10px; margin-top:10px; flex-wrap:wrap;";
+			const save = document.createElement("button");
+			save.textContent = t("online.save");
+			save.style.cssText =
+				"background:var(--blue); color:var(--on-blue); border:none; padding:6px 14px; border-radius:6px; cursor:pointer; font-size:12px; font-weight:500;";
+			save.onclick = () => {
+				const values = {};
+				grid.querySelectorAll("[data-field]").forEach((node) => {
+					const key = node.dataset.field;
+					const field = provider.fields.find((item) => item.key === key);
+					// 机密字段留空 = 保留原值；要清除用旁边的「清除密钥」。
+					if (!field || (field.secret && !String(node.value).trim())) return;
+					values[key] = node.value;
+				});
+				save.disabled = true;
+				statusEl.textContent = t("online.saving");
+				statusEl.style.color = "var(--text-dim, #a1a1aa)";
+				ctx.send({ action: saveAction, provider: provider.id, values });
+			};
+			actions.append(save);
+
+			const secretField = provider.fields.find((field) => field.secret && field.hasValue);
+			if (secretField) {
+				const clear = document.createElement("button");
+				clear.textContent = t("online.clearKey");
+				clear.style.cssText =
+					"background:transparent; border:1px solid rgba(239,68,68,0.3); color:#ef4444; padding:5px 10px; border-radius:6px; cursor:pointer; font-size:11px;";
+				clear.onclick = () => {
+					if (!confirm(t("confirm.clearKey"))) return;
+					ctx.send({ action: saveAction, provider: provider.id, values: { [secretField.key]: "" } });
+				};
+				actions.append(clear);
+			}
+			details.append(actions);
+			return details;
+		}
+
+		function renderEngineConfig(providers) {
+			if (!Array.isArray(providers)) return;
+			onlineEngines.replaceChildren(
+				...providers.map((provider) => providerCard(provider, "save-engine-config", engineConfigStatus)),
+			);
+		}
+
+		function renderCredentials(providers) {
+			if (!Array.isArray(providers)) return;
+			voiceCredentials.replaceChildren(
+				...providers.map((provider) => providerCard(provider, "save-voice-credentials", credentialStatus)),
+			);
+		}
+
+		const LEGACY_ENGINE_VALUES = {
+			doubao: "doubao-tts",
+			deepseek: "deepseek-tts",
+			openai: "openai-tts",
+			minimax: "minimax-tts",
+			elevenlabs: "elevenlabs-tts",
+		};
+		function applyEngines(engines) {
+			if (!Array.isArray(engines)) return;
+			const previous = LEGACY_ENGINE_VALUES[selEngine.value] ?? selEngine.value;
+			selEngine.replaceChildren(...engines.map((engine) => new Option(labelOf(engine), engine.id)));
+			if (engines.some((engine) => engine.id === previous)) selEngine.value = previous;
+			updateSpeakerOptions();
+		}
+
 		const off = ctx.onData((msg) => {
 			if (!msg) return;
-			if (msg.engines) {
-				const previous = ["doubao", "deepseek"].includes(selEngine.value) ? `${selEngine.value}-tts` : selEngine.value;
-				selEngine.replaceChildren(...msg.engines.map((engine) => new Option(labelOf(engine), engine.id)));
-				if (msg.engines.some((engine) => engine.id === previous)) selEngine.value = previous;
-				updateSpeakerOptions();
-			}
+			applyEngines(msg.engines);
 			if (msg.type === "voices-response" && msg.engine === selEngine.value) {
 				selSpeaker.replaceChildren(
 					new Option(t("defaultVoice"), ""),
@@ -191,6 +331,8 @@ export default {
 			}
 
 			if (msg.type === "status-response" || msg.type === "credentials-updated") {
+				renderEngineConfig(msg.providers);
+				renderCredentials(msg.credentials);
 				if (msg.hasDoubao || msg.hasDoubaoApiKey) {
 					doubaoBadge.style.background = "rgba(34, 197, 94, 0.15)";
 					doubaoBadge.style.color = "#22c55e";
@@ -214,6 +356,22 @@ export default {
 					deepseekBadge.innerText = t("badgeMissing");
 					deepseekDetail.innerText = t("deepseek.detailMissing");
 				}
+			}
+
+			if (msg.type === "voice-credentials") {
+				renderCredentials(msg.credentials);
+				credentialStatus.textContent = msg.ok
+					? t("online.saved")
+					: t("online.saveFailed", { error: msg.error || t("unknownError") });
+				credentialStatus.style.color = msg.ok ? "#22c55e" : "#ef4444";
+			}
+
+			if (msg.type === "engine-config") {
+				renderEngineConfig(msg.providers);
+				engineConfigStatus.textContent = msg.ok
+					? t("online.saved")
+					: t("online.saveFailed", { error: msg.error || t("unknownError") });
+				engineConfigStatus.style.color = msg.ok ? "#22c55e" : "#ef4444";
 			}
 
 			if (msg.type === "speak-result") {

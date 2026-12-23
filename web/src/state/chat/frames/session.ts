@@ -171,7 +171,12 @@ export const sessionFrames: FrameHandlerMap = {
 	subagent_handoff: (ctx, msg) => {},
 	prompt_queued: (ctx, msg) => {
 		const { dispatch } = ctx;
-		dispatch({ type: "prompt_queued", conversationId: msg.conversationId, text: msg.text });
+		dispatch({
+			type: "prompt_queued",
+			conversationId: msg.conversationId,
+			text: msg.text,
+			...(msg.clientId ? { clientId: msg.clientId } : {}),
+		});
 	},
 	transition_progress: (ctx, msg) => {
 		const { pendingCwdRef } = ctx;

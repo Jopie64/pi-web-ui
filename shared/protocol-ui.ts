@@ -55,6 +55,11 @@ export type UiContentBlock =
 
 export interface UiMessage {
 	id: string;
+	/**
+	 * 生成这条 user 消息的提示词幂等键（客户端生成、服务端回显）。前端据此精确收口乐观回显与
+	 * 「已交付但转录未落账」的桥接气泡；历史消息没有这个字段。
+	 */
+	clientId?: string;
 	role: string;
 	content: UiContentBlock[];
 	timestamp?: number;

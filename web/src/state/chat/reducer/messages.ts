@@ -48,6 +48,7 @@ export function reduceMessages(state: ChatState, action: Action): ChatState | un
 			const res = recordOptimisticPromptEcho(state.optimisticQueue, state.state, {
 				text: action.text,
 				attachments: action.attachments,
+				clientId: action.clientId,
 			});
 			if (res.tracker === state.optimisticQueue && res.state === state.state) return state;
 			return {
@@ -57,8 +58,12 @@ export function reduceMessages(state: ChatState, action: Action): ChatState | un
 			};
 		}
 		case "prompt_queued": {
-			// 服务端确认这条消息已进队列（压缩期间）：回显气泡不再按 TTL 回收。
-			const tracker = markOptimisticPromptEchoQueued(state.optimisticQueue, action.conversationId, action.text);
+			// 服务端确认这条消息已进队列（压缩期间）：按幂等键认领回显气泡，不再按 TTL 回收。
+			const tracker = markOptimisticPromptEchoQueued(
+				state.optimisticQueue,
+				action.conversationId,
+				action.clientId ?? "",
+			);
 			if (tracker === state.optimisticQueue) return state;
 			return { ...state, optimisticQueue: tracker };
 		}

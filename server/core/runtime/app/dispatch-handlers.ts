@@ -39,6 +39,7 @@ import type { ClientFrames, DispatchAssembly, DispatchRuntime } from "./client-r
 export type { DispatchAssembly, DispatchRuntime } from "./client-runtime-types.js";
 import type { DispatchHandlers } from "../adapters/wire/index.js";
 import type { DispatchSession } from "../engine-service.js";
+import { normalizePathKey } from "../projects-schema.js";
 import { queueSessionOf } from "../adapters/sdk/queue-requeue.js";
 import { createPromptEntry } from "./prompt-entry.js";
 import { dispatchToDelegate } from "./delegate-dispatch.js";
@@ -169,12 +170,23 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 	async function vacateActive(id: string): Promise<boolean> {
 		if (runtime.registry.activeId() !== id) return true;
 		const sessions = runtime.options.sessions;
-		const other = runtime.registry.list().find((conv) => {
-			if (conv.id === id) return false;
+		/** 已开始 = 在跑，或会话里已有消息（空白对话不算）。 */
+		const started = (conv: Conversation): boolean => {
 			if (conv.phase === "running") return true;
 			const messages = sessions?.get(conv.id)?.session.messages;
 			return Array.isArray(messages) && messages.length > 0;
-		});
+		};
+		const targetCwd = runtime.registry.get(id)?.meta.cwd;
+		const others = runtime.registry.list().filter((conv) => conv.id !== id);
+		// 继任者：先挑在跑 / 有内容的，再挑同项目的空白对话（每个引擎席位本就持有一条，复用即可），
+		// 都没有才新开一条空白。不复用空白的话，每删一次当前空白对话就多造一条，永远删不完。
+		const other =
+			others.find(started) ??
+			others.find(
+				(conv) =>
+					(conv.meta.kind === "user" || conv.meta.kind === "bot") &&
+					(!targetCwd || normalizePathKey(conv.meta.cwd) === normalizePathKey(targetCwd)),
+			);
 		if (other) await switchTo?.(other.id);
 		else await newBlankChat?.();
 		return runtime.registry.activeId() !== id;

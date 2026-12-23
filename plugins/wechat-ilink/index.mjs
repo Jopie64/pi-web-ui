@@ -108,6 +108,37 @@ export function peerAccountId(peer, seq = 0) {
 	return `wx_${hash}`;
 }
 
+/** 出站错误分类：交给宿主投递队列决定重试还是死信。 */
+export function classifyWechatDeliveryError(err) {
+	const msg = String(err?.message || err || "").toLowerCase();
+	if (/(econn|enotfound|etimedout|network|socket|fetch failed|aborted|timeout)/.test(msg)) return "network";
+	if (/(429|too many|rate limit|frequency|频繁)/.test(msg)) return "rate_limited";
+	if (/(401|403|unauthor|invalid token|token)/.test(msg)) return "auth";
+	if (/(reject|invalid|filter|forbidden|内容|违规|敏感)/.test(msg)) return "rejected";
+	return "unknown";
+}
+
+/** 当前代次下可续开的会话文件：代次不一致（重置 / 换配置）就失效，绝不接回旧上下文。 */
+export function resolvePeerSession(peerSessions, peer, epoch = 0) {
+	const entry = peerSessions?.[peer];
+	if (!entry || typeof entry !== "object") return "";
+	if ((Number(entry.epoch) || 0) !== (Number(epoch) || 0)) return "";
+	return typeof entry.sessionId === "string" ? entry.sessionId : "";
+}
+
+/** 一轮的结局 → 给用户看的话：失败/中止绝不伪装成「已完成」。 */
+export function formatWechatRunReply(ev = {}) {
+	const text = stripInternalMarkers(ev.text || "");
+	const reason = String(ev.errorMessage || "").trim();
+	if (ev.stopReason === "error") {
+		const brief = reason.length > 500 ? `${reason.slice(0, 500)}…` : reason;
+		const note = `❌ 任务执行失败${brief ? `：${brief}` : "（无文本输出）"}`;
+		return text ? `${text}\n\n${note}` : note;
+	}
+	if (ev.stopReason === "aborted") return text ? `${text}\n\n⏹️ 任务已停止。` : "⏹️ 任务已停止。";
+	return text || "✅ 任务已完成（无文本输出）。";
+}
+
 export function assistantTextOf(msg) {
 	if (!msg || msg.role !== "assistant" || !Array.isArray(msg.content)) return "";
 	const raw = msg.content
@@ -497,7 +528,7 @@ export function createIlink({ base, cdnBase, version, getToken }) {
 
 export default {
 	activate(host) {
-		const VERSION = "0.5.5";
+		const VERSION = "0.6.0";
 		let cfg = {};
 		try {
 			cfg = host.getSettings?.() ?? {};
@@ -548,9 +579,10 @@ export default {
 			userPlanMode: {},
 			peerSessionSeq: {},
 			peerDetached: {},
+			/** peer → { sessionId, epoch }：会话文件是跨重启稳定的身份；epoch 变化（/new、换目录/模型）即失效。 */
+			peerSessions: {},
+			/** 进行中的宿主运行（key = runId）：只用于 /stop 与面板计数，过程/结果投递已归宿主。 */
 			pendingRuns: new Map(),
-			runIdIndex: new Map(),
-			runText: new Map(),
 			toolOff: null,
 			bgTask: null,
 		};
@@ -573,6 +605,7 @@ export default {
 				st.userPlanMode = store.get("userPlanMode", {}) ?? {};
 				st.peerSessionSeq = store.get("peerSessionSeq", {}) ?? {};
 				st.peerDetached = store.get("peerDetached", {}) ?? {};
+				st.peerSessions = store.get("peerSessions", {}) ?? {};
 			} catch (err) {
 				host.log("load state failed:", err?.message ?? err);
 			}
@@ -592,6 +625,7 @@ export default {
 				store.set("userPlanMode", st.userPlanMode);
 				store.set("peerSessionSeq", st.peerSessionSeq);
 				store.set("peerDetached", st.peerDetached);
+				store.set("peerSessions", st.peerSessions);
 			} catch (err) {
 				host.log("save state failed:", err?.message ?? err);
 			}
@@ -628,6 +662,25 @@ export default {
 			if (ut && typeof ut === "string") return ut;
 			return String(settings().thinkingLevel ?? "").trim();
 		};
+		/** 会话标题：固定可读，`/new` 换会话 id 但标题不变。 */
+		const conversationTitle = (peer) => `微信私聊 ${String(peer ?? "").slice(-8) || "?"}`;
+		/** 当前代次下可续开的会话文件；代次不一致（重置/换配置）就失效，绝不接回旧上下文。 */
+		function peerSessionFor(peer) {
+			return resolvePeerSession(st.peerSessions, peer, st.peerSessionSeq[peer] || 0);
+		}
+		function rememberPeerSession(peer, sessionId) {
+			const id = String(sessionId ?? "").trim();
+			if (!id) return;
+			st.peerSessions[peer] = { sessionId: id, epoch: st.peerSessionSeq[peer] || 0 };
+			const keys = Object.keys(st.peerSessions);
+			for (const key of keys.slice(0, Math.max(0, keys.length - 200))) delete st.peerSessions[key];
+			save();
+		}
+		function forgetPeerSession(peer) {
+			if (!(peer in st.peerSessions)) return;
+			delete st.peerSessions[peer];
+			save();
+		}
 		function setWorkspace(rawPath) {
 			const clean = String(rawPath ?? "")
 				.trim()
@@ -980,186 +1033,109 @@ export default {
 			return kind;
 		}
 
-		const EARLY_RUN_CAP = 30;
-		const EARLY_RUN_TTL_MS = 60_000;
-		const earlyRuns = new Map();
-		const inFlightClients = new Map();
-		const inFlightConvs = new Map();
-		const routes = new Map();
-		const completedRuns = new Set();
-		let dispatches = 0;
-		function rememberCompleted(runId) {
-			completedRuns.add(runId);
-			while (completedRuns.size > 500) completedRuns.delete(completedRuns.values().next().value);
+		/** 已收到结果信封的 runId：防止结果早于 chat 回包时，待决项永远收不掉。 */
+		const finishedResults = new Set();
+		function rememberFinishedRun(runId) {
+			const id = String(runId || "").trim();
+			if (!id) return;
+			finishedResults.add(id);
+			while (finishedResults.size > 200) finishedResults.delete(finishedResults.values().next().value);
 		}
-		function finalAssistantText(message) {
-			return message?.stopReason === "toolUse" || message?.content?.some((part) => part.type === "toolCall")
-				? ""
-				: assistantTextOf(message);
+		/** 进行中运行的上限：只保留最近 N 条，防内存无限增长。 */
+		function trimPendingRuns() {
+			while (st.pendingRuns.size >= PENDING_RUN_CAP) st.pendingRuns.delete(st.pendingRuns.keys().next().value);
 		}
-
-		function sessionKey(value) {
-			if (value.sessionId) return `session:${value.sessionId}`;
-			return value.clientId && value.conversationId
-				? `owner:${JSON.stringify([value.clientId, value.conversationId])}`
-				: "";
+		function trackPendingRun({ runId, conversationId, to, ctx, sessionId }) {
+			const key = String(runId || conversationId || "").trim();
+			if (!key) return "";
+			// 结果已经先到（极快的轮次）：不再留下永远等不到结果的待决项。
+			if (runId && finishedResults.has(String(runId))) return "";
+			trimPendingRuns();
+			st.pendingRuns.set(key, {
+				runId: String(runId || ""),
+				conversationId: String(conversationId || ""),
+				sessionId: String(sessionId || ""),
+				to,
+				ctx,
+				epoch: st.peerSessionSeq[to] || 0,
+				startedAt: Date.now(),
+			});
+			return key;
 		}
-		function validRoute(route) {
+		function dropRun(key) {
+			st.pendingRuns.delete(key);
+		}
+		/** 结果信封到：按 runId → 会话句柄 → 会话文件依次认领并释放本地待决项。 */
+		function clearPendingByEnvelope(payload = {}) {
+			const runId = String(payload.runId || "").trim();
+			const convId = String(payload.conversationId || "").trim();
+			const sessionFile = String(payload.sessionFile || "").trim();
+			const match = (pred) => {
+				for (const [key, run] of [...st.pendingRuns]) {
+					if (!pred(run)) continue;
+					st.pendingRuns.delete(key);
+					return run;
+				}
+				return null;
+			};
 			return (
-				route &&
-				route.epoch === (st.peerSessionSeq[route.to] || 0) &&
-				route.account === peerAccountId(route.to, route.epoch)
+				(runId && match((run) => run.runId === runId)) ||
+				(convId && match((run) => run.conversationId === convId)) ||
+				(sessionFile && match((run) => run.sessionId === sessionFile)) ||
+				null
 			);
 		}
-		function saveRoutes() {
-			while (routes.size > 200) routes.delete(routes.keys().next().value);
-			store.set("sessionRoutes", [...routes].filter(([key]) => key.startsWith("session:")).slice(-200));
+		/** `/stop` 已自行回执的 runId：随后到达的结果信封不再重复回一条。 */
+		const suppressedResults = new Set();
+		function suppressResult(runId) {
+			const id = String(runId || "").trim();
+			if (!id) return;
+			suppressedResults.add(id);
+			while (suppressedResults.size > 100) suppressedResults.delete(suppressedResults.values().next().value);
 		}
-		function bindRoute(identity, to, ctx) {
-			const key = sessionKey(identity);
-			if (!key) return null;
-			const previous = routes.get(key);
-			if (previous?.ambiguous || (validRoute(previous) && previous.to !== to)) {
-				routes.set(key, { ambiguous: true });
-				saveRoutes();
-				return null;
-			}
-			const epoch = st.peerSessionSeq[to] || 0;
-			const route = { to, ctx, epoch, account: peerAccountId(to, epoch) };
-			routes.set(key, route);
-			saveRoutes();
-			return route;
-		}
-
-		function makeRunKey(clientId, conversationId) {
-			const c = String(clientId ?? "").trim();
-			const id = String(conversationId ?? "").trim();
-			return c ? `${c}:${id}` : id;
-		}
-
-		function trimEarlyRuns() {
-			const now = Date.now();
-			for (const [id, rec] of earlyRuns) {
-				if (now - rec.at > EARLY_RUN_TTL_MS) earlyRuns.delete(id);
-			}
-			while (earlyRuns.size >= EARLY_RUN_CAP) {
-				const oldest = earlyRuns.keys().next().value;
-				earlyRuns.delete(oldest);
-			}
-		}
-
-		function trackRun({ conversationId, clientId, sessionId, to, contextToken, startedAt = 0, runId = "" }) {
-			bindRoute({ sessionId, clientId, conversationId }, to, contextToken);
-			const key = runId ? `run:${runId}` : makeRunKey(clientId, conversationId);
-			if (runId && completedRuns.has(runId)) return;
-			for (const [oldKey, old] of st.pendingRuns) {
-				if (oldKey === key || old.to !== to || sessionKey(old) !== sessionKey({ sessionId, clientId, conversationId }))
-					continue;
-				const text = st.runText.get(oldKey);
-				dropRun(oldKey);
-				if (old.runId) rememberCompleted(old.runId);
-				if (text) st.runText.set(key, text);
-			}
-			const existing = st.pendingRuns.get(key);
-			if (existing) {
-				if (existing.to !== to) {
-					existing.ambiguous = true;
-				} else existing.ctx = contextToken;
-				return;
-			}
-			while (st.pendingRuns.size >= PENDING_RUN_CAP) {
-				const oldest = st.pendingRuns.keys().next().value;
-				dropRun(oldest);
-			}
-
-			const earlyKey = runId ? `run:${runId}` : key;
-			const early = earlyRuns.get(earlyKey);
-			if (early && (!startedAt || early.at >= startedAt - 500)) {
-				earlyRuns.delete(earlyKey);
-				earlyRuns.delete(key);
-				earlyRuns.delete(conversationId);
-				if (early.text) {
-					st.runText.set(key, early.text);
-				}
-				if (early.ended) {
-					if (runId) rememberCompleted(runId);
-					const clean = stripInternalMarkers(st.runText.get(key) ?? "");
-					const body = clean || "任务完成（无文本输出）。";
-					dropRun(key);
-					const out = body.length > REPLY_CAP ? `${body.slice(0, REPLY_CAP)}\n…（超长截断）` : body;
-					sendText(to, out, contextToken).catch((err) => {
-						const errMsg = err?.message ?? String(err);
-						host.log("reply failed:", errMsg);
-						host.notify?.("warning", `回复微信失败：${errMsg}`, `Failed to reply to WeChat: ${errMsg}`);
-					});
+		/** 通用投递信封入口（host.delivery 的 sender）：只负责把宿主收口好的信封发到微信。 */
+		async function sendDeliveryItem(item) {
+			const payload = item?.payload;
+			if (!payload || typeof payload !== "object" || typeof payload.kind !== "string") return;
+			const target = item?.target && typeof item.target === "object" ? item.target : {};
+			const to = String(target.to || "").trim();
+			if (!to) return;
+			const ctx = typeof target.ctx === "string" ? target.ctx : st.peerCtx[to];
+			try {
+				if (payload.kind === "result") {
+					clearPendingByEnvelope(payload);
+					const rid = String(payload.runId || "");
+					if (rid) rememberFinishedRun(rid);
+					if (rid && suppressedResults.delete(rid)) return;
+					const text = formatWechatRunReply(payload);
+					const out = payload.source === "external" ? `💻 [来自电脑网页端同步]\n${text}` : text;
+					await sendText(to, cut(out, REPLY_CAP), ctx);
 					return;
 				}
-			} else {
-				earlyRuns.delete(key);
-				earlyRuns.delete(conversationId);
-			}
-
-			const timeoutMs = Math.min(900, Math.max(30, Number(settings().replyTimeoutSec ?? 180))) * 1000;
-			const timer = setTimeout(() => {
-				const p = st.pendingRuns.get(key);
-				if (!p || p.noticed) return;
-				p.noticed = true;
-				sendText(to, "还在执行，稍后把结果推给你。", contextToken).catch((err) =>
-					host.log("timeout notice failed:", err?.message ?? err),
-				);
-			}, timeoutMs);
-			st.pendingRuns.set(key, {
-				to,
-				ctx: contextToken,
-				timer,
-				noticed: false,
-				startedAt,
-				conversationId,
-				clientId,
-				sessionId,
-				epoch: st.peerSessionSeq[to] || 0,
-				...(runId ? { runId } : {}),
-			});
-			if (runId) st.runIdIndex.set(runId, key);
-		}
-		function dropRun(runKey) {
-			const p = st.pendingRuns.get(runKey);
-			if (p) clearTimeout(p.timer);
-			st.pendingRuns.delete(runKey);
-			st.runText.delete(runKey);
-			earlyRuns.delete(runKey);
-			for (const [rid, key] of st.runIdIndex) {
-				if (key === runKey) st.runIdIndex.delete(rid);
-			}
-			if (p?.conversationId) {
-				earlyRuns.delete(p.conversationId);
-				inFlightConvs.delete(p.conversationId);
-			}
-			if (p?.clientId) {
-				inFlightClients.delete(p.clientId);
+				if (payload.kind === "interaction") {
+					const text = String(payload.text || "").trim();
+					if (text) await sendText(to, cut(text, REPLY_CAP), ctx);
+					return;
+				}
+				if (payload.kind === "progress") {
+					// 微信不支持原地编辑：工具阶段/增量不外发，只保留长耗时心跳；
+					// 网页端自己发起的轮次也不往微信推心跳（结果仍会回传）。
+					if (payload.source === "external" || payload.stage !== "heartbeat") return;
+					await sendText(to, "⏳ 任务还在执行中，稍后把结果推给您…", ctx);
+				}
+			} catch (err) {
+				st.lastError = `回复微信失败：${err?.message ?? err}`;
+				pushState();
+				host.log("delivery send failed:", err?.message ?? err);
+				throw err;
 			}
 		}
-
-		function resetStaleRunText(convId) {
-			const active = new Set();
-			for (const [k, p] of st.pendingRuns) {
-				if (p.conversationId === convId || k === convId) active.add(k);
-			}
-			for (const k of [...st.runText.keys()]) {
-				if (active.has(k)) continue;
-				if (k === convId || k.endsWith(`:${convId}`)) st.runText.delete(k);
-			}
-			inFlightConvs.delete(convId);
-		}
-
 		async function startPeerSession(peer) {
 			const epoch = (st.peerSessionSeq[peer] || 0) + 1;
 			st.peerSessionSeq[peer] = epoch;
 			st.peerDetached[peer] = true;
-			for (const [key, route] of routes) {
-				if (route.to === peer) routes.delete(key);
-			}
-			saveRoutes();
+			// 代次一变，旧的会话文件就不再属于这个 peer：下一条消息必须新建上下文。
+			forgetPeerSession(peer);
 			save();
 			let failed = false;
 			for (const [key, run] of [...st.pendingRuns.entries()]) {
@@ -1168,6 +1144,7 @@ export default {
 				try {
 					const result = await host.abortRun?.(run.runId || run.conversationId || key);
 					if (!result?.ok) failed = true;
+					else suppressResult(run.runId);
 				} catch (err) {
 					failed = true;
 					host.log("reset abort failed:", err?.message ?? err);
@@ -1180,13 +1157,36 @@ export default {
 			return epoch;
 		}
 
+		/**
+		 * `/new` 的「立刻建出来」：宿主 `newChat` 只建会话不发消息，返回稳定 `sessionId`。
+		 * 老宿主没有这个能力时静默跳过，下一条消息仍会按懒创建路径新建会话。
+		 */
+		async function precreateConversation(peer) {
+			const newChat = host.newChat;
+			if (typeof newChat !== "function") return;
+			const epoch = st.peerSessionSeq[peer] || 0;
+			const workspace = resolveWorkspace(peer);
+			const model = resolveModel(peer);
+			const thinkingLevel = resolveThinkingLevel(peer);
+			try {
+				const r = await newChat.call(host, {
+					accountId: peerAccountId(peer, epoch),
+					title: conversationTitle(peer),
+					...(workspace ? { cwd: workspace } : {}),
+					...(model ? { model } : {}),
+					...(thinkingLevel ? { thinkingLevel } : {}),
+				});
+				if (r?.sessionId && epoch === (st.peerSessionSeq[peer] || 0)) rememberPeerSession(peer, r.sessionId);
+			} catch (err) {
+				host.log("wechat /new precreate failed (next message will create lazily):", err?.message ?? err);
+			}
+		}
+
 		async function drivePeer(peer, text, contextToken, attachments = []) {
 			const generation = mediaGeneration.get(peer) || 0;
-			const label = `微信:${peer}`;
 			const seq = st.peerSessionSeq[peer] || 0;
 			const acct = peerAccountId(peer, seq);
-			const expectedPseudoClientId = `plugin:wechat-ilink:${acct}`;
-			const req = { text: `[${label}] ${text}`, accountId: acct };
+			const req = { text, accountId: acct };
 			if (attachments.length) req.attachments = attachments;
 			const workspace = resolveWorkspace(peer);
 			if (workspace) req.cwd = workspace;
@@ -1202,23 +1202,33 @@ export default {
 					if (typeof cid === "string" && cid.trim()) {
 						bindCid = cid.trim();
 						req.conversationId = bindCid;
-						resetStaleRunText(bindCid);
 					}
 				} catch {}
 			}
 
-			const startedAt = Date.now();
-			if (bindCid) inFlightConvs.set(bindCid, startedAt);
-			inFlightClients.set(expectedPseudoClientId, startedAt);
+			// 稳定身份 = 会话文件：同一个微信联系人始终续开同一段对话（跨重启也认）。
+			// 遥控器模式投递进网页当前会话时不能改它的标题，所以标题只在自有会话时给。
+			if (!bindCid) req.title = conversationTitle(peer);
+			const resumeSessionId = peerSessionFor(peer);
+			if (resumeSessionId) req.sessionId = resumeSessionId;
 
-			dispatches++;
+			const timeoutMs = Math.min(900, Math.max(30, Number(settings().replyTimeoutSec ?? 180))) * 1000;
+			const deliveryTarget = { to: peer };
+			if (typeof contextToken === "string" && contextToken) deliveryTarget.ctx = contextToken;
+			// 通用投递：过程 / 交互 / 结果全部由宿主 ConversationDeliveryRouter 收口。
+			req.delivery = {
+				channel: "wechat",
+				target: deliveryTarget,
+				// 投递进网页当前会话（遥控器模式）时不要再把网页自己的轮次回声到微信。
+				followSession: !bindCid,
+				progress: { mode: "milestones", heartbeatMs: timeoutMs, minIntervalMs: 5000 },
+			};
+
 			try {
 				const r = await host.chat(req);
 				if (!r?.conversationId) throw new Error(r?.error || "宿主未返回实际会话 ID，消息未确认执行");
 				const conversationId = r?.conversationId;
 				if (st.disposed || seq !== (st.peerSessionSeq[peer] || 0) || generation !== (mediaGeneration.get(peer) || 0)) {
-					if (bindCid) inFlightConvs.delete(bindCid);
-					inFlightClients.delete(expectedPseudoClientId);
 					try {
 						const stopped = await host.abortRun?.(r.runId || conversationId);
 						if (!stopped?.ok) throw new Error(stopped?.error || "宿主未确认停止");
@@ -1231,104 +1241,20 @@ export default {
 					}
 					return;
 				}
-				const clientId = r?.clientId || expectedPseudoClientId;
+				// 会话文件是本进程也认、重启也认的稳定身份：按 peer 落盘，下次续开同一条。
+				// 遥控器模式（bindCid）托管的是网页会话，不覆盖 peer 自己的会话身份。
+				if (!bindCid && r?.sessionId) rememberPeerSession(peer, r.sessionId);
 				const runId = typeof r?.runId === "string" ? r.runId.trim() : "";
-				if (conversationId) {
-					if (bindCid) inFlightConvs.delete(bindCid);
-					inFlightConvs.delete(conversationId);
-					inFlightClients.delete(expectedPseudoClientId);
-					resetStaleRunText(conversationId);
-					trackRun({ conversationId, clientId, sessionId: r.sessionId, to: peer, contextToken, startedAt, runId });
-				}
+				if (conversationId)
+					trackPendingRun({ runId, conversationId, to: peer, ctx: contextToken, sessionId: r.sessionId });
 			} catch (err) {
-				if (bindCid) inFlightConvs.delete(bindCid);
-				inFlightClients.delete(expectedPseudoClientId);
 				if (st.disposed || seq !== (st.peerSessionSeq[peer] || 0) || generation !== (mediaGeneration.get(peer) || 0))
 					return;
 				host.log("host.chat failed:", err?.message ?? err);
 				sendText(peer, `执行失败：${err?.message ?? err}`, contextToken).catch(() => {});
-			} finally {
-				dispatches--;
-				if (!dispatches) earlyRuns.clear();
 			}
 		}
 
-		const offRun = host.onRunEvent((ev) => {
-			try {
-				if (st.disposed) return;
-				const rid = typeof ev.runId === "string" ? ev.runId.trim() : "";
-				if (rid && completedRuns.has(rid)) return;
-				let key = rid ? st.runIdIndex.get(rid) : sessionKey(ev);
-				if (!rid && !st.pendingRuns.has(key) && ev.clientId) key = makeRunKey(ev.clientId, ev.conversationId);
-				let run = st.pendingRuns.get(key);
-				if (
-					run &&
-					((rid && run.runId && rid !== run.runId) || (ev.sessionId && run.sessionId && ev.sessionId !== run.sessionId))
-				)
-					run = null;
-
-				if (!run && dispatches && (rid || (ev.clientId && inFlightClients.has(ev.clientId)))) {
-					const id = rid ? `run:${rid}` : makeRunKey(ev.clientId, ev.conversationId);
-					trimEarlyRuns();
-					const rec = earlyRuns.get(id) ?? { text: "", ended: false, at: Date.now() };
-					if (ev.type === "message") {
-						rec.text = cut(finalAssistantText(ev.message), REPLY_CAP + 200);
-					}
-					if (ev.type === "run_end") rec.ended = true;
-					earlyRuns.set(id, rec);
-					return;
-				}
-				if (!run) {
-					if (rid || ev.type !== "run_start") return;
-					const binding = sessionKey(ev);
-					if ([...st.pendingRuns.values()].some((pending) => sessionKey(pending) === binding)) return;
-					let route = routes.get(binding);
-					if (!route && ev.clientId) {
-						const peers = new Set(st.allowedPeers);
-						for (const peer of peers) {
-							const account = peerAccountId(peer, st.peerSessionSeq[peer] || 0);
-							if (ev.clientId === `plugin:wechat-ilink:${account}` && st.peerCtx[peer]) {
-								route = bindRoute(ev, peer, st.peerCtx[peer]);
-								break;
-							}
-						}
-					}
-					if (!validRoute(route) || !binding) return;
-					key = rid ? `run:${rid}` : binding;
-					run = {
-						...route,
-						conversationId: ev.conversationId,
-						clientId: ev.clientId,
-						sessionId: ev.sessionId,
-						runId: rid,
-					};
-					if (st.pendingRuns.size >= PENDING_RUN_CAP) dropRun(st.pendingRuns.keys().next().value);
-					st.pendingRuns.set(key, run);
-					if (rid) st.runIdIndex.set(rid, key);
-				}
-				if (run.epoch !== (st.peerSessionSeq[run.to] || 0) || run.ambiguous) {
-					dropRun(key);
-					return;
-				}
-				if (ev.type === "message") {
-					st.runText.set(key, cut(finalAssistantText(ev.message), REPLY_CAP + 200));
-				}
-				if (ev.type !== "run_end") return;
-				const body = stripInternalMarkers(st.runText.get(key) ?? "") || "任务完成（无文本输出）。";
-				dropRun(key);
-				if (rid) {
-					rememberCompleted(rid);
-				}
-				const out =
-					body.length > REPLY_CAP
-						? `${body.slice(0, REPLY_CAP)}
-…（超长截断）`
-						: body;
-				sendText(run.to, out, run.ctx).catch((err) => host.log("reply failed:", err?.message ?? err));
-			} catch (err) {
-				host.log("run event failed:", err?.message ?? err);
-			}
-		});
 		const CORE_NUMBERED_COMMANDS = {
 			1: "cwd",
 			一: "cwd",
@@ -1464,6 +1390,8 @@ export default {
 						if (epoch === st.peerSessionSeq[peer] && !st.disposed) await drivePeer(peer, args, ctx);
 						return true;
 					}
+					// 先真的开出来：网页侧栏立刻见行，而不是等下一条消息才懒创建。
+					await precreateConversation(peer);
 					await sendText(peer, "✨ 对话上下文已清空，已为您开启全新会话！", ctx).catch((err) =>
 						host.log("reply slash failed:", err?.message ?? err),
 					);
@@ -1627,6 +1555,7 @@ export default {
 									failed++;
 									continue;
 								}
+								suppressResult(run.runId);
 								dropRun(runKey);
 								stopped++;
 							} catch {
@@ -2032,15 +1961,17 @@ export default {
 		});
 
 		load();
-		const savedRoutes = store.get("sessionRoutes", []);
-		for (const entry of Array.isArray(savedRoutes) ? savedRoutes.slice(-200) : []) {
-			if (
-				Array.isArray(entry) &&
-				typeof entry[0] === "string" &&
-				entry[0].startsWith("session:") &&
-				(entry[1]?.ambiguous || validRoute(entry[1]))
-			)
-				routes.set(entry[0], entry[1]);
+		// 出站交给宿主投递队列：失败有账本、按错误类别退避、死信可观测。
+		let offDelivery = null;
+		try {
+			offDelivery =
+				host.delivery?.register?.({
+					channel: "wechat",
+					classify: classifyWechatDeliveryError,
+					send: (item) => sendDeliveryItem(item),
+				}) ?? null;
+		} catch (err) {
+			host.log("wechat delivery register failed:", err?.message ?? err);
 		}
 		st.bgTask = host.registerBackgroundTask({
 			id: "wechat-poll",
@@ -2063,7 +1994,7 @@ export default {
 			try {
 				void ilink().notify("notifystop");
 			} catch {}
-			offRun();
+			offDelivery?.();
 			offMsg();
 			offAttach();
 			if (offCwd) {
@@ -2082,12 +2013,6 @@ export default {
 				} catch {}
 			}
 			for (const id of [...st.pendingRuns.keys()]) dropRun(id);
-			earlyRuns.clear();
-			st.runIdIndex.clear();
-			inFlightClients.clear();
-			inFlightConvs.clear();
-			routes.clear();
-			completedRuns.clear();
 			st.bgTask?.unregister();
 		};
 	},

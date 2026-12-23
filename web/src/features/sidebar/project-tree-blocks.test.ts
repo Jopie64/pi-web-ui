@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionRow } from "../../types";
 import { sessionKeyOf } from "../../../../shared/session";
-import { buildProjectBlocks } from "./project-tree";
+import { buildProjectBlocks, filterProjectTreeViews } from "./project-tree";
 import type { ConvRowItem } from "../../conv-groups";
 
 const SCOPE = "all:/proj/alpha";
@@ -53,6 +53,24 @@ describe("buildProjectBlocks（一条会话一行）", () => {
 		expect(blocks.map((b) => b.target.key.id)).toEqual(["older-pinned", "newer"]);
 	});
 
+	it("新空白对话恒置顶（排在置顶与最近历史之前）", () => {
+		const blank = row("new-blank", {
+			title: "新对话",
+			displayName: "新对话",
+			firstMessage: "",
+			messageCount: 0,
+			persisted: false,
+			resident: true,
+			modified: 0,
+		});
+		const blocks = buildProjectBlocks(
+			[item(blank)],
+			[row("pinned-hist", { pinned: true, editedAt: 5_000 }), row("recent-hist", { editedAt: 9_000 })],
+			SCOPE,
+		);
+		expect(blocks.map((b) => b.target.key.id)).toEqual(["new-blank", "pinned-hist", "recent-hist"]);
+	});
+
 	it("血缘嵌套：子块挂在父块后面，并按父的 depth 推子行 depth", () => {
 		const parent = row("parent", { resident: true });
 		const child = row("child", { lineage: { parent: parent.key, depth: 1, childCount: 0 } });
@@ -65,5 +83,38 @@ describe("buildProjectBlocks（一条会话一行）", () => {
 		const child = row("child", { lineage: { parent: parent.key, depth: 1, childCount: 0 } });
 		const blocks = buildProjectBlocks([item(parent), item(child)], [], SCOPE, new Set([parent.key.id]));
 		expect(blocks.map((b) => b.target.key.id)).toEqual(["parent"]);
+	});
+
+	it("点开 1 条历史对话变成运行行时，总可见条数仍保持 maxVisible 不在底部多冒出第 6 条", () => {
+		const running = row("h1", { resident: true, editedAt: 5_000 });
+		const idle = ["h2", "h3", "h4", "h5", "h6"].map((id, i) => row(id, { editedAt: 4_000 - i * 100 }));
+		const orderedBlocks = buildProjectBlocks([item(running)], idle, SCOPE);
+		const views = filterProjectTreeViews({
+			projectTreeModel: [
+				{
+					serverHasMore: false,
+					p: { path: "/proj/alpha", name: "alpha" } as any,
+					pNorm: "/proj/alpha",
+					active: true,
+					isCollapsed: false,
+					isLoadingSessions: false,
+					pRunningRows: [item(running)],
+					idleSessions: idle,
+					orderedBlocks,
+					maxVisible: 5,
+					idleQuota: 4,
+					hasMore: true,
+					actuallyRunningCount: 0,
+					unreadCount: 0,
+				},
+			],
+			envFilter: "all",
+			filterText: "",
+			parseProjectEnv: (_path, name) => ({ isRemote: false, label: name }),
+			projectDisplayName: (p) => p.name ?? "",
+			renameOverrides: {},
+			displayName: (s) => s.displayName,
+		});
+		expect(views[0]?.orderedBlocks.map((b) => b.target.key.id)).toEqual(["h1", "h2", "h3", "h4", "h5"]);
 	});
 });

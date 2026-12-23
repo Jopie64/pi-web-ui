@@ -2,7 +2,7 @@
 
 # 多源通用語音合成外掛 (TTS)
 
-將 **位元組豆包大模型語音** 與 **DeepSeek 語音** 註冊到系統統一 TTS 中心。網頁播報、QQ 自動語音回覆和其他工具共用引擎與音色目錄；內建 Chrome 伴侶擴充套件用於同步雙平臺憑據。
+將 **位元組豆包大模型語音**、**DeepSeek 語音**、**OpenAI 相容語音**、**MiniMax** 與 **ElevenLabs** 註冊到系統統一 TTS 中心。網頁播報、QQ 自動語音回覆和其他工具共用引擎與音色目錄；內建 Chrome 伴侶擴充套件用於同步豆包 / DeepSeek 憑據。
 
 > 🛡️ **重要提示：關於 DeepSeek 防風控偽裝模型與賬號安全**：
 >
@@ -53,8 +53,19 @@ AI `tts` 工具支援 `action: "list"` 查詢全部引擎，帶 `engine` 查詢�
 
 - 在瀏覽器開啟 [doubao.com](https://www.doubao.com) 或 [chat.deepseek.com](https://chat.deepseek.com) 並登入；
 - 點選瀏覽器右上角擴充套件欄的 🔊 圖示，點選 **【🚀 一鍵提取全部】** 即可同步。
+- 也可以直接在插件頁面的「帳號憑據」裡填火山引擎 API Key、豆包 Cookie 或 DeepSeek userToken（加密儲存在插件資料目錄），無需擴充套件。
 
 ---
+
+## 線上引擎（OpenAI 相容 / MiniMax / ElevenLabs）
+
+在 TTS 插件頁面填寫對應金鑰即可；儲存後引擎會出現在引擎與音色下拉框中，清空金鑰即撤銷。金鑰保存在插件自己的加密儲存裡，不進系統設定頁。
+
+- **OpenAI 相容**（`openai-tts`）：`POST {baseUrl}/audio/speech`。同一套設定可接 OpenAI、Groq、SiliconFlow、Together、Fireworks、Azure OpenAI 以及本地 Kokoro / openedai-speech / Speaches / LM Studio / vLLM。可設定 API Key、Base URL、模型、預設音色、逗號分隔的音色清單與鑑權方式（`bearer` / `api-key`）。
+- **MiniMax**（`minimax-tts`）：T2A v2（`/t2a_v2?GroupId=`、`/get_voice`）。可設定 API Key、GroupId（可選）、Base URL（`api.minimax.chat` 或 `api.minimaxi.com`）、模型與預設音色。
+- **ElevenLabs**（`elevenlabs-tts`）：`POST /v1/text-to-speech/{voiceId}`，音色來自 `/v1/voices`。可設定 API Key、模型與預設音色 ID（可選）。
+
+參考實作：LiteLLM（多家語音歸一）、Speaches / openedai-speech / Kokoro-FastAPI（OpenAI 相容 TTS 服務端）、Pipecat / LiveKit Agents / Vocode（TTS 適配器介面）。
 
 ## 支援音色列表
 
@@ -80,6 +91,12 @@ AI `tts` 工具支援 `action: "list"` 查詢全部引擎，帶 `engine` 查詢�
 - 海星 Stella (`stella`，俏皮甜美女聲)
 
 ---
+
+### 3. 線上引擎音色
+
+- **OpenAI 相容**：來自設定中的音色清單（預設 `alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse`）；
+- **MiniMax**：試聽面板從 `get_voice` 動態取得系統、複製與生成音色；
+- **ElevenLabs**：試聽面板從 `/voices` 動態取得帳號可用音色。
 
 ## 本地 HTTP 介面說明
 

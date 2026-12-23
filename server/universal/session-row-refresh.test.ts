@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ServerMessage } from "../../shared/protocol.js";
+import { UniversalSessionStore } from "./session-store.js";
 import { UniversalAgentService } from "./universal-service.js";
 
 const tempDirs: string[] = [];
@@ -65,6 +66,11 @@ describe("通用引擎改名 / 钉住 / 删除后行帧刷新（旧 conversation
 			await session.deleteSession!(id);
 			await waitFor(() => Boolean(rowFrameWith(frames, (f) => f.rows.every((r) => r.key.id !== id))));
 			expect((frames as { type: string }[]).some((m) => m.type === "conversations")).toBe(false);
+
+			// 删除后补位的新对话不应落盘成「新对话」历史，盘上应为空
+			expect(new UniversalSessionStore(join(root, "data"), "claude").listConversations(cwd)).toEqual([]);
+			const afterDeleteFrame = rowFrameWith(frames, (f) => f.rows.every((r) => r.key.id !== id));
+			expect(afterDeleteFrame?.rows.every((r) => !r.persisted)).toBe(true);
 		} finally {
 			service.detach("client-1", () => {});
 		}

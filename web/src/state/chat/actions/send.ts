@@ -276,7 +276,12 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 				queue: msg.queue,
 				clientId: promptClientId,
 			});
-			dispatch({ type: "optimistic_prompt_echo", text: msg.text, attachments: msg.attachments });
+			dispatch({
+				type: "optimistic_prompt_echo",
+				text: msg.text,
+				attachments: msg.attachments,
+				clientId: promptClientId,
+			});
 		} else if (msg.type === "terminal_cli_paste") {
 			if (msg.data?.trim() || msg.attachments?.length) {
 				const targetId = msg.conversationId || curState?.conversationId;

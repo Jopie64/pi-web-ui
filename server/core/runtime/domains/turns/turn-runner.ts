@@ -157,9 +157,14 @@ export class TurnRunner {
 			if (!opts?.deliverAs) {
 				throw new TurnRejectedError(conv.id, `a turn is already running in phase ${conv.phase}`);
 			}
+			const clientId = typeof input === "string" ? undefined : input.clientId;
 			await feedTurn(session, attachTurnContext(session, input, pending), {
 				deliverAs: opts.deliverAs,
-				...(opts.onDisposition ? { onDisposition: opts.onDisposition } : {}),
+				onDisposition: (next) => {
+					// 真进了转录（插队/直接跑）才登记；入队的由队列消费时统一登记（#1229）。
+					if (next !== "queued") conv.queues.noteDelivery(clientId);
+					opts.onDisposition?.(next);
+				},
 			});
 			return "done";
 		}
@@ -197,6 +202,7 @@ export class TurnRunner {
 				onDisposition: (next) => {
 					consumeNote();
 					disposition = next;
+					if (next !== "queued") conv.queues.noteDelivery(typeof input === "string" ? undefined : input.clientId);
 					opts?.onDisposition?.(next);
 				},
 			});
@@ -227,7 +233,13 @@ export class TurnRunner {
 		if (conv.phase !== "running") {
 			throw new TurnRejectedError(conv.id, `steer needs a running turn, phase is ${conv.phase}`);
 		}
-		await (opts ? feedSteer(session, input, opts) : feedSteer(session, input));
+		const clientId = typeof input === "string" ? undefined : input.clientId;
+		await feedSteer(session, input, {
+			onDisposition: (next) => {
+				if (next !== "queued") conv.queues.noteDelivery(clientId);
+				opts?.onDisposition?.(next);
+			},
+		});
 	}
 
 	/**

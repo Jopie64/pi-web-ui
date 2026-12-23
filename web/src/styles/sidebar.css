@@ -766,6 +766,7 @@ button.session-item.elsewhere-item.confirm {
 .projects-scroll {
 	flex: 1;
 	overflow-y: auto;
+	overflow-anchor: none;
 	min-height: 0;
 }
 
@@ -1443,6 +1444,7 @@ svg.status-spinner-right {
 .lp-show-more-row {
 	display: flex;
 	align-items: center;
+	overflow-anchor: none;
 	padding-top: 5px;
 	padding-bottom: 5px;
 	padding-right: 8px;

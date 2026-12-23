@@ -158,9 +158,10 @@ function pruneDeleted({ source, target }) {
 	let removed = 0;
 	for (const rel of listFiles(target)) {
 		if (existsSync(join(source, rel))) continue;
-		// 只删「源目录里本来就有这个父目录」的文件：数据目录独有的目录（宿主生成物、缓存）一律不碰
+		// 只删「源目录里本来就有这个父目录」的文件：数据目录独有的目录（宿主生成物、缓存）一律不碰，
+		// 根目录下的文件同样不碰（旧布局可能把 cookie / device 等状态放在插件根目录）。
 		const parent = dirname(rel);
-		if (parent !== "." && !existsSync(join(source, parent))) continue;
+		if (parent === "." || !existsSync(join(source, parent))) continue;
 		rmSync(join(target, rel), { force: true });
 		removed++;
 	}

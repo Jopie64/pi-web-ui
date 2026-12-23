@@ -104,7 +104,7 @@ export function snapshotForConversation(runtime: ClientRuntime, conv: Conversati
 		engine: "pi",
 		at: conv.meta.lastActiveAt,
 		isStreaming: session?.isStreaming ?? conv.phase === "running",
-		messages: projectSessionMessages(session),
+		messages: projectSessionMessages(session, conv),
 		streamingMessage: projectStreamingMessage(session),
 		stats,
 	};

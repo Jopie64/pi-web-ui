@@ -2,7 +2,7 @@ import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 type AgentMessage = AgentSession["messages"][number];
 import type { UiMessage, UiModelInfo } from "../../../../../shared/protocol.js";
-import { serializeMessage, serializeStreamingMessage } from "../../serialize.js";
+import { serializeMessage, serializeStreamingMessage, uiMessageId } from "../../serialize.js";
 import type { Conversation } from "../../kernel/conversation/index.js";
 import type { SnapshotConversationView } from "../../contracts/snapshot-view.js";
 import type { TurnCapableSession } from "../../contracts/session.js";
@@ -24,12 +24,24 @@ export function toWireModel(model: unknown): UiModelInfo | null {
  * 会话里已有的消息 → 协议 `UiMessage[]`。id 由 `serialize.ts` 按「时间戳-seq」生成，
  * 同一份消息序列两次投影结果一致；序列化为 null 的条目直接跳过。
  */
-export function projectSessionMessages(session: TurnCapableSession | undefined): UiMessage[] {
+export function projectSessionMessages(session: TurnCapableSession | undefined, conv?: Conversation): UiMessage[] {
 	const raw = session?.messages ?? [];
+	if (conv) {
+		const userIds: string[] = [];
+		for (let i = 0; i < raw.length; i++) {
+			if ((raw[i] as { role?: string }).role === "user") userIds.push(uiMessageId(raw[i] as AgentMessage, i));
+		}
+		conv.beginPromptProjection(userIds);
+	}
 	const out: UiMessage[] = [];
 	for (let i = 0; i < raw.length; i++) {
 		const serialized = serializeMessage(raw[i] as AgentMessage, i);
-		if (serialized) out.push(serialized);
+		if (!serialized) continue;
+		if (conv && serialized.role === "user") {
+			const clientId = conv.claimPromptClientId(serialized.id);
+			if (clientId) serialized.clientId = clientId;
+		}
+		out.push(serialized);
 	}
 	return out;
 }
@@ -66,7 +78,7 @@ export function conversationViewFromSession(
 		...((session?.sessionFile ?? conv.meta.sessionFile)
 			? { sessionFile: session?.sessionFile ?? conv.meta.sessionFile }
 			: {}),
-		messages: projectSessionMessages(session),
+		messages: projectSessionMessages(session, conv),
 		streamingMessage: projectStreamingMessage(session),
 		isStreaming: session?.isStreaming ?? conv.phase === "running",
 		model: toWireModel(session?.model),

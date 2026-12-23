@@ -68,7 +68,12 @@ export interface UniversalTurnRunHost {
 		targetConv?: UniversalConversation,
 		rebuiltContext?: string,
 	): Promise<void>;
-	steerActiveTurn(turn: ActiveUniversalTurn, text: string, attachments?: PromptAttachment[]): Promise<boolean>;
+	steerActiveTurn(
+		turn: ActiveUniversalTurn,
+		text: string,
+		attachments?: PromptAttachment[],
+		clientId?: string,
+	): Promise<boolean>;
 	abortConversation(conversationId: string): Promise<void>;
 	flushSnapshot: SinkHost["flushSnapshot"];
 	scheduleThrottledSnapshot: SinkHost["scheduleThrottledSnapshot"];
@@ -130,7 +135,7 @@ export async function handleActiveTurnInput(host: UniversalTurnRunHost, input: A
 	let effectivePlan = input.open.delivery;
 	let turnStillActive = true;
 	if (effectivePlan === "inject") {
-		if (await host.steerActiveTurn(turn, text, attachments)) return true;
+		if (await host.steerActiveTurn(turn, text, attachments, input.clientId)) return true;
 		// 注入没成：如果 await 期间原回合已经自然收口，不再对已结束回合 abort，直接顺延开新一轮。
 		turnStillActive = host.activeTurns.get(turn.conv.id) === turn;
 		if (turnStillActive) {
@@ -226,7 +231,7 @@ interface RunTurnInput {
 }
 
 async function runUniversalTurn(host: UniversalTurnRunHost, input: RunTurnInput): Promise<void> {
-	const { targetConv, targetCwd, text, attachments, rebuiltContext, controllerId } = input;
+	const { targetConv, targetCwd, text, attachments, rebuiltContext, clientId, controllerId } = input;
 	const driver = host.conversationDriver(targetConv);
 	const runId = `ur-${randomUUID()}`;
 	const turn: ActiveUniversalTurn = {
@@ -268,6 +273,7 @@ async function runUniversalTurn(host: UniversalTurnRunHost, input: RunTurnInput)
 			text,
 			attachments,
 			rebuiltContext,
+			clientId,
 			turn,
 			now,
 			isCurrent,
@@ -285,6 +291,8 @@ interface IngestInput {
 	text: string;
 	attachments?: PromptAttachment[];
 	rebuiltContext: string;
+	/** 发起这条提示词的客户端幂等键：落到 user 消息上供前端精确收口（#1229）。 */
+	clientId?: string;
 	turn: ActiveUniversalTurn;
 	now: number;
 	isCurrent(): boolean;
@@ -334,6 +342,7 @@ async function ingestUniversalTurn(host: UniversalTurnRunHost, input: IngestInpu
 
 	const userMsg: UiMessage = {
 		id: `u-${now}-${randomUUID().slice(0, 6)}`,
+		...(input.clientId ? { clientId: input.clientId } : {}),
 		role: "user",
 		content: [{ type: "text", text }],
 		timestamp: now,

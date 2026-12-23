@@ -133,7 +133,12 @@ describe("UniversalSessionStore 读盘单入口（mtime 缓存）", () => {
 			}),
 		);
 		expect(store.findConversationById("uconv-x")?.cwd).toBe("/repo/a");
-		expect(store.listAllConversations().map((c) => c.id).sort()).toEqual(["subconv-1", "uconv-x"]);
+		expect(
+			store
+				.listAllConversations()
+				.map((c) => c.id)
+				.sort(),
+		).toEqual(["subconv-1", "uconv-x"]);
 		const subs = store.listSubagentConversationsAcrossProjects();
 		expect(subs.map((s) => s.id)).toEqual(["subconv-1"]);
 	});

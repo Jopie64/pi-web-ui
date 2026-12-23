@@ -35,6 +35,7 @@ export async function steerActiveTurn(
 	turn: ActiveUniversalTurn,
 	text: string,
 	attachments?: PromptAttachment[],
+	clientId?: string,
 ): Promise<boolean> {
 	const conv = turn.conv;
 	turn.steeringInFlight = true;
@@ -80,6 +81,7 @@ export async function steerActiveTurn(
 		const now = Date.now();
 		conv.messages.push({
 			id: `u-${now}-${randomUUID().slice(0, 6)}`,
+			...(clientId ? { clientId } : {}),
 			role: "user",
 			content: [{ type: "text", text }],
 			timestamp: now,

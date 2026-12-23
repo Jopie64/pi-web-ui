@@ -2,7 +2,7 @@
 
 # Multi-source universal text-to-speech plugin (TTS)
 
-Registers **ByteDance Doubao large-model speech** and **DeepSeek speech** with the system's unified TTS center. Web announcements, QQ automatic voice replies and other tools share the engine and voice catalog; a bundled Chrome companion extension syncs credentials for both platforms.
+Registers **ByteDance Doubao large-model speech**, **DeepSeek speech**, **OpenAI-compatible speech**, **MiniMax** and **ElevenLabs** with the system's unified TTS center. Web announcements, QQ automatic voice replies and other tools share the engine and voice catalog; a bundled Chrome companion extension syncs Doubao / DeepSeek credentials.
 
 > 🛡️ **Important: the DeepSeek anti-risk-control disguise and account safety**:
 >
@@ -53,8 +53,19 @@ The AI `tts` tool supports `action: "list"` to query every engine, and `engine` 
 
 - Open [doubao.com](https://www.doubao.com) or [chat.deepseek.com](https://chat.deepseek.com) in the browser and sign in;
 - Click the 🔊 icon in the extension toolbar at the top right and click **【🚀 一键提取全部】** (Extract everything in one click) to sync.
+- You can also fill the Volcengine API key, Doubao cookie or DeepSeek userToken under “Account credentials” on the plugin page (stored encrypted in the plugin data directory); the extension is optional.
 
 ---
+
+## Online engines (OpenAI-compatible / MiniMax / ElevenLabs)
+
+Set the matching key on the TTS plugin page; after saving, the engine appears in the engine and voice pickers. Clearing the key removes it. Keys live in the plugin's own encrypted storage, not in system settings.
+
+- **OpenAI-compatible** (`openai-tts`): `POST {baseUrl}/audio/speech`. Covers OpenAI, Groq, SiliconFlow, Together, Fireworks, Azure OpenAI and local Kokoro / openedai-speech / Speaches / LM Studio / vLLM. Configure API key, base URL, model, default voice, comma-separated voice list and auth mode (`bearer` / `api-key`).
+- **MiniMax** (`minimax-tts`): T2A v2 (`/t2a_v2?GroupId=`, `/get_voice`). Configure API key, optional GroupId, base URL (`api.minimax.chat` or `api.minimaxi.com`), model and default voice.
+- **ElevenLabs** (`elevenlabs-tts`): `POST /v1/text-to-speech/{voiceId}`, voices from `/v1/voices`. Configure API key, model and an optional default voice ID.
+
+Reference implementations: LiteLLM (provider normalization), Speaches / openedai-speech / Kokoro-FastAPI (OpenAI-compatible TTS servers), Pipecat / LiveKit Agents / Vocode (TTS adapter interfaces).
 
 ## Supported voices
 
@@ -80,6 +91,12 @@ The AI `tts` tool supports `action: "list"` to query every engine, and `engine` 
 - 海星 Stella (`stella`, playful sweet female voice)
 
 ---
+
+### 3. Online engine voices
+
+- **OpenAI-compatible**: the voice list from settings (default `alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse`);
+- **MiniMax**: fetched from `get_voice` (system, cloned and generated voices);
+- **ElevenLabs**: fetched from `/voices` for the account.
 
 ## Local HTTP endpoints
 

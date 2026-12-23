@@ -136,7 +136,7 @@ import {
 	type SessionListHost,
 	setUniversalSessionListLimit,
 } from "./session-list.js";
-import { emitUniversalShadowSessionRows } from "./session-rows.js";
+import { emitUniversalShadowSessionRows, hasUniversalHistoryRow } from "./session-rows.js";
 import {
 	type CompactionOpsHost,
 	finishUniversalCompaction,
@@ -1034,6 +1034,7 @@ export class UniversalSession implements DispatchSession {
 		turn: ActiveUniversalTurn,
 		text: string,
 		attachments?: PromptAttachment[],
+		clientId?: string,
 	): Promise<boolean> {
 		return runSteer(
 			{
@@ -1051,6 +1052,7 @@ export class UniversalSession implements DispatchSession {
 			turn,
 			text,
 			attachments,
+			clientId,
 		);
 	}
 
@@ -1365,9 +1367,6 @@ export class UniversalSession implements DispatchSession {
 		const newConv = this.createEmptyConversation("新对话", Boolean(ephemeral));
 		this.conversations.set(newConv.id, newConv);
 		this.activeConvId = newConv.id;
-		if (!newConv.isEphemeral) {
-			await this.store.saveConversation(this.cwd, newConv);
-		}
 		this.emitConversations();
 		this.flushSnapshot();
 		void this.refreshSessions();
@@ -1411,14 +1410,23 @@ export class UniversalSession implements DispatchSession {
 	}
 
 	async setPlanMode(enabled: boolean, conversationId?: string): Promise<void> {
+		this.applyModeToggle("plan", enabled, conversationId);
+	}
+
+	private applyModeToggle(mode: "plan" | "delegate", enabled: boolean, conversationId?: string): void {
 		const conv = this.conversations.get(conversationId ?? this.activeConvId);
-		if (!conv || conv.planMode === enabled) return;
-		conv.planMode = enabled;
+		const field = mode === "plan" ? "planMode" : "delegateMode";
+		if (!conv || conv[field] === enabled) return;
+		conv[field] = enabled;
 		conv.updatedAt = Date.now();
-		this.conversationDriver(conv).setPlanMode?.(enabled);
-		const notice = planModeNoticeText(enabled);
+		const driver = this.conversationDriver(conv);
+		if (mode === "plan") driver.setPlanMode?.(enabled);
+		else driver.setDelegateMode?.(enabled);
+		const notice = mode === "plan" ? planModeNoticeText(enabled) : delegateNoticeText(enabled);
 		this.emitNotice("info", notice.text, notice.textEn);
-		if (!conv.isEphemeral) void this.store.saveConversation(conv.cwd ?? this.cwd, conv).catch(() => undefined);
+		if (!conv.isEphemeral && hasUniversalHistoryRow(conv)) {
+			void this.store.saveConversation(conv.cwd ?? this.cwd, conv).catch(() => undefined);
+		}
 		this.flushSnapshot();
 	}
 
@@ -1499,15 +1507,7 @@ export class UniversalSession implements DispatchSession {
 		);
 	}
 	async setDelegateMode(enabled: boolean, conversationId?: string): Promise<void> {
-		const conv = this.conversations.get(conversationId ?? this.activeConvId);
-		if (!conv || conv.delegateMode === enabled) return;
-		conv.delegateMode = enabled;
-		conv.updatedAt = Date.now();
-		this.conversationDriver(conv).setDelegateMode?.(enabled);
-		const notice = delegateNoticeText(enabled);
-		this.emitNotice("info", notice.text, notice.textEn);
-		if (!conv.isEphemeral) void this.store.saveConversation(conv.cwd ?? this.cwd, conv).catch(() => undefined);
-		this.flushSnapshot();
+		this.applyModeToggle("delegate", enabled, conversationId);
 	}
 
 	async renameConversation(id: string, name: string): Promise<void> {

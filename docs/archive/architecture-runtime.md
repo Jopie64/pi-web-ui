@@ -74,9 +74,9 @@
 
 留队只在一个地方：`PromptParking`（每对话一份，压缩期间停放完整 `TurnInput`；排空时多条合并成一条）。所有入站口都经过同一个 `park` 口：用户提示（`turn-submission.ts`）、系统旁述与定时唤醒（`client-runtime.ts`）、编辑重问（`dispatch-handlers.ts`）、子代理派活（`subagent-runtime.ts`）。**退役不留队**：队列的排空点只有压缩门开，退役对话永远等不到；那里 fail-closed 地回 `missed`，由宿主转成可见错误（`onTurnError` → `notice`）。
 
-前端因此多一条 ack：服务端入队后发 `{ type: "prompt_queued", conversationId, text }`，`web/src/optimistic-queue.ts` 的 `markOptimisticPromptEchoQueued()` 把对应的乐观回显标记为「已入队」。标记过的回显不再按 15 秒 TTL 回收（压缩常超过 15 秒，气泡先消失再冒出来比直接报错更糟），改由 `reconcileOptimisticPromptEchoes()` 在真正的 user 消息落账时按正文对账收掉；只留一个 10 分钟的安全上限，防止服务端丢意图时留下永久幽灵气泡。
+前端因此多一条 ack：服务端入队后发 `{ type: "prompt_queued", conversationId, text, clientId }`，`web/src/optimistic-queue.ts` 的 `markOptimisticPromptEchoQueued()` 按客户端幂等键把对应的乐观回显标记为「已入队」。标记过的回显不再按 15 秒 TTL 回收（压缩常超过 15 秒，气泡先消失再冒出来比直接报错更糟），改由 `reconcileOptimisticPromptEchoes()` 在真正的 user 消息落账时收掉：user 消息带 `clientId`（`server/universal/turn-run.ts` 直接标注、pi 引擎按队列投递 FIFO 认领）时精确对账，历史/未标注消息才退回正文基线；没有回执的回显仍保留 15 秒兜底，已回执的只留 10 分钟泄漏上限（不是对账依据）。欢迎队列的乐观项同理：只按 `clientId` 认领，撤回按服务端条目 `id`/`clientId` 对账，不再有计数比对与 15s/3s/10min 三种 TTL。
 
-守卫：`tests/unit/turn-gate.test.ts`（门态三值、四个入口零 SDK 调用、回执语义、文案单源、SDK 并入别人的轮时相位归还）与 `tests/unit/delivery-gate-single-source.test.ts`（判定只在 `gate.ts`、闸接在 `TurnRunner` 上、死门不许复活）；`tests/unit/optimistic-queue.test.ts` 覆盖「已入队回显不再按 TTL 消失」。宿主那套 `server/conversation-delivery.ts`（`deliveryMode()` / `ConversationDelivery`）已删：它零生产调用者、却仍被文档当 ★ 单源——守卫只断言文件里存在某段字，于是「守卫全绿、红线已假」。
+守卫：`tests/unit/turn-gate.test.ts`（门态三值、四个入口零 SDK 调用、回执语义、文案单源、SDK 并入别人的轮时相位归还）与 `tests/unit/delivery-gate-single-source.test.ts`（判定只在 `gate.ts`、闸接在 `TurnRunner` 上、死门不许复活）；`web/src/optimistic-queue.test.ts` 覆盖「同文本不串号、回执延迟不闪没、重连不幽灵」。宿主那套 `server/conversation-delivery.ts`（`deliveryMode()` / `ConversationDelivery`）已删：它零生产调用者、却仍被文档当 ★ 单源——守卫只断言文件里存在某段字，于是「守卫全绿、红线已假」。
 
 ## 插话与追问：一个 TurnInput、一个 SDK 投递口（#1110）
 
@@ -515,7 +515,6 @@ pi-web-ui 覆盖了 SDK 内置 `bash` / `read` / `write` / `edit`。SDK 的注�
 **与计划模式的优先级**：计划模式开着时**不自动派活**（计划模式已把 spawn/旁路工具全拒，再自动派活就是死锁），提示词段也只注入一条 —— 计划模式那一轮自己在主对话里出计划。DSH 引擎没有 customTools 注册面（闸门无处可挂）→ `setDelegateMode` 明确回 notice 拒绝，不静默失败。
 
 状态：布尔随会话转录落盘（customType `delegate/mode`，回放见 `readDelegateModeFromSession`）；**执行对话 id 不落盘** —— 它是本进程内的活对象，重启后首条请求重建（宁可多一个执行对话，也别指向一个不存在的 id）。判定纯函数（单测 `tests/unit/delegate-mode.test.ts`），端到端回归 `tests/delegate-mode-test.mjs`（零 token，已在 smoke ALL 列表）。
-
 
 ### 计划模式：只规划不实施（`server/core/runtime/plan-mode.ts`）
 

@@ -5,11 +5,14 @@
  * 因为左栏把它们画在同一个项目列表里的两个位置（运行行可展开子代理、历史行走分页）。
  *
  * - 一条会话只落一族、只落一个项目（`SessionKey` 唯一；跨项目时优先它自己 `project` 指的那个）；
- * - 不再生成 `ConversationSummary` / `SessionSummary`：行组件直接吃 `SessionRow`。
+ * - 不再生成 `ConversationSummary` / `SessionSummary`：行组件直接吃 `SessionRow`；
+ * - 空闲席位的空白对话不出行：每个引擎席位（pi / claude / codex / …）都需要一条活动对话来接命令，
+ *   于是各自持有一条默认标题、零消息、未落盘的空白行。它们不是用户开的对话，全部列出就是左栏
+ *   一堆删不掉的「新对话」。当前对话、在跑/排队/待答、一次性子代理照样保留（判据见 `isIdleSeatBlank`）。
  */
 import type { SessionRow, SessionRowsFrame } from "../../types";
 import type { ConversationOrderTarget } from "../../conversation-order";
-import { sessionKeyId } from "../../../../shared/session";
+import { isBlankSessionRow, sessionKeyId } from "../../../../shared/session";
 import { rowId } from "./session-row-view";
 
 export interface SplitSessionRows {
@@ -19,9 +22,23 @@ export interface SplitSessionRows {
 	idle: Record<string, SessionRow[]>;
 }
 
+/**
+ * 空闲席位的空白对话：未落盘 + 默认标题 + 零消息，且不是当前对话、不在跑、不是子代理。
+ * 判据只在 `SessionRow` 的既有事实上做（`isBlankSessionRow` 是空白行的单源），不新造字段。
+ */
+function isIdleSeatBlank(row: SessionRow, activeConversationId?: string): boolean {
+	if (!isBlankSessionRow(row)) return false;
+	if (activeConversationId && rowId(row) === activeConversationId) return false;
+	if (row.lineage?.parent) return false;
+	const activity = row.activity;
+	if (activity.streaming || activity.pending || activity.question !== undefined) return false;
+	return true;
+}
+
 export function splitSessionRows(
 	framesByProject: Record<string, SessionRowsFrame>,
 	normalizeProject: (path: string) => string,
+	activeConversationId?: string,
 ): SplitSessionRows {
 	// 跨项目唯一：一条会话只落在一个项目里（优先它自己 `project` 指的那个）。
 	const ownerOf = new Map<string, string>();
@@ -42,6 +59,7 @@ export function splitSessionRows(
 		const history: SessionRow[] = [];
 		for (const row of frame.rows) {
 			if (ownerOf.get(sessionKeyId(row.key)) !== key) continue;
+			if (isIdleSeatBlank(row, activeConversationId)) continue;
 			if (row.resident) running.push(row);
 			else history.push(row);
 		}

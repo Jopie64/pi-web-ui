@@ -1,5 +1,6 @@
+import { isBlankSessionRow } from "../../../../shared/session";
 import { buildConversationRows, groupConversations, type ConvRowItem } from "../../conv-groups";
-import { conversationOrder, conversationOrderScope } from "../../conversation-order";
+import { conversationOrder, conversationOrderScope, type ConversationOrderTarget } from "../../conversation-order";
 import { nativeCliRowState } from "../../native-cli";
 import { SessionIdentityIndex, sessionIdentityKeys, sessionLookupKeys } from "../../session-identity";
 import type { ElsewhereRunning, ProjectSummary, SessionRow } from "../../types";
@@ -48,6 +49,7 @@ export interface ProjectTreeEntry {
 	idleSessions: SessionRow[];
 	orderedBlocks: ProjectTreeBlock[];
 	maxVisible: number;
+	idleQuota: number;
 	hasMore: boolean;
 	actuallyRunningCount: number;
 	unreadCount: number;
@@ -388,9 +390,14 @@ function nestSubagentBlocks(blocks: ProjectTreeBlock[], collapsed?: Set<string>)
  * 行归属不在这里裁定：`session_rows` 桥接时已经决定过（`resident` → 打开行，其余 → 历史行），
  * 一条会话只落在一族里 —— 所以这里不再有 `ownsOpenRow` / `claimed`。
  */
+/** 新空白根对话在排序单源里恒居最前（family=-1），避免因缺 editedAt / pinned 掉到列表末尾。 */
+function orderTargetOfRow(row: SessionRow): ConversationOrderTarget {
+	return isBlankSessionRow(row) && !row.lineage?.parent ? { ...row, family: -1 } : row;
+}
+
 export function resolveProjectRows(source: ProjectRowSource): ProjectRowSets {
 	// 排序账本由调用方在「已知这是本项目的权威列表」时 observe（预热/缓存帧不算），这里只排。
-	const orderedConvs = conversationOrder.sort(source.orderScope, source.pConvsAll, (c) => c, false);
+	const orderedConvs = conversationOrder.sort(source.orderScope, source.pConvsAll, orderTargetOfRow, false);
 	const openRowConvs = orderedConvs;
 	const pRunningRows = buildConversationRows(openRowConvs, source.collapsedSubagents);
 
@@ -430,7 +437,7 @@ export function buildProjectBlocks(
 	for (const session of idleSessions) drafts.push({ kind: "session", target: session });
 	return nestSubagentBlocks(
 		conversationOrder
-			.sort(orderScope, drafts, (block) => block.target, false)
+			.sort(orderScope, drafts, (block) => orderTargetOfRow(block.target), false)
 			.map((block) => ({ ...block, key: conversationOrder.key(orderScope, block.target) })),
 		collapsedSubagents,
 	);
@@ -540,6 +547,8 @@ export function buildProjectTreeModel({
 		});
 		const serverHasMore = Boolean(projectSessionsHasMore?.[pNorm]);
 		const maxVisible = projectVisibleCounts[pNorm] ?? SESSION_ROWS_DEFAULT;
+		const persistedRunningRoots = pRunningRows.filter((r) => r.depth === 0 && !isBlankSessionRow(r.c)).length;
+		const idleQuota = Math.max(0, maxVisible - persistedRunningRoots);
 
 		return {
 			serverHasMore,
@@ -552,7 +561,8 @@ export function buildProjectTreeModel({
 			idleSessions,
 			orderedBlocks: buildProjectBlocks(pRunningRows, idleSessions, source.orderScope, collapsedSubagents),
 			maxVisible,
-			hasMore: !isCollapsed && (idleSessions.filter((s) => !s.lineage?.parent).length > maxVisible || serverHasMore),
+			idleQuota,
+			hasMore: !isCollapsed && (idleSessions.filter((s) => !s.lineage?.parent).length > idleQuota || serverHasMore),
 			actuallyRunningCount: actuallyRunning,
 			unreadCount: unread,
 		};
@@ -586,7 +596,7 @@ export function filterProjectTreeViews({
 		if (envFilter === "local" && envInfo.isRemote) return null;
 		if (envFilter === "remote" && !envInfo.isRemote) return null;
 		const visibleIdle = new Set<SessionRow>([
-			...m.idleSessions.filter((s) => !s.lineage?.parent).slice(0, m.maxVisible),
+			...m.idleSessions.filter((s) => !s.lineage?.parent).slice(0, m.idleQuota),
 			...m.idleSessions.filter((s) => s.pinned),
 		]);
 		const visibleModel: ProjectTreeEntry = {
@@ -620,6 +630,7 @@ export function filterProjectTreeViews({
 			idleSessions: idle,
 			orderedBlocks,
 			maxVisible: 50,
+			idleQuota: 50,
 			hasMore: false,
 		};
 	});

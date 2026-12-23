@@ -8,6 +8,7 @@ import { assertEngineWorkspaceSupported } from "../sandbox-engines.js";
 import type { SandboxManager } from "../sandbox-service.js";
 import { getWorktreeContext, removeWorktree } from "../worktree-service.js";
 import type { BaseAgentDriver } from "./driver-base.js";
+import { hasUniversalHistoryRow } from "./session-rows.js";
 import { cloneUniversalConversation, type UniversalSessionStore } from "./session-store.js";
 import type { UniversalConversation, UniversalConversationStats } from "./universal-types.js";
 
@@ -127,7 +128,7 @@ export async function setUniversalCwd(host: WorkspaceOpsHost, path: string): Pro
 		}
 		host.getDriver().setCwd(path);
 
-		const existing = host.store.listConversations(path);
+		const existing = host.store.listConversations(path).filter(hasUniversalHistoryRow);
 		if (existing.length > 0) {
 			// 存储返回的是缓存快照（外壳拷贝）；进内存的活跃对话必须各自独立一份。
 			for (const conv of existing) {

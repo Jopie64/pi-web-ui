@@ -47,6 +47,38 @@ describe("splitSessionRows（会话行帧 → 运行行 / 历史行）", () => {
 	});
 });
 
+describe("splitSessionRows · 空白草稿", () => {
+	it("空闲席位的空白对话不出行；当前对话 / 在跑 / 子代理 / 有标题的草稿仍保留", () => {
+		const blank = { resident: true, title: "新对话", messageCount: 0, persisted: false } as const;
+		const frames: Record<string, SessionRowsFrame> = {
+			"/proj/a": {
+				rows: [
+					row("codex", "blank-idle", blank),
+					row("codex", "blank-active", { ...blank, handleId: "c-1" }),
+					row("codex", "blank-stream", { ...blank, activity: { streaming: true } }),
+					row("codex", "blank-child", {
+						...blank,
+						lineage: { parent: { engine: "codex", id: "p" }, depth: 1, childCount: 0 },
+					}),
+					row("codex", "named-draft", { ...blank, title: "草稿" }),
+				],
+			},
+		};
+		expect(splitSessionRows(frames, norm, "c-1").running.map((r) => r.key.id)).toEqual([
+			"blank-active",
+			"blank-stream",
+			"blank-child",
+			"named-draft",
+		]);
+		// 没给当前对话时连它也不出行：空白行只有“正被看着”才有意义。
+		expect(splitSessionRows(frames, norm).running.map((r) => r.key.id)).toEqual([
+			"blank-stream",
+			"blank-child",
+			"named-draft",
+		]);
+	});
+});
+
 describe("sessionRowsHasMoreByProject（分页下界只认行帧）", () => {
 	it("只收 hasMore=true 的项目，键按项目归一化", () => {
 		const frames: Record<string, SessionRowsFrame> = {

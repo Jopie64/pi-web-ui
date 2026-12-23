@@ -160,22 +160,7 @@ export function useProjectTree({
 		} catch {}
 	}, [expandedProjects]);
 
-	const [projectVisibleCounts, setProjectVisibleCounts] = useState<Record<string, number>>(() => {
-		try {
-			const raw = sessionStorage.getItem("pi-web-ui:lp-visible-counts");
-			if (raw) {
-				const parsed = JSON.parse(raw);
-				if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-			}
-		} catch {}
-		return {};
-	});
-
-	useEffect(() => {
-		try {
-			sessionStorage.setItem("pi-web-ui:lp-visible-counts", JSON.stringify(projectVisibleCounts));
-		} catch {}
-	}, [projectVisibleCounts]);
+	const [projectVisibleCounts, setProjectVisibleCounts] = useState<Record<string, number>>({});
 	const serverListLimit = useCallback(
 		(projectPath: string): number => {
 			const visible = projectVisibleCounts[normalizeSessionPathKey(projectPath)] ?? SESSION_ROWS_DEFAULT;

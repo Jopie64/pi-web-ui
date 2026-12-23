@@ -7,7 +7,7 @@
  */
 import type { EngineId } from "../../shared/protocol.js";
 import { normalizePathKey } from "../client-state.js";
-import { type SessionKey, sessionKeyOf } from "../../shared/session.js";
+import { type SessionKey, isDefaultConversationTitle, sessionKeyOf } from "../../shared/session.js";
 import { lastUserMessageAt } from "../core/runtime/domains/history/edited-at.js";
 import { ResidencyRegistry } from "../residency.js";
 import { emitSessionFrame } from "../session-frame.js";
@@ -25,6 +25,12 @@ function firstUserText(conv: UniversalConversation): string {
 		}
 	}
 	return "";
+}
+
+/** 盘上通用引擎会话是否值得进历史列表（有消息 / 置顶 / 已命名，且非一次性子代理）；空白「新对话」不落历史。 */
+export function hasUniversalHistoryRow(conv: UniversalConversation): boolean {
+	if (conv.isSubagent && conv.isEphemeral) return false;
+	return conv.messages.length > 0 || Boolean(conv.pinned) || !isDefaultConversationTitle(conv.title);
 }
 
 /** 一条通用引擎会话 → 目录条目（会话行与跨引擎目录共用这一份映射）。 */
@@ -102,9 +108,10 @@ export function emitUniversalShadowSessionRows(
 	// 一次扫描，两个用途（目录条目 + 血缘分母）：别为了会话行把项目目录读两遍。
 	let snapshot: UniversalConversation[] | undefined;
 	const load = (targetCwd: string): UniversalConversation[] =>
-		normalizePathKey(targetCwd) === projectKey
+		(normalizePathKey(targetCwd) === projectKey
 			? (snapshot ??= host.listConversations(targetCwd))
-			: host.listConversations(targetCwd);
+			: host.listConversations(targetCwd)
+		).filter(hasUniversalHistoryRow);
 
 	const crossProjectExtras = crossProjectSubagentConversations(
 		project,

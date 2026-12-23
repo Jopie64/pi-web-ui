@@ -2,7 +2,7 @@
 
 # 多源通用语音合成插件 (TTS)
 
-将 **字节豆包大模型语音** 与 **DeepSeek 语音** 注册到系统统一 TTS 中心。网页播报、QQ 自动语音回复和其他工具共用引擎与音色目录；内置 Chrome 伴侣扩展用于同步双平台凭据。
+将 **字节豆包大模型语音**、**DeepSeek 语音**、**OpenAI 兼容语音**、**MiniMax** 与 **ElevenLabs** 注册到系统统一 TTS 中心。网页播报、QQ 自动语音回复和其他工具共用引擎与音色目录；内置 Chrome 伴侣扩展用于同步豆包 / DeepSeek 凭据。
 
 > 🛡️ **重要提示：关于 DeepSeek 防风控伪装模型与账号安全**：
 >
@@ -20,15 +20,16 @@
 
 ## 统一 TTS 中心
 
-引擎在插件服务端通过 `host.tts.registerEngine()` 注册，无需打开插件页面。网页「设置 → 声音与语音」、本插件试听面板、QQ 语音设置都从中心读取引擎与音色。`builtin` 系统引擎由宿主提供，插件注册 `doubao-tts` 与 `deepseek-tts`。
+引擎在插件服务端通过 `host.tts.registerEngine()` 注册，无需打开插件页面。网页「设置 → 声音与语音」、本插件试听面板、QQ 语音设置都从中心读取引擎与音色。`builtin` 系统引擎由宿主提供，插件注册 `doubao-tts` 与 `deepseek-tts`；填了在线引擎密钥后再注册 `openai-tts`、`minimax-tts`、`elevenlabs-tts`。
 
 AI `tts` 工具支持 `action: "list"` 查询全部引擎，带 `engine` 查询对应音色；合成时可选择系统或其他插件注册的引擎。旧 `doubao` / `deepseek` 参数继续可用。卸载插件会撤销引擎注册并取消进行中的请求。接口与迁移说明见 [`docs/archive/architecture-tts.md`](../../docs/archive/architecture-tts.md)。
 
 ## 特性亮点
 
-1. **双平台顶级语音聚合**：
+1. **多平台顶级语音聚合**：
    - **豆包大模型语音**：阳光阿辰/阳光青年、磁性俊宇、清爽男大、温柔桃子、阳光甜妹等优质角色音色（支持网页 Cookie 与火山引擎 API Key）；
-   - **DeepSeek 官方语音**：白浪 Echo (明朗男声)、暗潮 Tide (低沉男声)、贝壳 Mira (活泼女声)、海星 Stella (甜美女声)。
+   - **DeepSeek 官方语音**：白浪 Echo (明朗男声)、暗潮 Tide (低沉男声)、贝壳 Mira (活泼女声)、海星 Stella (甜美女声)；
+   - **在线引擎**：OpenAI 兼容（OpenAI / Groq / SiliconFlow / Together / Azure / 本地 Kokoro 等）、MiniMax T2A v2、ElevenLabs，密钥填在插件设置里即可自动启用。
 2. **伴侣扩展双向同步**：
    - 配套扩展同时支持 `doubao.com` 与 `chat.deepseek.com`，在任一网页中点开扩展图标，一键将当前登录态同步到本地。
 3. **系统内置语音无缝切换**：
@@ -53,8 +54,23 @@ AI `tts` 工具支持 `action: "list"` 查询全部引擎，带 `engine` 查询�
 
 - 在浏览器打开 [doubao.com](https://www.doubao.com) 或 [chat.deepseek.com](https://chat.deepseek.com) 并登录；
 - 点击浏览器右上角扩展栏的 🔊 图标，点击 **【🚀 一键提取全部】** 即可同步。
+- 也可以直接在插件页面的「账号凭据」里填火山引擎 API Key、豆包 Cookie 或 DeepSeek userToken（加密保存在插件数据目录），无需扩展。
 
 ---
+
+## 在线引擎（OpenAI 兼容 / MiniMax / ElevenLabs）
+
+在 TTS 插件页面填写对应密钥即可，引擎会在保存后自动出现在引擎与音色下拉框中；清空密钥即撤销。密钥保存在插件自己的加密存储里，不进系统设置页。
+
+| 引擎        | 必填                                             | 可选                                                                                   |
+| ----------- | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| OpenAI 兼容 | API Key（本地无鉴权服务可留空，但要改 Base URL） | Base URL、模型、默认音色、音色清单、鉴权方式（`bearer` / `api-key`）                   |
+| MiniMax     | API Key                                          | GroupId、Base URL（国内 `api.minimax.chat` / 海外 `api.minimaxi.com`）、模型、默认音色 |
+| ElevenLabs  | API Key                                          | 模型、默认音色 ID                                                                      |
+
+OpenAI 兼容引擎走事实标准 `POST {baseUrl}/audio/speech`，所以同一套配置可接 OpenAI、Groq、SiliconFlow、Together、Fireworks、Azure OpenAI 以及本地 Kokoro / openedai-speech / Speaches / LM Studio / vLLM。音色清单是逗号分隔的 ID（不同服务商命名不同）。
+
+参考实现：LiteLLM（多家语音归一）、Speaches / openedai-speech / Kokoro-FastAPI（OpenAI 兼容 TTS 服务端）、Pipecat / LiveKit Agents / Vocode（TTS 适配器接口）。
 
 ## 支持音色列表
 
@@ -80,6 +96,12 @@ AI `tts` 工具支持 `action: "list"` 查询全部引擎，带 `engine` 查询�
 - 海星 Stella (`stella`，俏皮甜美女声)
 
 ---
+
+### 3. 在线引擎音色
+
+- **OpenAI 兼容**：来自设置里的音色清单（默认 `alloy, ash, ballad, coral, echo, fable, nova, onyx, sage, shimmer, verse`）；
+- **MiniMax**：试听面板从 `get_voice` 动态拉取系统音色、复刻音色等；
+- **ElevenLabs**：试听面板从 `/voices` 动态拉取账号可用音色。
 
 ## 本地 HTTP 接口说明
 

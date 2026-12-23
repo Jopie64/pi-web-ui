@@ -195,8 +195,8 @@ export const LeftPanel = memo(function LeftPanel({
 
 	// 侧栏行数据源：`session_rows`（一条会话一行）→ 按驻留分成运行行 / 历史行两族。输出仍是 SessionRow。
 	const splitRows = useMemo(
-		() => (sessionRows ? splitSessionRows(sessionRows, normalizeSessionPathKey) : null),
-		[sessionRows],
+		() => (sessionRows ? splitSessionRows(sessionRows, normalizeSessionPathKey, activeConversationId) : null),
+		[sessionRows, activeConversationId],
 	);
 	const sessionRowsHasMore = useMemo(
 		() => sessionRowsHasMoreByProject(sessionRows, normalizeSessionPathKey),

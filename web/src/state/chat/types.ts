@@ -697,8 +697,8 @@ export type Action =
 	| { type: "host_metrics"; metrics?: UiHostMetrics; latencyMs?: number | null }
 	| { type: "sandbox_diff"; diff: SandboxDiffView | null }
 	| { type: "optimistic_queue_add"; text: string; attachments?: PromptAttachment[]; queue?: boolean; clientId?: string }
-	| { type: "optimistic_prompt_echo"; text: string; attachments?: PromptAttachment[] }
-	| { type: "prompt_queued"; conversationId: string; text: string }
+	| { type: "optimistic_prompt_echo"; text: string; attachments?: PromptAttachment[]; clientId?: string }
+	| { type: "prompt_queued"; conversationId: string; text: string; clientId?: string }
 	| { type: "optimistic_queue_remove"; kind: "steer" | "followUp"; text: string; index?: number; id?: string }
 	| { type: "optimistic_delete_session"; path: string }
 	| { type: "optimistic_delete_project_sessions"; cwd: string };

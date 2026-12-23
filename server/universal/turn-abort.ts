@@ -7,6 +7,7 @@ import type { PluginRunEvent } from "../core/runtime/contracts/plugin.js";
 import type { AgentEventSink } from "./driver-base.js";
 import type { UniversalSessionStore } from "./session-store.js";
 import { makeTurnErrorMessage, type ActiveUniversalTurn } from "./turn-plan.js";
+import { hasUniversalHistoryRow } from "./session-rows.js";
 import type { UniversalConversation } from "./universal-types.js";
 
 export interface TurnAbortHost {
@@ -142,7 +143,9 @@ export async function settleUniversalTranscript(
 		conv.pendingContextRebuild = conv.messages.length > 0;
 	}
 	conv.updatedAt = Date.now();
-	if (!conv.isEphemeral) await host.store.saveConversation(conv.cwd ?? host.getCwd(), conv);
+	if (!conv.isEphemeral && hasUniversalHistoryRow(conv)) {
+		await host.store.saveConversation(conv.cwd ?? host.getCwd(), conv);
+	}
 	host.emitConversations();
 	host.flushSnapshot();
 	void host.refreshSessions();

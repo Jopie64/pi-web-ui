@@ -31,8 +31,13 @@ export class PromptParking {
 				...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
 			},
 		]);
-		// 前端回显气泡据此不再按 TTL 回收（#1049）。
-		transport.send({ type: "prompt_queued", conversationId, text: input.visibleText ?? input.text });
+		// 前端回显气泡据此不再按 TTL 回收（#1049）；clientId 是幂等键，前端只按它认领（#1229）。
+		transport.send({
+			type: "prompt_queued",
+			conversationId,
+			text: input.visibleText ?? input.text,
+			...(input.clientId ? { clientId: input.clientId } : {}),
+		});
 		transport.send({
 			type: "notice",
 			level: "info",
@@ -50,6 +55,8 @@ export class PromptParking {
 		const queuedImages = queue.flatMap((input) => input.queuedImages ?? []);
 		const attachments = queue.flatMap((input) => input.attachments ?? []);
 		return {
+			// 合并后只能挂一个幂等键：取最早一条，其余回显靠正文基线/泄漏上限收口。
+			...(queue[0]?.clientId ? { clientId: queue[0].clientId } : {}),
 			text: queue.map((input) => input.text).join("\n\n"),
 			visibleText: queue.map((input) => input.visibleText ?? input.text).join("\n\n"),
 			...(images.length ? { images } : {}),

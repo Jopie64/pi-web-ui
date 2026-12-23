@@ -41,6 +41,21 @@ export const DICT = {
 		"doubao.detailMissing": "请通过扩展同步或填入 API Key",
 		"deepseek.detailMissing": "请在扩展或设置中填入 userToken",
 
+		// 在线引擎
+		"credentials.title": "账号凭据（豆包 / DeepSeek，也可在系统设置中配置）",
+		"online.title": "在线引擎（在此页配置，保存后立即生效）",
+		"online.loading": "正在读取引擎配置…",
+		"online.ready": "已启用",
+		"online.missing": "未配置",
+		"online.keepKey": "已保存密钥，留空不修改",
+		"online.enterKey": "填写 API Key",
+		"online.save": "保存",
+		"online.saving": "正在保存…",
+		"online.saved": "已保存并生效",
+		"online.saveFailed": "保存失败: {error}",
+		"online.clearKey": "清除密钥",
+		"confirm.clearKey": "确定清除已保存的凭据吗？",
+
 		// 伴侣扩展
 		"extension.title": "伴侣扩展（一键提取双平台凭证）",
 		"extension.openDir": "在电脑中定位扩展目录",
@@ -107,6 +122,21 @@ export const DICT = {
 		badgeMissing: "🟡 暫未配置",
 		"doubao.detailMissing": "請通過擴充套件同步或填入 API Key",
 		"deepseek.detailMissing": "請在擴充套件或設定中填入 userToken",
+
+		// 線上引擎
+		"credentials.title": "帳號憑據（豆包 / DeepSeek，也可在系統設定中設定）",
+		"online.title": "線上引擎（在此頁設定，儲存後立即生效）",
+		"online.loading": "正在讀取引擎設定…",
+		"online.ready": "已啟用",
+		"online.missing": "未設定",
+		"online.keepKey": "已儲存金鑰，留空不修改",
+		"online.enterKey": "填寫 API Key",
+		"online.save": "儲存",
+		"online.saving": "正在儲存…",
+		"online.saved": "已儲存並生效",
+		"online.saveFailed": "儲存失敗: {error}",
+		"online.clearKey": "清除金鑰",
+		"confirm.clearKey": "確定清除已儲存的憑據嗎？",
 
 		// 伴侣扩展
 		"extension.title": "伴侶擴充套件（一鍵提取雙平臺憑證）",
@@ -175,6 +205,21 @@ export const DICT = {
 		badgeMissing: "🟡 Not configured",
 		"doubao.detailMissing": "Sync through the extension or paste an API Key",
 		"deepseek.detailMissing": "Enter a userToken in the extension or in settings",
+
+		// Online engines
+		"credentials.title": "Account credentials (Doubao / DeepSeek; also configurable in system settings)",
+		"online.title": "Online engines (configured here, applied on save)",
+		"online.loading": "Loading engine configuration…",
+		"online.ready": "enabled",
+		"online.missing": "not configured",
+		"online.keepKey": "Key saved; leave empty to keep it",
+		"online.enterKey": "Enter API key",
+		"online.save": "Save",
+		"online.saving": "Saving…",
+		"online.saved": "Saved and applied",
+		"online.saveFailed": "Save failed: {error}",
+		"online.clearKey": "Clear key",
+		"confirm.clearKey": "Clear the saved credential?",
 
 		// Companion extension
 		"extension.title": "Companion extension (one-click credentials for both platforms)",
