@@ -2607,6 +2607,13 @@ export default async function activate(host) {
 							agentOptions = (await provider({ cwd: localConfig.workspace || String(host.cwd ?? "") })) || agentOptions;
 						}
 					} catch {}
+					const existingTools = Array.isArray(agentOptions.tools) ? [...agentOptions.tools] : [];
+					for (const name of ["qq", "qq_reply"]) {
+						if (!existingTools.some((t) => t?.name === name)) {
+							existingTools.push({ name, group: "plugin", defaultOn: true });
+						}
+					}
+					agentOptions = { ...agentOptions, tools: existingTools };
 					reply({
 						type: "state",
 						config: {
