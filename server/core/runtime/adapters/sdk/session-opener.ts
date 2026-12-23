@@ -18,6 +18,7 @@ import type { TurnCapableSession } from "../../contracts/session.js";
 import type { TranscriptPlacement } from "../../contracts/transcript.js";
 import type { PromptRenderBinding } from "../../contracts/prompt-render.js";
 import { createPromptRenderExtension } from "./prompt-render.js";
+import { createSanitizeUnavailableToolsExtension } from "./sanitize-unavailable-tools.js";
 import { PI_HOST_OWNED_BUILTIN_EXTENSIONS, piSessionBuiltinExtensions } from "./pi-builtin-extensions.js";
 
 export interface OpenSessionOptions {
@@ -201,6 +202,7 @@ export async function openTurnSession(opts: OpenSessionOptions): Promise<OpenedS
 		 */
 		const extensionFactories = [
 			...(await piSessionBuiltinExtensions()),
+			createSanitizeUnavailableToolsExtension(),
 			...(opts.promptRender ? [createPromptRenderExtension(opts.promptRender)] : []),
 		];
 		const services = await createAgentSessionServices({
