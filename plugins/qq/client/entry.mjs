@@ -327,6 +327,14 @@ export default {
 								</div>
 							</div>
 
+							<div class="qq-toggle-row">
+								<input type="checkbox" id="qq-group-gate" class="qq-cfg-group-gate" />
+								<div class="qq-toggle-copy">
+									<label for="qq-group-gate" data-i18n="groupGateLabel">${esc(t("groupGateLabel"))}</label>
+									<div class="qq-faint" data-i18n="groupGateHint">${esc(t("groupGateHint"))}</div>
+								</div>
+							</div>
+
 							<div class="qq-field">
 								<label data-i18n="allowedUsersLabel">${esc(t("allowedUsersLabel"))}</label>
 								<div class="qq-input">
@@ -548,6 +556,7 @@ export default {
 		const cfgAllowAllSenders = q(".qq-cfg-allow-all");
 		const cfgTimeout = q(".qq-cfg-timeout");
 		const cfgRequireMention = q(".qq-cfg-require-mention");
+		const cfgGroupGate = q(".qq-cfg-group-gate");
 		const cfgReplyMode = q(".qq-cfg-reply-mode");
 		const cfgVoiceEngine = q(".qq-cfg-voice-engine");
 		const cfgVoiceSpeaker = q(".qq-cfg-voice-speaker");
@@ -1074,6 +1083,7 @@ export default {
 			cfgNotifyQuestion.checked = cfg.notifyOnQuestion !== false;
 			if (cfgInboundMedia) cfgInboundMedia.checked = cfg.inboundMedia !== false;
 			if (cfgRequireMention) cfgRequireMention.checked = cfg.requireMention !== false;
+			if (cfgGroupGate) cfgGroupGate.checked = Boolean(cfg.groupGateEnabled);
 			cfgNotifyRunEnd.checked = Boolean(cfg.notifyOnRunEnd);
 			cfgBotEnabled.checked = Boolean(cfg.botEnabled);
 			cfgAllowedUsers.value = Array.isArray(cfg.allowedUsers) ? cfg.allowedUsers.join(", ") : "";
@@ -1156,6 +1166,7 @@ export default {
 				notifyOnRunEnd: Boolean(cfgNotifyRunEnd.checked),
 				inboundMedia: cfgInboundMedia ? Boolean(cfgInboundMedia.checked) : base.inboundMedia !== false,
 				requireMention: cfgRequireMention ? Boolean(cfgRequireMention.checked) : base.requireMention !== false,
+				groupGateEnabled: cfgGroupGate ? Boolean(cfgGroupGate.checked) : Boolean(base.groupGateEnabled),
 				replyMode: cfgReplyMode.value,
 				voiceEngine: cfgVoiceEngine.value,
 				voiceSpeaker: cfgVoiceSpeaker.value,

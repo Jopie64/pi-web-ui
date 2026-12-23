@@ -2626,6 +2626,7 @@ export default async function activate(host) {
 							allowAllSenders: localConfig.allowAllSenders === true,
 							inboundMedia: localConfig.inboundMedia !== false,
 							requireMention: localConfig.requireMention !== false,
+							groupGateEnabled: Boolean(localConfig.groupGateEnabled),
 							replyMode: localConfig.replyMode || "text",
 							voiceEngine: localConfig.voiceEngine || "builtin",
 							voiceSpeaker: localConfig.voiceSpeaker || "",

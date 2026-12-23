@@ -84,6 +84,7 @@ export const DICT = {
 		// 配置指引
 		guideTitle: "机器人配置指引",
 		requireMentionLabel: "群里仅 @ 我时回复（推荐）",
+		groupGateLabel: "群聊智能接入判断（决策模型）",
 		guideCreate: "1. 打开 QQ 开放平台创建机器人：",
 		guideBind: "2. 回本面板「扫码连接」一键绑定，或手填 AppID / AppSecret。",
 		guideGroup:
@@ -101,6 +102,7 @@ export const DICT = {
 		secretStored: "加密存储",
 		thinkingLabel: "思考强度",
 		requireMentionHint: "关闭后群内每条消息都会触发一次回合",
+		groupGateHint: "关闭「仅 @ 我时回复」后生效：由决策模型判断是否接入；不接入时只收进上下文缓冲、不回复不打扰",
 		inboundMediaLabel: "接收图片 / 文件并落地到工作区",
 
 		// 扫码连接
@@ -316,6 +318,7 @@ export const DICT = {
 		// 配置指引
 		guideTitle: "機器人設定指引",
 		requireMentionLabel: "群裡僅 @ 我時回復（建議）",
+		groupGateLabel: "群聊智慧接入判斷（決策模型）",
 		guideCreate: "1. 開啟 QQ 開放平台建立機器人：",
 		guideBind: "2. 回本面板「掃碼連線」一鍵綁定，或手動填 AppID / AppSecret。",
 		guideGroup:
@@ -333,6 +336,7 @@ export const DICT = {
 		secretStored: "加密儲存",
 		thinkingLabel: "思考強度",
 		requireMentionHint: "關閉後群內每則訊息都會觸發一次回合",
+		groupGateHint: "關閉「僅 @ 我時回復」後生效：由決策模型判斷是否接入；不接入時只收進上下文緩衝、不回復不打擾",
 		inboundMediaLabel: "接收圖片 / 檔案並落地到工作區",
 
 		// 扫码连接
@@ -548,6 +552,7 @@ export const DICT = {
 		// Setup guide
 		guideTitle: "Bot setup guide",
 		requireMentionLabel: "In groups, reply only when @-mentioned (recommended)",
+		groupGateLabel: "Smart group reply gate (decision model)",
 		guideCreate: "1. Open the QQ open platform and create a bot:",
 		guideBind: "2. Come back and use “Scan to connect”, or type AppID / AppSecret by hand.",
 		guideGroup:
@@ -565,6 +570,8 @@ export const DICT = {
 		secretStored: "Encrypted",
 		thinkingLabel: "Thinking level",
 		requireMentionHint: "Off = every group message starts a round",
+		groupGateHint:
+			"Active when 'reply only when @-mentioned' is off: decision model filters casual chat into context buffer without replying",
 		inboundMediaLabel: "Save incoming images / files into the workspace",
 
 		// QR connect
