@@ -26,6 +26,7 @@ import { homedir } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DesktopBrowserHost } from "./browser-host.js";
+import { isTemplateTrayIcon, trayIconCandidates } from "./tray-icon.js";
 import { DEFAULT_THEME_BACKGROUND } from "../browser/runtime/palette.js";
 import {
 	BROWSER_EXTENSION_PARTITION,
@@ -1442,14 +1443,16 @@ function showMainWindow(): void {
 }
 
 function resolveTrayIcon(): Electron.NativeImage {
-	for (const rel of [
-		join(here, "..", "web", "dist", "icons", "icon-192.png"),
-		join(here, "..", "web", "public", "icons", "icon-192.png"),
-	]) {
-		if (!existsSync(rel)) continue;
-		const img = nativeImage.createFromPath(rel);
-		if (!img.isEmpty()) return img.resize({ width: 18, height: 18 });
+	for (const path of trayIconCandidates(process.platform, process.resourcesPath, here)) {
+		if (!existsSync(path)) continue;
+		const img = nativeImage.createFromPath(path);
+		if (img.isEmpty()) continue;
+		// macOS 菜单栏用模板图（按文件名认，@2x 由 Electron 自己接）；其它平台缩到托盘尺寸。
+		if (isTemplateTrayIcon(path)) img.setTemplateImage(true);
+		return process.platform === "darwin" ? img : img.resize({ width: 18, height: 18 });
 	}
+	// 找不到图标就是「托盘进程在、图标没有」（壳包不含 web/public，图标必须随 resources 进包）。
+	console.error("[desktop] tray icon missing: resources/tray 里没有托盘图标");
 	return nativeImage.createEmpty();
 }
 

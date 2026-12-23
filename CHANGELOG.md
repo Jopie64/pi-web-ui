@@ -22,6 +22,7 @@
 
 - **同一句话被受理两遍（重连重发 / 连击发送 / 多端共享转发）**：`clientId` 一直是协议里的幂等键，但服务端从没在「受理」这一步去重。现在新增 `PromptIdempotencyGate`（按 `(会话, clientId)` 认领、留队重投前撤销认领），内核 `TurnSubmission` 与通用引擎 `UniversalSession` 各自在喂轮前认领（通用引擎自己回合收尾的续投不算新入站）；前端发送区块同渲染帧内再加一道提交闸，兜住连击 Enter / 双击发送（`setText("")` 是异步的）。
 - **插队消息在队列横幅与转录里显示两遍**：乐观队列核销只认「已确认后从队列消失」那条路径，流式期间未经服务端队列、直接落账的插队消息不会核销，同一条用户消息于是同时出现在队列横幅与正文。
+- **装好的桌面壳「托盘进程在、图标没有」**：壳包的 `files` 白名单只有 `dist/*` 与 `package.json`，`web/public` 不进包，而托盘图标只在 `web/{dist,public}/icons` 里找——开发态找得到、安装后全部落空，`new Tray(createEmpty())` 就是一个空钩子。现在图标单源落到 `desktop/assets`，经 `extraResources` 进 `resources/tray/`；macOS 用菜单栏模板图（`trayTemplate.png` + `@2x`，随深浅色自动反色），Windows / Linux 用 32px 彩图；找不到时打一条错误日志，不再静默空图。`desktop/tray-icon.test.ts` 钉住尺寸、候选路径与打包映射。
 
 ### Changed
 

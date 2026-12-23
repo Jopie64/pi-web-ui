@@ -74,6 +74,8 @@ dev/wechat-shot*.png
 *.png
 # 例外：仓库自带、被追踪的图（PWA 图标与 dev 预览图）。`*.png` 只收新截图，不能连老资产一起吞。
 !web/public/icons/*.png
+# 壳的托盘图标：随 `extraResources` 进包，丢了就是「托盘进程在、图标没有」。
+!desktop/assets/*.png
 !dev/search-1.png
 !dev/search-2.png
 !dev/notice-preview-dark.png

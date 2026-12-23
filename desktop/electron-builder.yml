@@ -53,6 +53,10 @@ extraResources:
   # 桌面版随包自带 bash（打包前由 `npm run fetch:bash` 预取，见 scripts/fetch-bash.mjs）。
   - from: bin/bash/win32-x64
     to: bash
+  # 托盘图标：`files` 白名单里没有 `web/public`，图标必须随 resources 进包，
+  # 否则 `resolveTrayIcon()` 在装好的壳里全部落空（托盘进程在、图标没有）。单源：desktop/assets。
+  - from: desktop/assets
+    to: tray
 extraMetadata:
   main: dist/desktop/main.js
 asar: true
