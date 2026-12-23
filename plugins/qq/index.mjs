@@ -1142,9 +1142,10 @@ export class QqBotBridge {
 		// - GROUP_AT_MESSAGE_CREATE：平台只在 @ 机器人时下发，且 content 已剥离 @ 前缀（不能看正文！）；
 		// - GROUP_MESSAGE_CREATE：开启「接收全部消息」后的全量事件，@ 与否只能看 mentions 列表。
 		// requireMention=false 时全量事件也进回合；默认只回 @ 我的。
+		let isGroupMentioned = true;
 		if (eventType === "GROUP_AT_MESSAGE_CREATE" || eventType === "GROUP_MESSAGE_CREATE") {
-			const mentioned = eventType === "GROUP_AT_MESSAGE_CREATE" || eventMentionsBot(data, botId);
-			if (cfg.requireMention !== false && !mentioned) {
+			isGroupMentioned = eventType === "GROUP_AT_MESSAGE_CREATE" || eventMentionsBot(data, botId);
+			if (cfg.requireMention !== false && !isGroupMentioned) {
 				this.log("info", `QQ group message ignored (requireMention): ${String(messageId || "")}`);
 				return;
 			}
@@ -1192,6 +1193,46 @@ export class QqBotBridge {
 			});
 			await this.replyMessage(replyTarget, promptHint).catch(() => {});
 			return;
+		}
+
+		// 开启了“不 @ 也可对话”且启用了群聊智能接入判断：未 @ 时先过决策模型。
+		// 判定不接入时只保留入站 target 与上下文缓冲，不唤醒主 AI 也不打断当前生成。
+		if (
+			replyTarget.groupOpenid &&
+			cfg.requireMention === false &&
+			cfg.groupGateEnabled === true &&
+			!isGroupMentioned &&
+			typeof this.host?.decision?.evaluate === "function"
+		) {
+			const scope = this.conversationScope(replyTarget);
+			const recentMessages = this.replyTargets.peekContext(scope.key, 8);
+			try {
+				const gate = await this.host.decision.evaluate({
+					state: {
+						botName: this.botUser?.username || "AI助手",
+						groupTitle: scope.title,
+						recentMessages,
+						currentMessage: promptText,
+					},
+					questions: {
+						should_reply: {
+							type: "noul",
+							prompt:
+								"Is this group message directed at the AI assistant, asking a question or request the assistant should help with, or continuing an active conversation with the assistant? Return false for casual human-to-human chat.",
+						},
+					},
+				});
+				const ans = gate?.answers?.should_reply;
+				const shouldReply = ans?.answer === true || (typeof ans?.probability === "number" && ans.probability >= 0.6);
+				if (gate?.ok && !shouldReply) {
+					this.replyTargets.record(scope.key, replyTarget, { speaker });
+					this.replyTargets.pushContext(scope.key, promptText);
+					this.log("info", `QQ group message buffered without reply (decision gate): ${String(messageId || "")}`);
+					return;
+				}
+			} catch (err) {
+				this.log("warn", `QQ group decision gate failed; falling back to reply: ${err?.message || err}`);
+			}
 		}
 
 		await this.driveAuthor(sessionPeer, promptText, replyTarget, media.attachments);
@@ -1403,6 +1444,12 @@ export class QqBotBridge {
 		const accountId = peerAccountId(scope.key);
 		// 记录入站目标（供 qq_reply 按 msg_id 分别回复，或回退到本会话最新消息）。
 		this.replyTargets.record(scope.key, replyTarget);
+		// 若此前有因「不接入」而缓冲的群聊上下文，合并到本次提示词前面，保证 AI 不丢失群上下文。
+		const bufferedContext = this.replyTargets.drainContext(scope.key);
+		const effectiveText =
+			bufferedContext.length > 0
+				? `[以下是群里刚才的对话记录（仅供上下文参考）：\n${bufferedContext.join("\n")}\n]\n\n${cleanText}`
+				: cleanText;
 		// 占位句柄：真正接回哪条对话靠下面的 `sessionId`（会话文件），重启也认。
 		let conversationId = peerAccountId(scope.key, 0, "qqc");
 		const dispatchKey = `peer:${authorId}:${seq}`;
@@ -1436,7 +1483,7 @@ export class QqBotBridge {
 			this.recordRecentChat(steerKey, authorId, { userText: cleanText });
 			try {
 				const steerReq = {
-					text: cleanText,
+					text: effectiveText,
 					accountId,
 					conversationId: activeScopeRun.canonicalId || conversationId,
 					title: scope.title,
@@ -1486,7 +1533,7 @@ export class QqBotBridge {
 			const deliveryTarget = { ...replyTarget };
 			delete deliveryTarget.__nextSeq;
 			const chatReq = {
-				text: cleanText,
+				text: effectiveText,
 				accountId,
 				conversationId,
 				// 会话标题（QQ 私聊 xx / QQ 群 xx / QQ 频道 xx）：宿主写进会话文件，

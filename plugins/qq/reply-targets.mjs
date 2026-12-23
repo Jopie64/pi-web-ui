@@ -12,6 +12,29 @@ export class ReplyTargetStore {
 		this.activeRunByScope = new Map();
 		this.repliedByScope = new Map();
 		this.repliedByRun = new Map();
+		this.contextByScope = new Map();
+	}
+
+	pushContext(scopeKey, text, maxLines = 30) {
+		const line = String(text || "").trim();
+		if (!scopeKey || !line) return;
+		const list = this.contextByScope.get(scopeKey) || [];
+		list.push(line);
+		if (list.length > maxLines) list.splice(0, list.length - maxLines);
+		this.contextByScope.set(scopeKey, list);
+	}
+
+	peekContext(scopeKey, limit = 10) {
+		const list = this.contextByScope.get(scopeKey);
+		if (!list || list.length === 0) return [];
+		return list.slice(-limit);
+	}
+
+	drainContext(scopeKey) {
+		const list = this.contextByScope.get(scopeKey);
+		if (!list || list.length === 0) return [];
+		this.contextByScope.delete(scopeKey);
+		return list;
 	}
 
 	record(scopeKey, target, { speaker = "" } = {}) {

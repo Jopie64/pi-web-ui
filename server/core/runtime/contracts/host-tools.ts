@@ -109,6 +109,8 @@ export interface HostToolPorts {
 	canvas?(ctx: HostToolMountContext): unknown;
 	/** 全局持久化记忆（宿主叶子 `server/memory/tools.ts`；子代理以 `readOnly: true` 挂载）。 */
 	memory?(ctx: HostToolMountContext & { readOnly?: boolean }): unknown;
+	/** 系统级决策模型工具（宿主叶子 `server/decision-service.ts`；支持单条与 codemode 批量判定）。 */
+	decide?(ctx: HostToolMountContext): unknown;
 	/**
 	 * 模型主动压缩（宿主叶子 `server/compact-context-tool.ts`）：指令文本归宿主，
 	 * 排队与执行归内核（`app/manual-compaction.ts`），所以宿主只把请求交回来。

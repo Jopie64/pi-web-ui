@@ -766,6 +766,13 @@ export class ClientStateStore {
 			folderUploadMaxMb: normalizeUploadMaxMb(stored?.folderUploadMaxMb, 32),
 			visionBridgeEnabled: stored?.visionBridgeEnabled ?? (stored ? true : DEFAULT_CLIENT_SETTINGS.visionBridgeEnabled),
 			visionBridgeModel: stored?.visionBridgeModel ?? null,
+			decisionProvider:
+				stored?.decisionProvider === "jev" || stored?.decisionProvider === "openai-json"
+					? stored.decisionProvider
+					: "builtin",
+			decisionModel: stored?.decisionModel ?? null,
+			decisionEndpoint: typeof stored?.decisionEndpoint === "string" ? stored.decisionEndpoint : "",
+			decisionApiKey: typeof stored?.decisionApiKey === "string" ? stored.decisionApiKey : "",
 			visionBridgePromptMode: stored?.visionBridgePromptMode === "replace" ? "replace" : "append",
 			visionBridgePrompt: stored?.visionBridgePrompt ?? "",
 			scmCommitMsgPromptMode: stored?.scmCommitMsgPromptMode === "replace" ? "replace" : "append",
@@ -910,6 +917,17 @@ export class ClientStateStore {
 			visionBridgeEnabled: settings.visionBridgeEnabled ?? cur.visionBridgeEnabled ?? true,
 			visionBridgeModel:
 				"visionBridgeModel" in settings ? (settings.visionBridgeModel ?? null) : (cur.visionBridgeModel ?? null),
+			decisionProvider:
+				settings.decisionProvider === "jev" ||
+				settings.decisionProvider === "openai-json" ||
+				settings.decisionProvider === "builtin"
+					? settings.decisionProvider
+					: (cur.decisionProvider ?? "builtin"),
+			decisionModel: "decisionModel" in settings ? (settings.decisionModel ?? null) : (cur.decisionModel ?? null),
+			decisionEndpoint:
+				typeof settings.decisionEndpoint === "string" ? settings.decisionEndpoint.trim() : (cur.decisionEndpoint ?? ""),
+			decisionApiKey:
+				typeof settings.decisionApiKey === "string" ? settings.decisionApiKey.trim() : (cur.decisionApiKey ?? ""),
 			subagentDefaultModel:
 				"subagentDefaultModel" in settings
 					? (settings.subagentDefaultModel ?? null)

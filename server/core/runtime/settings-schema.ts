@@ -75,6 +75,10 @@ export interface ClientSettings {
 	folderUploadMaxMb?: number;
 	visionBridgeEnabled: boolean;
 	visionBridgeModel: string | null;
+	decisionProvider?: "builtin" | "jev" | "openai-json";
+	decisionModel?: string | null;
+	decisionEndpoint?: string;
+	decisionApiKey?: string;
 	visionBridgePromptMode: PromptMode;
 	visionBridgePrompt: string;
 	scmCommitMsgPromptMode: PromptMode;
@@ -351,6 +355,10 @@ export const DEFAULT_DARK_MINIMAL_SETTINGS: ClientSettings = Object.freeze({
 	folderUploadMaxMb: 32,
 	visionBridgeEnabled: true,
 	visionBridgeModel: null,
+	decisionProvider: "builtin",
+	decisionModel: null,
+	decisionEndpoint: "",
+	decisionApiKey: "",
 	visionBridgePromptMode: "append",
 	visionBridgePrompt: "",
 	scmCommitMsgPromptMode: "append",

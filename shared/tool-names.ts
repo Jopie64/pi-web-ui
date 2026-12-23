@@ -60,6 +60,7 @@ export const WORKTREE_TOOL_NAME = "worktree";
 export const DEVICE_COLLAB_TOOL_NAME = "device_collab";
 /** 全局持久化记忆工具（统一底座：主对话、子代理、Bot 与外部引擎共用）。 */
 export const MEMORY_TOOL_NAME = "memory";
+export const DECIDE_TOOL_NAME = "decide";
 /** 向后兼容别名：Bot 工具白名单与既有单测共用同一个 `memory` 工具名。 */
 export const BOT_MEMORY_TOOL_NAME = MEMORY_TOOL_NAME;
 /** 一句话创建 Bot：只写待确认草案，不直接建 Bot。 */

@@ -222,6 +222,11 @@ export const AGENT_TOOL_CATALOG: AgentToolEntry[] = [
 		descKey: "memoryToolEnabledDesc",
 		offHintKey: "memoryToolOffHint",
 	},
+	{
+		name: toolNames.DECIDE_TOOL_NAME,
+		group: "other",
+		defaultOn: true,
+	},
 ];
 
 export const GROUP_BOT_TOOL_CATALOG: readonly AgentToolEntry[] = [

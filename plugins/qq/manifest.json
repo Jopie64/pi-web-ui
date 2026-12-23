@@ -164,6 +164,15 @@
 			"hintEn": "On (recommended) = answer only @-mentions in groups; off = answer every group message (first set the group's bot message scope to all messages and enable proactive group speaking)."
 		},
 		{
+			"key": "groupGateEnabled",
+			"type": "boolean",
+			"label": "群聊智能接入判断（决策模型）",
+			"labelEn": "Smart group reply gate (decision model)",
+			"default": false,
+			"hint": "关闭“仅 @ 我时回复”后生效：先由系统决策模型判断是否需要接入；不接入时只收进群聊上下文缓冲、不回复不打扰，需要接入时一并带入上下文。",
+			"hintEn": "Active when 'reply only when @-mentioned' is off: uses the system decision model to decide whether to join. Ignored messages stay in group context buffer without replying."
+		},
+		{
 			"key": "broadcastChannelId",
 			"type": "text",
 			"label": "广播通知子频道 ID",

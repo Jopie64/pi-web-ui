@@ -26,6 +26,7 @@ import { cleanupRemovedPlugins } from "../plugin-removal.js";
 import { PluginPermissionStore, type PermissionFamily } from "../plugin-permissions.js";
 import { normalizeWorkspaceRoots } from "../client-state.js";
 import type { PluginLlmRequest, PluginLlmResult } from "../plugin-llm.js";
+import type { DecisionBatchItem, DecisionBatchResult, DecisionRequest, DecisionResult } from "../decision-service.js";
 import type { McpProjectRuntimeRegistry } from "../mcp-project-runtime.js";
 import {
 	findPluginProxy,
@@ -171,6 +172,16 @@ export class PluginManagerState {
 		  ) => Promise<unknown>)
 		| undefined = undefined;
 	llmProvider: ((pluginId: string, req: Partial<PluginLlmRequest>) => Promise<PluginLlmResult>) | undefined = undefined;
+	decisionProvider:
+		| {
+				evaluate(pluginId: string, req: DecisionRequest): Promise<DecisionResult>;
+				evaluateBatch(
+					pluginId: string,
+					items: readonly DecisionBatchItem[],
+					opts?: { concurrency?: number },
+				): Promise<DecisionBatchResult>;
+		  }
+		| undefined = undefined;
 	conversationLister:
 		(() => Array<PluginConversationListItem> | Promise<Array<PluginConversationListItem>>) | undefined = undefined;
 	conversationSearcher:

@@ -270,6 +270,34 @@ export function createPluginHost(deps: PluginHostDeps): PluginHost {
 				}
 			},
 		},
+		decision: {
+			evaluate: async (req) => {
+				if (!deps.can("llm")) {
+					return { ok: false, answers: {}, error: `插件未声明能力 "llm"（manifest.permissions）——请求被拒` };
+				}
+				if (!deps.manager.decisionProvider) {
+					return { ok: false, answers: {}, error: "宿主未提供决策模型服务（decisionProvider 未接入）" };
+				}
+				try {
+					return await deps.manager.decisionProvider.evaluate(deps.info.id, req);
+				} catch (err) {
+					return { ok: false, answers: {}, error: (err as Error).message };
+				}
+			},
+			evaluateBatch: async (items, opts) => {
+				if (!deps.can("llm")) {
+					return { ok: false, results: [], error: `插件未声明能力 "llm"（manifest.permissions）——请求被拒` };
+				}
+				if (!deps.manager.decisionProvider) {
+					return { ok: false, results: [], error: "宿主未提供决策模型服务（decisionProvider 未接入）" };
+				}
+				try {
+					return await deps.manager.decisionProvider.evaluateBatch(deps.info.id, items, opts);
+				} catch (err) {
+					return { ok: false, results: [], error: (err as Error).message };
+				}
+			},
+		},
 		requestPermission: async (req) => {
 			const family = (req as { family?: unknown } | undefined)?.family;
 			if (family !== "net" && family !== "llm")

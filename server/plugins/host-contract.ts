@@ -101,6 +101,16 @@ export interface PluginHost {
 			error?: string;
 		}>;
 	};
+	/** 系统级决策模型门面（供插件做快速结构化判定，支持内置轻量模型或外部 Jev/HTTP 端点）。 */
+	decision: {
+		evaluate(
+			req: import("../decision-service.js").DecisionRequest,
+		): Promise<import("../decision-service.js").DecisionResult>;
+		evaluateBatch(
+			items: readonly import("../decision-service.js").DecisionBatchItem[],
+			opts?: { concurrency?: number },
+		): Promise<import("../decision-service.js").DecisionBatchResult>;
+	};
 	requestPermission(req: {
 		family: "net" | "llm";
 		hosts?: string[];

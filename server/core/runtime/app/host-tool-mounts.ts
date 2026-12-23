@@ -87,6 +87,8 @@ export function hostOwnedToolsOf(mounts: HostToolMounts): unknown[] {
 			...(conv.isRun ? { readOnly: true } : {}),
 		});
 		if (memory) tools.push(memory);
+		const decide = mounts.hostTools?.decide?.(ctx);
+		if (decide) tools.push(decide);
 	}
 
 	// Bot 私聊（有固定私聊会话，非群/设备任务）若在能力范围中勾选了 `schedule`，允许挂载并投回该私聊。

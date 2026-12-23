@@ -133,4 +133,66 @@ describe("QQ 群聊多消息插队与主动回复兜底降级", () => {
 		expect(reply).toHaveBeenCalledTimes(1);
 		expect(String(reply.mock.calls[0]?.[1])).toContain("upstream timeout");
 	});
+
+	it("开启 groupGateEnabled 时，不接入的消息只写入上下文缓冲并在后续接入时一并带入", async () => {
+		const chatCalls: any[] = [];
+		const evaluate = vi
+			.fn()
+			.mockResolvedValueOnce({
+				ok: true,
+				answers: { should_reply: { answer: false, probability: 0.12 } },
+			})
+			.mockResolvedValueOnce({
+				ok: true,
+				answers: { should_reply: { answer: true, probability: 0.92 } },
+			});
+		const bridge = new QqBotBridge({
+			host: {
+				chat: vi.fn(async (req: any) => {
+					chatCalls.push(req);
+					return { conversationId: "c-group-1", runId: "pr-1", sessionId: "/tmp/sessions/qq-group.jsonl" };
+				}),
+				decision: { evaluate },
+			},
+			getConfig: () => ({
+				allowAllSenders: true,
+				appId: "app-1",
+				useSandbox: false,
+				requireMention: false,
+				groupGateEnabled: true,
+			}),
+		});
+		bridge.botUser = { id: "bot-1", username: "助手" };
+		bridge.groupTitle = vi.fn(async () => "测试群");
+		bridge.groupSpeakerLabel = vi.fn(async (_t: any, data: any) => data.author?.nick || "群友");
+
+		// 第 1 条：群友闲聊 -> 判定不接入 -> 不调用 host.chat，但进上下文缓冲
+		await bridge.onInboundMessage(
+			{
+				id: "m-chat-1",
+				group_openid: "g1",
+				content: "今天中午吃什么",
+				author: { member_openid: "u1", nick: "张三" },
+			},
+			"GROUP_MESSAGE_CREATE",
+		);
+		expect(chatCalls).toHaveLength(0);
+		expect(bridge.replyTargets.peekContext("group:g1")).toHaveLength(1);
+		expect(bridge.replyTargets.resolve({ msgId: "m-chat-1" })?.target.msgId).toBe("m-chat-1");
+
+		// 第 2 条：需要接入 -> 把第 1 条缓冲上下文一并带入 host.chat 并清空缓冲
+		await bridge.onInboundMessage(
+			{
+				id: "m-chat-2",
+				group_openid: "g1",
+				content: "帮我查下天气",
+				author: { member_openid: "u2", nick: "李四" },
+			},
+			"GROUP_MESSAGE_CREATE",
+		);
+		expect(chatCalls).toHaveLength(1);
+		expect(chatCalls[0].text).toContain("今天中午吃什么");
+		expect(chatCalls[0].text).toContain("帮我查下天气");
+		expect(bridge.replyTargets.peekContext("group:g1")).toHaveLength(0);
+	});
 });

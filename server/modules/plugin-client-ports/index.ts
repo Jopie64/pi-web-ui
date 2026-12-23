@@ -11,6 +11,7 @@ import type { AcpEnginePool } from "../engine-pool/index.js";
 import { pickLatestClientSnapshot } from "../../plugin-conversation-view.js";
 import type { ClientStateStore } from "../../client-state.js";
 import type { SkillCatalogEntry } from "../../skill-tool.js";
+import { evaluateDecision, evaluateDecisionBatch } from "../../decision-service.js";
 import { ALL_AGENT_TOOL_ENTRIES, isToolSupportedOnPlatform } from "../../../shared/tool-catalog.js";
 
 export interface PluginClientPortsDeps {
@@ -22,7 +23,7 @@ export interface PluginClientPortsDeps {
 	resolveClientEngine: (clientId: string) => EngineId;
 	getService: () => EngineService;
 	deviceCenter: { workItems(method: string, args: Record<string, unknown>): Promise<unknown> };
-	stateStore: Pick<ClientStateStore, "getPresets">;
+	stateStore: Pick<ClientStateStore, "getPresets" | "getSettings">;
 	skillCatalogFor: (clientId: string, cwd: string) => SkillCatalogEntry[];
 }
 
@@ -147,6 +148,34 @@ export function mountPluginClientPorts(deps: PluginClientPortsDeps): void {
 		} catch (err) {
 			return { ok: false, error: (err as Error).message };
 		}
+	};
+
+	const decisionEnvFor = (pluginId: string) => ({
+		settings: () => {
+			const s = stateStore.getSettings?.("default") ?? {};
+			return {
+				decisionProvider: s.decisionProvider,
+				decisionModel: s.decisionModel,
+				decisionEndpoint: s.decisionEndpoint,
+				decisionApiKey: s.decisionApiKey,
+			};
+		},
+		completeLlm: (req: { prompt: string; system?: string; model?: string; maxChars?: number; timeoutMs?: number }) =>
+			(
+				pm.llmProvider as (
+					id: string,
+					r: unknown,
+				) => Promise<{ ok: boolean; text?: string; model?: string; error?: string }>
+			)(pluginId, req),
+	});
+	(pm as any).decisionProvider = {
+		evaluate: (pluginId: string, req: Parameters<typeof evaluateDecision>[0]) =>
+			evaluateDecision(req, decisionEnvFor(pluginId)),
+		evaluateBatch: (
+			pluginId: string,
+			items: Parameters<typeof evaluateDecisionBatch>[0],
+			opts?: { concurrency?: number },
+		) => evaluateDecisionBatch(items, decisionEnvFor(pluginId), opts),
 	};
 
 	pluginMgr.conversationProvider = (opts) => {

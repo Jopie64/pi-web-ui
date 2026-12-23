@@ -48,6 +48,8 @@ import { makeClaimFilesTool, claimBriefingText, refreshClaimsForTurn } from "../
 import { extractTouches } from "../../conversation-touches.js";
 import { makeObsRecallTool } from "../../obs-recall-tool.js";
 import { makeCompactContextTool, buildCompactionInstructions } from "../../compact-context-tool.js";
+import { makeDecideTool } from "../../decision-service.js";
+import { completeWithIsolatedSession } from "../../plugin-llm.js";
 import { makeCanvasTool } from "../../canvas/canvas-agent-tool.js";
 import { makeEnginePluginTool } from "../../engine-plugin-tool.js";
 import { workspaceScopeForCwd } from "../../memory/index.js";
@@ -358,6 +360,20 @@ export function createPiEngine(deps: PiEngineDeps): EngineService {
 				},
 			// 取回被上下文打包层外置的工具输出：objects 目录在 agentDir/sessions 下，路径只有宿主知道。
 			obsRecall: ({ sessionFile }) => makeObsRecallTool({ sessionsDir: join(getAgentDir(), "sessions"), sessionFile }),
+			// 系统级决策模型工具（支持单条与 codemode 批量判定）。
+			decide: ({ clientId, cwd }) =>
+				makeDecideTool({
+					settings: () => {
+						const s = sharedStateStore.getSettings(clientId);
+						return {
+							decisionProvider: s?.decisionProvider,
+							decisionModel: s?.decisionModel,
+							decisionEndpoint: s?.decisionEndpoint,
+							decisionApiKey: s?.decisionApiKey,
+						};
+					},
+					completeLlm: (req) => completeWithIsolatedSession({ cwd, agentDir: getAgentDir() }, req),
+				}),
 			// 模型主动压缩：指令文本归宿主（压缩保留规范也在这里），排队与执行归内核。
 			compactContext: ({ conversationId, lang }, sink) =>
 				makeCompactContextTool(
