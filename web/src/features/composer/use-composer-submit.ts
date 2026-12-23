@@ -1,4 +1,4 @@
-import { useRef, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from "react";
 import { appSend } from "../../app-globals";
 import { buildBotDraftPrompt, startBotDraftChat } from "../../bot-create";
 import { goalMaterialsOf, sendBlockedReason } from "../../composer-gate";
@@ -103,6 +103,11 @@ export function useComposerSubmit({
 }: UseComposerSubmitOptions) {
 	const t = useT();
 	const groupSending = useRef(false);
+	// React state `setText("")` 是异步的：同一渲染帧内连击 Enter 或双击发送按钮时防止重复发出相同消息。
+	const submittedInRenderRef = useRef(false);
+	useEffect(() => {
+		submittedInRenderRef.current = false;
+	}, [text, attachments]);
 
 	const buildPromptAttachments = () =>
 		attachments.map((a) => {
@@ -162,7 +167,36 @@ export function useComposerSubmit({
 		return projection;
 	};
 
+	const dispatchPrompt = (
+		promptText: string,
+		rawText: string,
+		queue: boolean,
+		onAccepted: () => void,
+		focusOnAccept: boolean,
+	) => {
+		if (
+			!appSend({
+				type: "prompt",
+				text: promptText,
+				queue,
+				attachments: buildPromptAttachments(),
+				...(conversationId ? { targetConversationId: conversationId } : {}),
+			})
+		) {
+			onNotice("error", t("netDisconnected"));
+			return;
+		}
+		if (rawText || attachments.length > 0) pushPromptHistory(rawText, attachments);
+		historyIndexRef.current = -1;
+		draftRef.current = "";
+		onAccepted();
+		onSent();
+		if (model) recordModelUsage(`${model.provider}/${model.id}`);
+		if (focusOnAccept) taRef.current?.focus();
+	};
+
 	const submit = (queue = false) => {
+		if (submittedInRenderRef.current) return;
 		const trimmed = text.trim();
 		const hasAttach = attachments.length > 0;
 		// 目标是一个字符串：目标态下光有附件不算内容（附件只能是目标的材料，不能代替目标）。
@@ -274,6 +308,7 @@ export function useComposerSubmit({
 			return;
 		}
 		if (trimmed === "/help") {
+			submittedInRenderRef.current = true;
 			const box = taRef.current?.closest(".inputbox")?.getBoundingClientRect();
 			setHelpWidth(box?.width);
 			setShowHelp(true);
@@ -283,6 +318,7 @@ export function useComposerSubmit({
 			return;
 		}
 		if (trimmed === "/copy") {
+			submittedInRenderRef.current = true;
 			setText("");
 			clearDraftAfterConsume();
 			taRef.current?.focus();
@@ -292,6 +328,7 @@ export function useComposerSubmit({
 		if (botDraftMode) {
 			if (!trimmed) return;
 			if (activeBotId) {
+				submittedInRenderRef.current = true;
 				void startBotDraftChat(trimmed, {
 					promptTemplate: botDraftPrompt,
 					defaultTemplate: botDraftDefaultPrompt,
@@ -310,49 +347,31 @@ export function useComposerSubmit({
 				return;
 			}
 			const promptText = buildBotDraftPrompt(botDraftPrompt ?? "", botDraftDefaultPrompt ?? "", trimmed);
-			if (
-				appSend({
-					type: "prompt",
-					text: promptText,
-					queue,
-					attachments: buildPromptAttachments(),
-					...(conversationId ? { targetConversationId: conversationId } : {}),
-				})
-			) {
-				pushPromptHistory(trimmed, attachments);
-				historyIndexRef.current = -1;
-				draftRef.current = "";
-				setText("");
-				clearDraftAfterConsume();
-				setBotDraftMode(false);
-				onSent();
-				if (model) recordModelUsage(`${model.provider}/${model.id}`);
-				taRef.current?.focus();
-			} else {
-				onNotice("error", t("netDisconnected"));
-			}
+			dispatchPrompt(
+				promptText,
+				trimmed,
+				queue,
+				() => {
+					submittedInRenderRef.current = true;
+					setText("");
+					clearDraftAfterConsume();
+					setBotDraftMode(false);
+				},
+				true,
+			);
 			return;
 		}
-		if (
-			appSend({
-				type: "prompt",
-				text: expandTemplateCommand(trimmed, commandTemplates),
-				queue,
-				attachments: buildPromptAttachments(),
-				...(conversationId ? { targetConversationId: conversationId } : {}),
-			})
-		) {
-			if (trimmed || attachments.length > 0) pushPromptHistory(trimmed, attachments);
-			historyIndexRef.current = -1;
-			draftRef.current = "";
-			setText("");
-			clearDraftAfterConsume();
-			onSent();
-			if (model) recordModelUsage(`${model.provider}/${model.id}`);
-			taRef.current?.focus();
-		} else {
-			onNotice("error", t("netDisconnected"));
-		}
+		dispatchPrompt(
+			expandTemplateCommand(trimmed, commandTemplates),
+			trimmed,
+			queue,
+			() => {
+				submittedInRenderRef.current = true;
+				setText("");
+				clearDraftAfterConsume();
+			},
+			true,
+		);
 	};
 
 	const sendPhrase = (phrase: string, queue = false) => {
@@ -367,25 +386,7 @@ export function useComposerSubmit({
 			onNotice("warning", t("sessionInitializingNotice"));
 			return;
 		}
-		if (
-			appSend({
-				type: "prompt",
-				text: trimmed,
-				queue,
-				attachments: buildPromptAttachments(),
-				...(conversationId ? { targetConversationId: conversationId } : {}),
-			})
-		) {
-			if (trimmed || attachments.length > 0) pushPromptHistory(trimmed, attachments);
-			historyIndexRef.current = -1;
-			draftRef.current = "";
-			flushComposerDraft();
-			onSent();
-			if (model) recordModelUsage(`${model.provider}/${model.id}`);
-			if (!isTouch) taRef.current?.focus();
-		} else {
-			onNotice("error", t("netDisconnected"));
-		}
+		dispatchPrompt(trimmed, trimmed, queue, flushComposerDraft, !isTouch);
 	};
 
 	return {

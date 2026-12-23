@@ -276,4 +276,37 @@ describe("issue #1229: optimistic queue reconciles by idempotency key", () => {
 		expect(landed.state.queue.steering).toEqual([]);
 		expect(landed.tracker.bridges ?? []).toHaveLength(0);
 	});
+
+	it("未经过服务端队列、流式期间直接落账的插队消息立即核销，不与转录重复显示", () => {
+		const added = recordOptimisticQueueAdd(createOptimisticQueueTracker(), makeState(), {
+			text: "直接注入插队",
+			clientId: "cli-direct",
+			now: 1000,
+		});
+		expect(added.state?.queue.steering).toEqual(["直接注入插队"]);
+
+		// 服务端未把该条放进 queue.steering，而是直接写入了 messages，且仍处于 streaming 状态。
+		const landed = reconcileOptimisticQueue(
+			added.tracker,
+			makeState({
+				rev: 2,
+				isStreaming: true,
+				queue: { steering: [], followUp: [] },
+				messages: [
+					...makeState().messages,
+					{
+						id: "u-2",
+						role: "user",
+						clientId: "cli-direct",
+						content: [{ type: "text", text: "直接注入插队" }],
+						timestamp: 1100,
+					},
+				],
+			}),
+			1200,
+		);
+		expect(landed.state.queue.steering).toEqual([]);
+		expect(landed.tracker.adds).toHaveLength(0);
+		expect(landed.tracker.bridges ?? []).toHaveLength(0);
+	});
 });

@@ -197,6 +197,7 @@ import { type SubagentToolHost, type SubagentSnapshot } from "../subagents.js";
 import { type SubagentNotices } from "../subagent-notices.js";
 import { type ContextWindowSource } from "../core/runtime/context-usage-percent.js";
 import { THINKING_LEVELS } from "../../shared/thinking-levels.js";
+import { PromptIdempotencyGate } from "../../shared/prompt-idempotency.js";
 import { delegateNoticeText } from "../core/runtime/delegate-mode.js";
 import { delegateCompletionNotice, dispatchToDelegate } from "./delegate-dispatch.js";
 import { planModeNoticeText } from "../core/runtime/plan-mode.js";
@@ -274,6 +275,7 @@ export class UniversalSession implements DispatchSession {
 		onFlushed: () => this.notifyObservers(null),
 	});
 	private readonly store: UniversalSessionStore;
+	private readonly idempotency = new PromptIdempotencyGate();
 	private readonly stateStore?: ClientStateStore;
 	private driver: BaseAgentDriver;
 	private readonly sandboxes: SandboxManager;
@@ -981,6 +983,11 @@ export class UniversalSession implements DispatchSession {
 		await this.prompt(req.text, req.attachments, req.queue, this.activeConv, "", req.clientId, req.controllerId);
 	}
 
+	/**
+	 * 提一轮提示词。`clientId` 是端到端幂等键：同 `(会话, clientId)` 只受理一次
+	 * （重连重发 / 多端共享转发 / 前端连击都靠它去重）；`internal` 给本会话自己的续投
+	 * （回合收尾接续排队输入）走，那不是新入站，重过闸会把合法的续投误当成重复。
+	 */
 	async prompt(
 		text: string,
 		attachments?: PromptAttachment[],
@@ -989,6 +996,7 @@ export class UniversalSession implements DispatchSession {
 		rebuiltContext = "",
 		clientId?: string,
 		controllerId?: string,
+		internal = false,
 	): Promise<void> {
 		const targetCwd = targetConv.cwd ?? this.cwd;
 		const activeTurn = this.activeTurns.get(targetConv.id);
@@ -1016,6 +1024,7 @@ export class UniversalSession implements DispatchSession {
 		if (this.maybeDispatchToDelegate(targetConv, text)) return;
 		assertEngineWorkspaceSupported(this.sandboxes, targetCwd, this.engine);
 		if (open.kind === "stop") return;
+		if (!internal && !this.idempotency.claim(targetConv.id, clientId)) return;
 		// 私有可见性由 cast 桥接；turn-run.ts 的 Host 成员名与类上逐一对应。
 		const host = this as unknown as UniversalTurnRunHost;
 		if (activeTurn && (open.kind === "queue-follow-up" || open.kind === "deliver")) {
@@ -1186,7 +1195,7 @@ export class UniversalSession implements DispatchSession {
 			flushSnapshot: () => this.flushSnapshot(),
 			refreshSessions: () => this.refreshSessions(),
 			prompt: (text, attachments, queued, conv, mode, cid, ctrl) =>
-				this.prompt(text, attachments as any, queued as any, conv, mode, cid, ctrl),
+				this.prompt(text, attachments as any, queued as any, conv, mode, cid, ctrl, true),
 		};
 	}
 

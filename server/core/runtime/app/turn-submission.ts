@@ -4,6 +4,7 @@ import type { TransportPort } from "../contracts/ports.js";
 import type { Conversation, ConversationRegistry, QueueKind } from "../kernel/conversation/index.js";
 import type { TurnRunner } from "../domains/turns/index.js";
 import type { QueuedMessageEntry } from "../../../../shared/queue-utils.js";
+import { PromptIdempotencyGate } from "../../../../shared/prompt-idempotency.js";
 import { splitQuotedPrompt } from "../../../../shared/text-quote.js";
 import { applyPromptAutoTitle } from "./host-frames.js";
 import { isCompactionRejection, PromptParking } from "./prompt-parking.js";
@@ -66,6 +67,7 @@ export interface TurnSubmissionOptions {
 export class TurnSubmission {
 	private readonly parking = new PromptParking();
 	private readonly interrupting = new Set<string>();
+	private readonly idempotency = new PromptIdempotencyGate();
 
 	constructor(private readonly options: TurnSubmissionOptions) {}
 
@@ -77,6 +79,7 @@ export class TurnSubmission {
 			this.parking.park(conv.id, turn, this.options.transport);
 			return;
 		}
+		if (!this.idempotency.claim(conv.id, turn.clientId)) return;
 		this.options.turnInFlight.add(conv.id);
 		applyPromptAutoTitle(conv, turn.visibleText ?? turn.text);
 		this.options.pushConversations();
@@ -109,9 +112,10 @@ export class TurnSubmission {
 			});
 		} catch (error) {
 			recorder?.clearPending();
-			if (isCompactionRejection(error) || error instanceof TurnGatedError)
+			if (isCompactionRejection(error) || error instanceof TurnGatedError) {
+				this.idempotency.release(conv.id, turn.clientId);
 				this.parking.park(conv.id, turn, this.options.transport);
-			else if (this.options.onTurnError) this.options.onTurnError(conv.id, error);
+			} else if (this.options.onTurnError) this.options.onTurnError(conv.id, error);
 			else console.error("[core] turn failed:", error);
 		} finally {
 			this.options.turnInFlight.delete(conv.id);

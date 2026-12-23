@@ -504,6 +504,12 @@ export function reconcileOptimisticQueue(
 	const nextAdds: PendingQueueAdd[] = [];
 	const nextBridges: PendingQueueAdd[] = [];
 
+	const isLandedInMessages = (add: PendingQueueAdd): boolean => {
+		if (incomingState.messages.some((m) => m.role === "user" && m.clientId === add.clientId)) return true;
+		const canFallback = !incomingState.messages.some((m) => m.role === "user" && m.clientId);
+		return canFallback && countMatchingUserMessages(incomingState.messages, add.rawText) > add.baselineUserMsgMatches;
+	};
+
 	const reconcileEntry = (add: PendingQueueAdd): void => {
 		const entries = entriesOf(add.kind);
 		if (entries.some((entry) => entry.clientId === add.clientId)) {
@@ -511,14 +517,11 @@ export function reconcileOptimisticQueue(
 			nextBridges.push(add.confirmedAt === undefined ? { ...add, confirmedAt: now } : add);
 			return;
 		}
+		// 无论是否经过服务端队列（如直接插队注入 / 秒进秒出），只要转录里已经落账就立即核销，
+		// 防止队列横幅与用户消息气泡同时出现同一条。
+		if (isLandedInMessages(add)) return;
 		if (add.confirmedAt !== undefined) {
-			// 已确认后从队列消失 = 已交付：等 user 消息落账。带 clientId 的消息精确认领；
-			// 快照里压根没有标注时（历史/未标注引擎）才退回正文基线。
-			if (incomingState.messages.some((m) => m.role === "user" && m.clientId === add.clientId)) return;
-			const canFallback = !incomingState.messages.some((m) => m.role === "user" && m.clientId);
-			if (canFallback && countMatchingUserMessages(incomingState.messages, add.rawText) > add.baselineUserMsgMatches)
-				return;
-			// 转录还没落账：桥接显示，避免交付瞬间闪没；回合已收口还没落账 = 被丢弃，不再幽灵。
+			// 已确认后从队列消失、转录还没落账：桥接显示，避免交付瞬间闪没；回合已收口 = 被丢弃，不再幽灵。
 			if (!incomingState.isStreaming) return;
 		} else if (!incomingState.isStreaming) {
 			// 从未进过服务端队列且回合已结束 = 服务端没收下。
