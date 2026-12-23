@@ -121,18 +121,22 @@ export function ConversationRow({
 	const cliActivity = v.nativeCli?.status?.lastActivityAt ?? v.nativeCli?.status?.updatedAt;
 	const convTime = Math.max(c.modified ?? 0, matchedModified ?? 0, cliActivity ?? 0) || undefined;
 
-	if ((c as RowConv).elsewhere) {
-		const elseOwner = (c as RowConv).owner;
-		const elseConvId = (c as RowConv).convId;
-		const isPseudo = Boolean((c as RowConv).pseudo);
-		const isOffline = Boolean((c as RowConv).ownerOffline) && !isPseudo;
-		const isScheduler = Boolean(typeof elseOwner === "string" && elseOwner.startsWith("scheduler:"));
-		const isPlugin = Boolean(typeof elseOwner === "string" && elseOwner.startsWith("plugin:"));
-		const pluginId = isPlugin ? (String(elseOwner).split(":")[1] ?? "") : "";
+	if (v.elsewhereOwner) {
+		const elseOwner = v.elsewhereOwner;
+		const elseConvId = v.id;
+		const isPseudo =
+			elseOwner.startsWith("plugin:") ||
+			elseOwner.startsWith("scheduler:") ||
+			elseOwner.startsWith("canvas:") ||
+			elseOwner.startsWith("canvas-");
+		const isOffline = Boolean(v.elsewhereOffline) && !isPseudo;
+		const isScheduler = Boolean(elseOwner.startsWith("scheduler:"));
+		const isPlugin = Boolean(elseOwner.startsWith("plugin:"));
+		const pluginId = isPlugin ? (elseOwner.split(":")[1] ?? "") : "";
 		const channelKey = v.channel ?? pluginId;
 		const channelLabel = channelKey ? channelBadgeLabel(channelKey, t) : "";
 		const engineGlyph = v.engine ?? (channelKey || isPlugin ? "pi" : undefined);
-		const isShared = (c as RowConv).independent === false;
+		const isShared = false;
 		const isSubagentRow = Boolean(v.isSubagent);
 		// 子代理行点开看它所属的父对话（共享视图）；对话状态仍在宿主运行态里。
 		const subagentParentId = isSubagentRow ? (rowParentId(c) ?? undefined) : undefined;
@@ -401,7 +405,7 @@ export function ConversationRow({
 		renameOverrides[v.id] ?? c.title,
 		{
 			fork: Boolean(v.forkFrom || false || parentSessionPath),
-			scheduler: Boolean((c as RowConv).elsewhere && (c as RowConv).owner?.startsWith("scheduler:")),
+			scheduler: Boolean(v.elsewhereOwner?.startsWith("scheduler:")),
 		},
 		t,
 	);

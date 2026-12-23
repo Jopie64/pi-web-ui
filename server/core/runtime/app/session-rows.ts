@@ -154,6 +154,7 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 		},
 		{
 			project,
+			engine,
 			index,
 			residency,
 			...(input.hasMore ? { hasMore: true } : {}),

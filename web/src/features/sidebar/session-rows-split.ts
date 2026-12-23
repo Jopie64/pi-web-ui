@@ -31,7 +31,9 @@ function isIdleSeatBlank(row: SessionRow, activeConversationId?: string): boolea
 	if (activeConversationId && rowId(row) === activeConversationId) return false;
 	if (row.lineage?.parent) return false;
 	const activity = row.activity;
-	if (activity.streaming || activity.pending || activity.question !== undefined) return false;
+	if (activity.streaming || activity.pending || activity.question !== undefined || activity.elsewhere !== undefined) {
+		return false;
+	}
 	return true;
 }
 
@@ -60,7 +62,7 @@ export function splitSessionRows(
 		for (const row of frame.rows) {
 			if (ownerOf.get(sessionKeyId(row.key)) !== key) continue;
 			if (isIdleSeatBlank(row, activeConversationId)) continue;
-			if (row.resident) running.push(row);
+			if (row.resident || row.activity.elsewhere !== undefined) running.push(row);
 			else history.push(row);
 		}
 		idle[key] = history;

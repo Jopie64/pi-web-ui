@@ -189,4 +189,26 @@ describe("通用引擎会话行 · 目标项目 / hasMore（旧 sessions 帧退�
 		emitUniversalShadowSessionRows(host, "opencode");
 		expect(rowsOf(sent).rows.map((r) => r.key.id)).toEqual(["empty-pinned", "named"]);
 	});
+
+	it("盘上会话同时在 elsewhere 里（非本端驻留）时，合并进同一条 SessionRow 并带 activity.elsewhere", () => {
+		const { host, sent } = hostOf({
+			disk: [conv("a")],
+			elsewhere: [
+				{
+					owner: "other-client",
+					convId: "a",
+					cwd: PROJECT,
+					title: "conv-a",
+					isStreaming: true,
+					engine: "codex",
+				} as any,
+			],
+		});
+		emitUniversalShadowSessionRows(host, "codex");
+		const frame = rowsOf(sent);
+		expect(frame.rows).toHaveLength(1);
+		expect(frame.rows[0]?.handleId).toBe("a");
+		expect(frame.rows[0]?.activity.elsewhere).toBe("other-client");
+		expect(frame.rows[0]?.activity.streaming).toBe(true);
+	});
 });

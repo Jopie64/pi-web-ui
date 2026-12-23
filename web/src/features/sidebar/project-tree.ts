@@ -2,20 +2,13 @@ import { isBlankSessionRow } from "../../../../shared/session";
 import { buildConversationRows, groupConversations, type ConvRowItem } from "../../conv-groups";
 import { conversationOrder, conversationOrderScope, type ConversationOrderTarget } from "../../conversation-order";
 import { nativeCliRowState } from "../../native-cli";
-import { SessionIdentityIndex, sessionIdentityKeys, sessionLookupKeys } from "../../session-identity";
-import type { ElsewhereRunning, ProjectSummary, SessionRow } from "../../types";
+import { SessionIdentityIndex, sessionLookupKeys } from "../../session-identity";
+import type { ProjectSummary, SessionRow } from "../../types";
 import { normalizeSessionPathKey } from "../../use-chat";
 import { SESSION_ROWS_DEFAULT } from "./model";
 import { rowAddress, rowId, rowIsSubagent, rowParentId, rowProbeOf as rowProbe } from "./session-row-view";
 
-export type RowConv = SessionRow & {
-	elsewhere?: boolean;
-	owner?: string;
-	convId?: string;
-	pseudo?: boolean;
-	independent?: boolean;
-	ownerOffline?: boolean;
-};
+export type RowConv = SessionRow;
 
 /** 行属于哪个项目：直接比 `row.project`（行自带，不再靠旁表 / 首元素启发式）。 */
 function sameProject(a: string, b: string): boolean {
@@ -105,88 +98,6 @@ export function countRunningSubagentDescendants(list: SessionRow[], scopeId?: st
 	return list.filter(
 		(c) => rowIsSubagent(c) && c.activity.streaming === true && isSubagentInScope(byId, c, scopeId, false),
 	).length;
-}
-
-export function buildRunningAll(rows: SessionRow[], elsewhere: ElsewhereRunning[]): RowConv[] {
-	// 跨端去重只认**跨端也成立**的键（`file:` / 从规范文件名推导的 `sid:`）：`conv:` 是持有方
-	// 内部编号，不同客户端会撞号，拿它去重会误吞别人的行。归一化走 `session-identity` 单源。
-	const localIdentities = new Set<string>();
-	const localCwdTitles = new Set<string>();
-	for (const c of rows) {
-		for (const key of sessionIdentityKeys(rowProbe(c))) {
-			if (key.startsWith("file:") || key.startsWith("sid:")) localIdentities.add(key);
-		}
-		localCwdTitles.add(`${normalizeSessionPathKey(c.project)}\0${c.title}`);
-	}
-
-	const filteredElsewhere: RowConv[] = [];
-	const seenKeys = new Set<string>();
-
-	for (const w of elsewhere) {
-		if (!w.convId && w.independent !== false) {
-			// 没有 `convId` 的旧客户端 / 守护进程行：只能靠转录身份，其次才是「同项目同名」的兜底。
-			const identity = w.sessionFile ? sessionIdentityKeys({ sessionFile: w.sessionFile }) : [];
-			if (identity.some((key) => localIdentities.has(key))) continue;
-			if (localCwdTitles.has(`${normalizeSessionPathKey(w.cwd)}\0${w.title}`)) continue;
-		}
-
-		const key = w.convId
-			? `conv:${w.owner}:${w.convId}`
-			: w.sessionFile
-				? `file:${normalizeSessionPathKey(w.sessionFile)}`
-				: `title:${normalizeSessionPathKey(w.cwd)}\0${w.title}`;
-		if (seenKeys.has(key)) continue;
-		seenKeys.add(key);
-
-		const fileKey = w.sessionFile ? normalizeSessionPathKey(w.sessionFile) : undefined;
-		const cwdKey = normalizeSessionPathKey(w.cwd);
-		const rowKey =
-			w.convId && w.owner
-				? `elsewhere:${w.owner}:${w.convId}`
-				: fileKey
-					? `elsewhere:${w.owner}:${cwdKey}:${fileKey}`
-					: `elsewhere:${cwdKey}:${w.title}${w.owner ? `:${w.owner}` : ""}`;
-		const parentRowKey = w.isSubagent && w.owner && w.parentId ? `elsewhere:${w.owner}:${w.parentId}` : undefined;
-		const engine = w.engine ?? "pi";
-
-		filteredElsewhere.push({
-			key: { engine, id: rowKey },
-			// 句柄 id = 合成行 id：`rowId()` 取它，父子边与去重都认这个键。
-			handleId: rowKey,
-			project: w.cwd,
-			title: w.title,
-			displayName: w.title,
-			firstMessage: "",
-			messageCount: 0,
-			modified: 0,
-			pinned: false,
-			persisted: Boolean(w.sessionFile),
-			resident: false,
-			activity: {
-				...(w.isStreaming ? { streaming: true } : {}),
-				...(w.hasQuestion ? { question: w.questionTitle ?? "" } : {}),
-				...(w.owner ? { elsewhere: w.owner } : {}),
-			},
-			...(w.sessionFile ? { address: w.sessionFile } : {}),
-			...(w.channel ? { badges: { channel: w.channel } } : {}),
-			...(parentRowKey ? { lineage: { parent: { engine, id: parentRowKey }, depth: 1, childCount: 0 } } : {}),
-			elsewhere: true as const,
-			pseudo: Boolean(w.pseudo),
-			independent: w.independent,
-			ownerOffline: Boolean(w.ownerOffline),
-			...(w.owner && w.convId ? { owner: w.owner, convId: w.convId } : {}),
-		});
-	}
-
-	const presentRowIds = new Set<string>(rows.map((c) => rowId(c)));
-	for (const c of filteredElsewhere) presentRowIds.add(rowId(c));
-	const keptElsewhere = filteredElsewhere.filter((c) => {
-		if (!rowIsSubagent(c)) return true;
-		const pid = rowParentId(c);
-		return Boolean(pid && presentRowIds.has(pid));
-	});
-
-	return [...rows, ...keptElsewhere];
 }
 
 export function buildRunningInfoBySession(runningAll: RowConv[]): SessionIdentityIndex<HistoryRunningInfo> {

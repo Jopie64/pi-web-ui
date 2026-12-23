@@ -179,4 +179,32 @@ describe("pi 会话行帧（旧 conversations 帧退场）", () => {
 		await ctx.frames.refreshSessionsFor!(ctx.project);
 		expect(frameOf(ctx.sent, "session_rows").rows.some((r) => r.key.id === UUID_A)).toBe(false);
 	});
+
+	it("盘上会话同时在 elsewhere 里时，服务端直接合并成单行并带 activity.elsewhere（不重复出第二行）", async () => {
+		const ctx = setup();
+		const file = join(ctx.sessions, `2026-12-22_${UUID_A}.jsonl`);
+		writePiTranscript(file, UUID_A, ctx.project, "帮我修登录");
+		ctx.pinned.add(file);
+		ctx.setElsewhere([
+			{
+				owner: "desktop-1",
+				convId: "c-9",
+				title: "帮我修登录",
+				cwd: ctx.project,
+				sessionFile: file,
+				isStreaming: false,
+				hasQuestion: true,
+				questionTitle: "请选择方案",
+				engine: "pi",
+			},
+		]);
+		await ctx.frames.refreshSessionsFor!(ctx.project);
+		const frame = frameOf(ctx.sent, "session_rows");
+		expect(frame.rows).toHaveLength(1);
+		expect(frame.rows[0]?.key.id).toBe(UUID_A);
+		expect(frame.rows[0]?.pinned).toBe(true);
+		expect(frame.rows[0]?.handleId).toBe("c-9");
+		expect(frame.rows[0]?.activity.elsewhere).toBe("desktop-1");
+		expect(frame.rows[0]?.activity.question).toBe("请选择方案");
+	});
 });

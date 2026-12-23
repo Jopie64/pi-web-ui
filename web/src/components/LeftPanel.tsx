@@ -10,7 +10,6 @@ import { HistorySessionRow } from "../features/sidebar/components/HistoryRows";
 import { ProjectsSection } from "../features/sidebar/components/ProjectsSection";
 import {
 	buildProjectTreeModel,
-	buildRunningAll,
 	buildRunningInfoBySession,
 	countRunningSubagentDescendants,
 	countScopeSubagents,
@@ -204,12 +203,11 @@ export const LeftPanel = memo(function LeftPanel({
 	);
 	const runningRows: SessionRow[] = splitRows?.running ?? [];
 	const idleRowsByProject = splitRows?.idle;
+	const runningAll: RowConv[] = runningRows;
 	const idleRows: SessionRow[] = useMemo(
 		() => (idleRowsByProject ? Object.values(idleRowsByProject).flat() : []),
 		[idleRowsByProject],
 	);
-
-	const runningAll: RowConv[] = useMemo(() => buildRunningAll(runningRows, elsewhere), [runningRows, elsewhere]);
 
 	const { forceArmedRef, sessionMenuAvailable, showSessionMenu, renderInlineEntries, openSessionMenu } = useSessionMenu(
 		{

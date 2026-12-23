@@ -4,14 +4,19 @@
  * 设计稿 §2.4：这是**唯一**出帧点。P0 阶段以**影子帧**（`session_rows` + `shadow: true`）与旧的
  * `conversations` + `sessions` 并行发出，前端不消费，只用于新旧投影比对（`session-frame-shadow.test.ts`）。
  */
-import type { ElsewhereRunning, ServerMessage } from "../shared/protocol.js";
+import type { ElsewhereRunning, EngineId, ServerMessage } from "../shared/protocol.js";
 import type { SessionActivity, SessionKey, SessionLineage, SessionRow } from "../shared/session.js";
+import { normalizePathKey } from "./client-state.js";
 import type { LineageIndex } from "./lineage.js";
 import type { ResidencyRegistry } from "./residency.js";
 import type { SessionIndex, SessionRecord } from "./session-index.js";
 
+const UUID_FILE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+
 export interface SessionFrameInput {
 	project: string;
+	/** 本帧所属引擎：用于只把同一引擎的 `elsewhere` 条目合进本帧，避免多引擎重复。 */
+	engine?: EngineId;
 	index: SessionIndex;
 	residency: ResidencyRegistry;
 	/** 血缘边表；缺省 = 用 `index.lineage()`（目录条目 `parent` 反查，单一推导点）。 */
@@ -48,7 +53,7 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 	const records = input.index.list(input.project);
 	const limited = input.limit !== undefined && input.limit >= 0 ? records.slice(0, input.limit) : records;
 	const lineageIndex = input.lineage ?? input.index.lineage();
-	return limited.map((record) => {
+	const rows: SessionRow[] = limited.map((record) => {
 		const activity = input.activity?.(record.key) ?? {};
 		const lineage = lineageOf(lineageIndex, record.key);
 		const badges = record.badges;
@@ -71,6 +76,100 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 			...(badges ? { badges } : {}),
 		};
 	});
+
+	if (!input.elsewhere || input.elsewhere.length === 0) return rows;
+
+	const targetProjectKey = normalizePathKey(input.project);
+	const byId = new Map<string, SessionRow>();
+	const byAddress = new Map<string, SessionRow>();
+	const byTitle = new Map<string, SessionRow>();
+	for (const row of rows) {
+		byId.set(row.key.id.toLowerCase(), row);
+		if (row.address) byAddress.set(normalizePathKey(row.address), row);
+		if (row.title && !byTitle.has(row.title)) byTitle.set(row.title, row);
+	}
+
+	const seenKeys = new Set<string>();
+	const synthetic: SessionRow[] = [];
+
+	for (const w of input.elsewhere) {
+		if (!w.cwd || normalizePathKey(w.cwd) !== targetProjectKey) continue;
+		const wEngine = w.engine ?? "pi";
+		if (input.engine && wEngine !== input.engine) continue;
+
+		const fileKey = w.sessionFile ? normalizePathKey(w.sessionFile) : undefined;
+		const fileSid = w.sessionFile ? w.sessionFile.match(UUID_FILE)?.[1]?.toLowerCase() : undefined;
+		const matched =
+			(fileKey ? byAddress.get(fileKey) : undefined) ??
+			(fileSid ? byId.get(fileSid) : undefined) ??
+			(w.convId ? byId.get(w.convId.toLowerCase()) : undefined) ??
+			(!w.sessionFile && w.independent !== false ? byTitle.get(w.title) : undefined);
+
+		if (matched) {
+			// 已在本端驻留：不再标「别处」，也不重复出第二行。
+			if (matched.resident) continue;
+			if (w.convId && !matched.handleId) matched.handleId = w.convId;
+			matched.activity = {
+				...matched.activity,
+				...(w.isStreaming ? { streaming: true } : {}),
+				...(w.hasQuestion ? { question: matched.activity.question ?? w.questionTitle ?? "" } : {}),
+				...(w.owner ? { elsewhere: w.owner } : {}),
+				...(w.ownerOffline ? { elsewhereOffline: true } : {}),
+			};
+			if (w.channel && !matched.badges?.channel) {
+				matched.badges = { ...matched.badges, channel: w.channel };
+			}
+			continue;
+		}
+
+		const dedupKey = w.convId
+			? `conv:${w.owner}:${w.convId}`
+			: fileKey
+				? `file:${fileKey}`
+				: `title:${targetProjectKey}\0${w.title}`;
+		if (seenKeys.has(dedupKey)) continue;
+		seenKeys.add(dedupKey);
+
+		const rowKey =
+			w.convId && w.owner
+				? `elsewhere:${w.owner}:${w.convId}`
+				: fileKey
+					? `elsewhere:${w.owner}:${targetProjectKey}:${fileKey}`
+					: `elsewhere:${targetProjectKey}:${w.title}${w.owner ? `:${w.owner}` : ""}`;
+		const parentRowKey = w.isSubagent && w.parentId ? w.parentId : undefined;
+
+		synthetic.push({
+			key: { engine: wEngine, id: rowKey },
+			handleId: w.convId ?? rowKey,
+			project: w.cwd,
+			title: w.title,
+			displayName: w.title.trim() || DEFAULT_DISPLAY_NAME,
+			firstMessage: "",
+			messageCount: 0,
+			modified: 0,
+			pinned: false,
+			persisted: Boolean(w.sessionFile),
+			resident: false,
+			activity: {
+				...(w.isStreaming ? { streaming: true } : {}),
+				...(w.hasQuestion ? { question: w.questionTitle ?? "" } : {}),
+				...(w.owner ? { elsewhere: w.owner } : {}),
+				...(w.ownerOffline ? { elsewhereOffline: true } : {}),
+			},
+			...(w.sessionFile ? { address: w.sessionFile } : {}),
+			...(w.channel ? { badges: { channel: w.channel } } : {}),
+			...(parentRowKey ? { lineage: { parent: { engine: wEngine, id: parentRowKey }, depth: 1, childCount: 0 } } : {}),
+		});
+	}
+
+	if (synthetic.length === 0) return rows;
+	const presentIds = new Set<string>(rows.map((r) => r.handleId ?? r.key.id));
+	for (const r of synthetic) presentIds.add(r.handleId ?? r.key.id);
+	const kept = synthetic.filter((r) => {
+		if (r.persisted || !r.lineage?.parent) return true;
+		return presentIds.has(r.lineage.parent.id);
+	});
+	return [...rows, ...kept];
 }
 
 /** 出一帧 `session_rows`。 */

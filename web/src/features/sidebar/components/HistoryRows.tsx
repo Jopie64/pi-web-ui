@@ -124,7 +124,7 @@ export function HistorySessionRow({
 		rawTitle,
 		{
 			fork: Boolean(rv?.forkFrom),
-			scheduler: Boolean(runConv?.elsewhere && runConv.owner?.startsWith("scheduler:")),
+			scheduler: Boolean(runConv?.activity.elsewhere?.startsWith("scheduler:")),
 			tui: false,
 		},
 		t,
@@ -168,7 +168,7 @@ export function HistorySessionRow({
 					clearConversationUnread(v.address);
 					if (v.sessionId) clearConversationUnread(v.sessionId);
 					if (runId) clearConversationUnread(runId);
-					if (runId && !runConv?.elsewhere) {
+					if (runId && !runConv?.activity.elsewhere) {
 						if (!active)
 							panelSend({
 								type: "switch_conversation",

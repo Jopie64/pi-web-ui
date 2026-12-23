@@ -29,6 +29,8 @@ export interface SessionActivity {
 	unread?: boolean;
 	/** 这条会话被另一个客户端 / 席位持有（owner 标识）。 */
 	elsewhere?: string;
+	/** 持有方当前已离线（仅用于显示「离线」提示）。 */
+	elsewhereOffline?: boolean;
 }
 
 /** 血缘：`parent` / `depth` 只在自己是子会话时才有；`childCount` 由服务端反查一次算好。 */

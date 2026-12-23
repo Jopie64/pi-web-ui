@@ -79,6 +79,7 @@ export interface SessionRowView {
 	question?: string;
 	unread: boolean;
 	elsewhereOwner?: string;
+	elsewhereOffline?: boolean;
 	isSubagent: boolean;
 	isEphemeral: boolean;
 	subagentChild: boolean;
@@ -121,6 +122,7 @@ export function rowView(row: SessionRow): SessionRowView {
 		...(row.activity.question !== undefined ? { question: row.activity.question } : {}),
 		unread: row.activity.unread === true,
 		...(row.activity.elsewhere !== undefined ? { elsewhereOwner: row.activity.elsewhere } : {}),
+		...(row.activity.elsewhereOffline !== undefined ? { elsewhereOffline: row.activity.elsewhereOffline } : {}),
 		isSubagent: rowIsSubagent(row),
 		isEphemeral: rowIsEphemeral(row),
 		subagentChild: rowIsSubagentChild(row),

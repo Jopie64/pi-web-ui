@@ -147,6 +147,7 @@ export function emitUniversalShadowSessionRows(
 
 	emitSessionFrame(host, {
 		project,
+		engine,
 		index,
 		residency,
 		// 与旧 `sessions` 帧同一分页口径：一帧最多带列表条数（默认 200），别把上千行全推给客户端。
