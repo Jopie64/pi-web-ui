@@ -195,4 +195,41 @@ describe("QQ 群聊多消息插队与主动回复兜底降级", () => {
 		expect(chatCalls[0].text).toContain("帮我查下天气");
 		expect(bridge.replyTargets.peekContext("group:g1")).toHaveLength(0);
 	});
+
+	it("切换 QQ 配置的项目工作目录后，不再复用旧项目下的 sessionId", async () => {
+		let curWorkspace = "/workspace/proj-a";
+		const chatCalls: any[] = [];
+		const bridge = new QqBotBridge({
+			host: {
+				chat: vi.fn(async (req: any) => {
+					chatCalls.push(req);
+					return {
+						conversationId: `c-${chatCalls.length}`,
+						runId: `pr-${chatCalls.length}`,
+						sessionId: `${req.cwd}/s-${chatCalls.length}.jsonl`,
+					};
+				}),
+			},
+			getConfig: () => ({ allowAllSenders: true, appId: "app-1", useSandbox: false, workspace: curWorkspace }),
+		});
+
+		const dmTarget = { eventType: "C2C_MESSAGE_CREATE", userOpenid: "u1", msgId: "m1" };
+		await bridge.driveAuthor("u1", "在项目A问", dmTarget);
+		expect(chatCalls[0].cwd).toBe("/workspace/proj-a");
+		expect(chatCalls[0].sessionId).toBeUndefined();
+
+		// 清掉 pendingRuns，模拟第一轮结束
+		bridge.pendingRuns.clear();
+
+		// 同一项目内第二条：复用旧 sessionId
+		await bridge.driveAuthor("u1", "继续在项目A问", { ...dmTarget, msgId: "m2" });
+		expect(chatCalls[1].sessionId).toBe("/workspace/proj-a/s-1.jsonl");
+		bridge.pendingRuns.clear();
+
+		// 用户修改 QQ 项目位置到 proj-b：不能再续开 proj-a 的 sessionId
+		curWorkspace = "/workspace/proj-b";
+		await bridge.driveAuthor("u1", "在项目B问", { ...dmTarget, msgId: "m3" });
+		expect(chatCalls[2].cwd).toBe("/workspace/proj-b");
+		expect(chatCalls[2].sessionId).toBeUndefined();
+	});
 });

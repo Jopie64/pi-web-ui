@@ -434,21 +434,25 @@ export class QqBotBridge {
 	}
 
 	/** 这条聊天对象上次用的会话文件（只认同一账号 / 同一沙箱，换了机器人不能续旧会话）。 */
-	peerSessionFor(authorId, seq, cfg) {
+	peerSessionFor(authorId, seq, cfg, workspace = "") {
 		const entry = this.peerSessions.get(authorId);
 		if (!entry || entry.seq !== seq) return "";
 		if (entry.appId !== String(cfg?.appId || "")) return "";
 		if (entry.sandbox !== (cfg?.useSandbox === true)) return "";
+		const targetWs = String(workspace || "").trim();
+		if (targetWs && entry.workspace !== targetWs) return "";
 		return entry.sessionId;
 	}
 
-	rememberPeerSession(authorId, seq, cfg, sessionId) {
+	rememberPeerSession(authorId, seq, cfg, sessionId, workspace = "") {
 		if (!sessionId) return;
+		const targetWs = String(workspace || "").trim();
 		this.peerSessions.set(authorId, {
 			sessionId: String(sessionId),
 			seq,
 			appId: String(cfg?.appId || ""),
 			sandbox: cfg?.useSandbox === true,
+			...(targetWs ? { workspace: targetWs } : {}),
 		});
 		// 会话身份变更立即落盘，避免刚建完会话就重启服务时丢掉 500ms 防抖窗口里的 sessionId。
 		void this.flushSavePeers();
@@ -1335,13 +1339,13 @@ export class QqBotBridge {
 		return { key: `dm:${uid || "unknown"}`, title: target.title || `QQ 私聊 ${short(uid)}` };
 	}
 
-	/** 会话单元上次用的会话文件（重启靠它续开同一条对话）。 */
-	convSessionFor(key, cfg) {
-		return this.peerSessionFor(key, 0, cfg);
+	/** 会话单元上次用的会话文件（重启靠它续开同一条对话；切换项目目录后不再复用旧项目下的会话）。 */
+	convSessionFor(key, cfg, workspace = "") {
+		return this.peerSessionFor(key, 0, cfg, workspace);
 	}
 
-	rememberConvSession(key, cfg, sessionId) {
-		this.rememberPeerSession(key, 0, cfg, sessionId);
+	rememberConvSession(key, cfg, sessionId, workspace = "") {
+		this.rememberPeerSession(key, 0, cfg, sessionId, workspace);
 	}
 
 	forgetConvSession(key) {
@@ -1474,8 +1478,8 @@ export class QqBotBridge {
 		const activeScopeRun = [...this.pendingRuns.values()].find((run) => run.scopeKey === scope.key);
 		if (activeScopeRun) {
 			// 会话仍在生成中：不拒绝、不丢消息，直接以插队（steer）方式喂进同一会话。
-			const resumeSessionId = this.convSessionFor(scope.key, cfg);
 			const workspace = this.resolveWorkspace(authorId, cfg);
+			const resumeSessionId = this.convSessionFor(scope.key, cfg, workspace);
 			const model = this.resolveModel(authorId, cfg);
 			const thinkingLevel = this.resolveThinkingLevel(authorId, cfg);
 			const planMode = this.resolvePlanMode(authorId, cfg);
@@ -1502,7 +1506,8 @@ export class QqBotBridge {
 			return;
 		}
 
-		const resumeSessionId = this.convSessionFor(scope.key, cfg);
+		const workspace = this.resolveWorkspace(authorId, cfg);
+		const resumeSessionId = this.convSessionFor(scope.key, cfg, workspace);
 		const timeoutSec = Math.max(15, Number(cfg.replyTimeoutSec) || 90);
 
 		const dispatchedRun = {
@@ -1525,7 +1530,6 @@ export class QqBotBridge {
 		this.recordRecentChat(dispatchKey, authorId, { userText: cleanText });
 
 		try {
-			const workspace = this.resolveWorkspace(authorId, cfg);
 			const model = this.resolveModel(authorId, cfg);
 			const thinkingLevel = this.resolveThinkingLevel(authorId, cfg);
 			const planMode = this.resolvePlanMode(authorId, cfg);
@@ -1581,7 +1585,7 @@ export class QqBotBridge {
 				this.recordRecentChat(dispatchKey, authorId, { userText: cleanText });
 			}
 			// 会话文件是本进程也认、重启也认的稳定身份：按会话单元落盘，下次（含重启后）续开同一条。
-			if (r?.sessionId) this.rememberConvSession(scope.key, cfg, r.sessionId);
+			if (r?.sessionId) this.rememberConvSession(scope.key, cfg, r.sessionId, workspace);
 			const runKey = dispatchKey;
 			const pending = this.pendingRuns.get(runKey);
 			if (pending) {
