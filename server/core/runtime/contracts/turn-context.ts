@@ -55,3 +55,34 @@ export function shouldDeliverTurnContext(
 ): note is TurnContextNote {
 	return Boolean(note) && note!.key !== lastKey;
 }
+
+/**
+ * 「这份事实在这条转录里说过没有」的记账（**唯一实现**：内核 `TurnRunner` 与通用引擎
+ * `UniversalSession` 共用同一张账，别再各写一份）。
+ *
+ * 为什么解析与记账分开：先投递、后记账。投出去了但这一轮没被受理（门关 / 退役 / 秒拒）
+ * 时，那一份事实模型一个字都没看到，不能被当成说过了 —— 下一次还得再说。
+ */
+export class TurnContextLedger {
+	private readonly lastKeys = new Map<string, string>();
+
+	/**
+	 * 这一轮要投的事实（`undefined` = 不必再说）。
+	 *
+	 * 「这一轮没有事实」= 忘掉上次说过什么：并行结束再开始、认领释放再被认领，文案可能逐字相同，
+	 * 但那是**新的事实**；留着旧指纹会把第二次发生当「已经说过了」。
+	 */
+	noteFor(conversationId: string, text: string | undefined | null): TurnContextNote | undefined {
+		const note = turnContextNoteOf(text);
+		if (!note) {
+			this.lastKeys.delete(conversationId);
+			return undefined;
+		}
+		return shouldDeliverTurnContext(this.lastKeys.get(conversationId), note) ? note : undefined;
+	}
+
+	/** 记账点：事实随这一轮一起被受理了 —— 从此它在这条转录里存在，不必再说第二遍。 */
+	commit(conversationId: string, note: TurnContextNote | undefined): void {
+		if (note) this.lastKeys.set(conversationId, note.key);
+	}
+}

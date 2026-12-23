@@ -182,7 +182,7 @@ import { type DiscoveredSkill } from "../skill-discovery.js";
 import type { SchedulerStore } from "../scheduler-tasks.js";
 import type { ClaimStore } from "../claim-store.js";
 import type { ParallelPeerView } from "../claim-files-tool.js";
-import { turnContextNoteOf, type TurnContextNote } from "../core/runtime/contracts/turn-context.js";
+import { TurnContextLedger, type TurnContextNote } from "../core/runtime/contracts/turn-context.js";
 import type {
 	PluginCommandDef,
 	PluginConversationQuery,
@@ -342,7 +342,7 @@ export class UniversalSession implements DispatchSession {
 	 * 不重复拼。ACP 只有「正文」这一种物理落点，所以去重是省 token 与不让历史堆积过期简报的手段；
 	 * 前缀缓存靠的仍是「落进转录」这个事实本身。
 	 */
-	private readonly turnContextKeys = new Map<string, string>();
+	private readonly turnContext = new TurnContextLedger();
 	/** Engine permission requests awaiting a human answer: 审批队列（拒绝/超时/快照投影都归它）。 */
 	private readonly approvals: ApprovalQueue;
 	/** The last browser went away: hold approvals/questions briefly for a reconnect. */
@@ -1958,30 +1958,13 @@ export class UniversalSession implements DispatchSession {
 		this.pageCalls.resolvePhoneCall(id, ok, result, error);
 	}
 
-	/**
-	 * 「这一轮要拼进正文的事实」：包成 `{key,text}` 并按指纹去重（与内核 `TurnRunner` 同口径）。
-	 * 返回 `undefined` = 这一轮没有新事实（同一份内容已经说过）。
-	 */
+	// 每轮事实的「该不该说 / 说过没有」全在单一账本（与内核 `TurnRunner` 同一实现）。
 	private turnContextNoteFor(conversationId: string, text: string | undefined): TurnContextNote | undefined {
-		const note = turnContextNoteOf(text);
-		if (!note) {
-			// 「这一轮没有事实」= 忘掉上次说过什么：并行结束再开始、认领释放再被认领时文案可能
-			// 逐字相同，但那是**新的事实**（与内核 `TurnRunner` 同口径）。
-			this.turnContextKeys.delete(conversationId);
-			return undefined;
-		}
-		// 只判「该不该说」；记账留到 `sendPrompt()` 成功之后（`commitTurnContext`）。
-		return this.turnContextKeys.get(conversationId) === note.key ? undefined : note;
+		return this.turnContext.noteFor(conversationId, text);
 	}
 
-	/**
-	 * 记账点：事实随这一轮的 prompt 真的送到了引擎。
-	 *
-	 * 与解析分开是刻意的：先投递、后记账。`sendPrompt()` 抛错时那一份事实模型一个字都没看到，
-	 * 不能被当成说过了 —— 与内核 `TurnRunner.claimTurnContext` 同一口径。
-	 */
 	private commitTurnContext(conversationId: string, note: TurnContextNote | undefined): void {
-		if (note) this.turnContextKeys.set(conversationId, note.key);
+		this.turnContext.commit(conversationId, note);
 	}
 
 	private toolBridgeHost(): SessionToolBridgeHost {

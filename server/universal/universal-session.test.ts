@@ -18,7 +18,7 @@ const ROOT = resolve(__dirname, "..", "..");
 const MODULE = join(ROOT, "server", "universal", "universal-session.ts");
 
 /** 当前基线（实测值）。只准下调。 */
-const BASELINE = 2707;
+const BASELINE = 2699;
 
 /** 物理行数：与 `wc -l` 一致，末尾换行不算额外一行。 */
 function physicalLines(text: string): number {

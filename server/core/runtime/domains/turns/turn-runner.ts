@@ -10,7 +10,7 @@ import type {
 	TurnStartOptions,
 } from "../../contracts/session.js";
 import type { HostTurnContext } from "../../contracts/host-tools.js";
-import { shouldDeliverTurnContext, turnContextNoteOf } from "../../contracts/turn-context.js";
+import { TurnContextLedger } from "../../contracts/turn-context.js";
 import type { TurnContextNote } from "../../contracts/turn-context.js";
 import type { Conversation } from "../../kernel/conversation/index.js";
 import { lastAssistantError } from "./entries.js";
@@ -80,12 +80,10 @@ export class TurnRunner {
 	private readonly abortedRuns = new Set<string>();
 	private readonly idleWaiters = new Map<string, Array<() => void>>();
 	private readonly activeTools = new Map<string, Set<string>>();
-	/**
-	 * 每条对话上一次投出去的「当前事实」指纹（`contracts/turn-context.ts`）：同 key 不重复投，
-	 * 事实变了才再说一遍。按会话内存记账：会话重开（跟着转录重读）时会重投一次，多花一次
-	 * 缓存写入，换来「换会话 / 换引擎后模型不丢事实」，是刻意的取舍。
-	 */
-	private readonly lastTurnContext = new Map<string, string>();
+	/** 每条对话「当前事实」的记账（`contracts/turn-context.ts` 单源）。按会话内存记账：
+	 * 会话重开（跟着转录重读）时会重投一次，多花一次缓存写入，换来「换会话 / 换引擎后模型
+	 * 不丢事实」，是刻意的取舍。 */
+	private readonly turnContext = new TurnContextLedger();
 
 	constructor(private readonly deps: TurnRunnerDeps) {}
 
@@ -193,7 +191,7 @@ export class TurnRunner {
 		let pendingNote = pending;
 		const consumeNote = (): void => {
 			if (!pendingNote) return;
-			this.claimTurnContext(conv.id, pendingNote);
+			this.turnContext.commit(conv.id, pendingNote);
 			pendingNote = undefined;
 		};
 		try {
@@ -259,27 +257,8 @@ export class TurnRunner {
 			// 事实是锦上添花：算不出来就这一轮不说，别把用户的话挡住。
 			return undefined;
 		}
-		const note = turnContextNoteOf(text);
-		if (!note) {
-			/**
-			 * 「这一轮没有事实」必须**忘掉**上次说过什么：并行结束再开始、认领释放再被认领，
-			 * 文案可能逐字相同（`claimBriefingText` 保证确定性），但那是**新的事实**。
-			 * 留着旧指纹会把第二次发生当「已经说过了」，模型就永远不知道它又在并行。
-			 */
-			this.lastTurnContext.delete(conv.id);
-			return undefined;
-		}
-		// 只判「该不该说」，记账留到这一轮真的被受理之后（见 `claimTurnContext`）。
-		return shouldDeliverTurnContext(this.lastTurnContext.get(conv.id), note) ? note : undefined;
-	}
-
-	/**
-	 * 记账点：事实随这一轮一起被受理了 —— 从此它在这条转录里存在，不必再说第二遍。
-	 * 与解析分开是刻意的：先投递、后记账，中间任何失败都不会让一份没说出口的事实被当成说过了。
-	 */
-	private claimTurnContext(conversationId: string, note: TurnContextNote): TurnContextNote {
-		this.lastTurnContext.set(conversationId, note.key);
-		return note;
+		// 判「该不该说」的口径与记账全在 `TurnContextLedger`（单源）；记账留到这一轮真的被受理之后。
+		return this.turnContext.noteFor(conv.id, text);
 	}
 
 	/**
