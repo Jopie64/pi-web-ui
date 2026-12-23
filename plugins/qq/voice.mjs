@@ -50,6 +50,30 @@ async function ffmpegPcm(executable, input, signal) {
 	});
 }
 
+const MAX_QQ_VOICE_MS = 60000;
+const SAFE_SEGMENT_SECONDS = 58;
+
+/**
+ * 把单声道 s16le PCM 按安全时长（默认 58 秒，留 2 秒余量给 SILK 帧对齐）切成多段，
+ * 保证每段编码后不超过 QQ 平台 60 秒上限。
+ */
+export function slicePcmChunks(pcm, sampleRate, maxSeconds = SAFE_SEGMENT_SECONDS) {
+	const buf = Buffer.isBuffer(pcm) ? pcm : Buffer.from(pcm);
+	if (!buf.length) return [];
+	const rate = Number(sampleRate) > 0 ? Number(sampleRate) : 24000;
+	const bytesPerSample = 2; // s16le mono
+	const maxBytes = Math.max(bytesPerSample, Math.floor(rate * maxSeconds) * bytesPerSample);
+	if (buf.length <= maxBytes) return [buf];
+	const chunks = [];
+	for (let offset = 0; offset < buf.length; offset += maxBytes) {
+		const end = Math.min(buf.length, offset + maxBytes);
+		// 对齐到 2 字节样本边界，避免尾部出现半个采样点。
+		const alignedEnd = end - ((end - offset) % bytesPerSample);
+		if (alignedEnd > offset) chunks.push(buf.subarray(offset, alignedEnd));
+	}
+	return chunks;
+}
+
 export function createQqVoiceRenderer(host) {
 	let codecPromise;
 	let ffmpegPromise;
@@ -57,6 +81,14 @@ export function createQqVoiceRenderer(host) {
 		const mod = await importOnDemand(host, name, spec);
 		if (!mod) throw new Error(`QQ 语音组件 ${spec} 安装失败，请检查网络`);
 		return mod;
+	}
+	async function ensureFfmpeg() {
+		if (!ffmpegPromise)
+			ffmpegPromise = dependency("ffmpeg-static", "ffmpeg-static@5.3.0").catch((error) => {
+				ffmpegPromise = undefined;
+				throw error;
+			});
+		return (await ffmpegPromise).default;
 	}
 	return async (text, config, { signal } = {}) => {
 		const audio = await host.tts.synthesize({
@@ -74,23 +106,42 @@ export function createQqVoiceRenderer(host) {
 			});
 		const codec = await codecPromise;
 		signal?.throwIfAborted();
-		if (codec.isSilk(audio.buffer)) return { buffer: Buffer.from(audio.buffer), fileName: "reply.silk", kind: "voice" };
-		let input = audio.buffer;
+		if (codec.isSilk(audio.buffer)) {
+			return [{ buffer: Buffer.from(audio.buffer), fileName: "reply.silk", kind: "voice" }];
+		}
+
+		let pcm = audio.buffer;
 		let sampleRate = audio.sampleRate || 0;
-		if (audio.format !== "wav" && audio.format !== "pcm") {
-			if (!ffmpegPromise)
-				ffmpegPromise = dependency("ffmpeg-static", "ffmpeg-static@5.3.0").catch((error) => {
-					ffmpegPromise = undefined;
-					throw error;
-				});
-			const ffmpeg = (await ffmpegPromise).default;
+		const isRawPcm = audio.format === "pcm";
+		if (audio.format !== "wav" && !isRawPcm) {
+			const ffmpeg = await ensureFfmpeg();
 			signal?.throwIfAborted();
-			input = await ffmpegPcm(ffmpeg, input, signal);
+			pcm = await ffmpegPcm(ffmpeg, pcm, signal);
+			sampleRate = 24000;
+		} else if (audio.format === "wav") {
+			// 短 WAV 直接编码（免去拉取 ffmpeg）；只有超过 60 秒才转标准 PCM 切片。
+			const encoded = await codec.encode(pcm, sampleRate);
+			signal?.throwIfAborted();
+			if (encoded.data?.length && encoded.duration <= MAX_QQ_VOICE_MS) {
+				return [{ buffer: Buffer.from(encoded.data), fileName: "reply.silk", kind: "voice" }];
+			}
+			const ffmpeg = await ensureFfmpeg();
+			signal?.throwIfAborted();
+			pcm = await ffmpegPcm(ffmpeg, audio.buffer, signal);
 			sampleRate = 24000;
 		}
-		const encoded = await codec.encode(input, sampleRate);
-		signal?.throwIfAborted();
-		if (!encoded.data?.length || encoded.duration > 60000) throw new Error("QQ 语音须为 60 秒内的有效音频");
-		return { buffer: Buffer.from(encoded.data), fileName: "reply.silk", kind: "voice" };
+
+		const segments = [];
+		for (const chunk of slicePcmChunks(pcm, sampleRate)) {
+			signal?.throwIfAborted();
+			const encoded = await codec.encode(chunk, sampleRate);
+			signal?.throwIfAborted();
+			if (!encoded.data?.length || encoded.duration > MAX_QQ_VOICE_MS) {
+				throw new Error("QQ 语音须为 60 秒内的有效音频");
+			}
+			segments.push({ buffer: Buffer.from(encoded.data), fileName: "reply.silk", kind: "voice" });
+		}
+		if (segments.length === 0) throw new Error("QQ 语音须为 60 秒内的有效音频");
+		return segments;
 	};
 }

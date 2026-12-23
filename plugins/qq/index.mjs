@@ -1502,13 +1502,16 @@ export class QqBotBridge {
 		const cfg = { ...this.getConfig() };
 		let sendText = true;
 		if (["voice", "both"].includes(cfg.replyMode) && !target.channelId) {
-			const speech = speechReplyText(text, Math.round(140 * Math.max(0.5, Math.min(2, Number(cfg.voiceRate) || 1))));
+			const speech = speechReplyText(text, Math.round(400 * Math.max(0.5, Math.min(2, Number(cfg.voiceRate) || 1))));
 			if (speech.text && canDeliver()) {
 				try {
-					const media = await this.renderVoice(speech.text, cfg, { signal: this.voiceController.signal });
-					if (!canDeliver()) return false;
-					const msgSeq = this.nextMsgSeq(target);
-					await sendMediaToTarget({ cfg, target: { ...target, msgSeq }, media, canDeliver });
+					const rendered = await this.renderVoice(speech.text, cfg, { signal: this.voiceController.signal });
+					const segments = Array.isArray(rendered) ? rendered : [rendered];
+					for (const media of segments) {
+						if (!canDeliver()) return false;
+						const msgSeq = this.nextMsgSeq(target);
+						await sendMediaToTarget({ cfg, target: { ...target, msgSeq }, media, canDeliver });
+					}
 					if (!canDeliver()) return false;
 					sendText = cfg.replyMode === "both" || speech.truncated;
 					this.status.lastVoiceError = null;
