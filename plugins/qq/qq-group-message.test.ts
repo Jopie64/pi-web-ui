@@ -47,7 +47,7 @@ describe("QQ 群 @ 事件（GROUP_AT_MESSAGE_CREATE）", () => {
 		const { bridge, chat } = makeBridge({ requireMention: true });
 		await bridge.onInboundMessage(groupEvent({ content: "帮我看看" }), "GROUP_AT_MESSAGE_CREATE");
 		expect(chat).toHaveBeenCalledTimes(1);
-		expect(chat.mock.calls[0]?.[0]).toMatchObject({ text: "【小明】帮我看看", title: "研发群" });
+		expect(chat.mock.calls[0]?.[0]).toMatchObject({ text: "【小明 | msg_id:g-msg-1】帮我看看", title: "研发群" });
 	});
 
 	it("eventMentionsBot 认 mentions 数组里的机器人（含 bot:true 与 id 命中）", () => {

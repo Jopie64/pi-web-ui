@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { chunkMarkdownText } from "./markdown-chunks.mjs";
 import { createQrConnector } from "./qr-connect.mjs";
+import { ReplyTargetStore } from "./reply-targets.mjs";
 import { createQqVoiceRenderer, speechReplyText } from "./voice.mjs";
 import {
 	QQ_INBOUND_MAX,
@@ -306,6 +307,10 @@ export class QqBotBridge {
 		this.lastDispatch = null;
 		/** 仅用于本地并发闸 / /abort / /status；跨端关联与结果投递已归宿主 ConversationDeliveryRouter。 */
 		this.pendingRuns = new Map();
+		/** 按会话单元（群/私聊/频道）记录入站 msg_id 目标与本轮是否已通过 qq_reply 主动回复。 */
+		this.replyTargets = new ReplyTargetStore();
+		/** 同一会话单元首次起轮的初始化 Promise（防止群聊并发消息同时新建两条会话）。 */
+		this.activeScopeInits = new Map();
 		/** `/abort` 已自行回执的 runId：随后到达的结果信封不再重复回一条。 */
 		this.suppressedResults = new Set();
 		/**
@@ -1170,9 +1175,13 @@ export class QqBotBridge {
 			attachments.length > 0
 				? await this.collectInboundMedia(attachments, { authorId: sessionPeer, cfg })
 				: { text: "", attachments: [] };
-		// 群聊里一条对话装的是整个群：标题用群名，正文用「【昵称】」标出是谁在说话，
-		// 否则模型分不清几句连着说的是不同的人。
-		const bodyText = speaker ? `【${speaker}】${cleanText}` : cleanText;
+		// 群聊里一条对话装的是整个群：标题用群名，正文标出说话人与 msg_id，
+		// 方便模型在多人群聊中分清发言者并按 msg_id 分别调用 qq_reply。
+		const bodyText = replyTarget.groupOpenid
+			? `${speaker ? `【${speaker}${messageId ? ` | msg_id:${messageId}` : ""}】` : messageId ? `【msg_id:${messageId}】` : ""}${cleanText}`
+			: speaker
+				? `【${speaker}】${cleanText}`
+				: cleanText;
 		const promptText = [bodyText, media.text].filter(Boolean).join("\n\n");
 		if (!promptText) {
 			const promptHint = "👋 您好！我在听，请在 @ 我后面附带具体问题或发送 /help 查看快捷指令。";
@@ -1392,9 +1401,10 @@ export class QqBotBridge {
 		const seq = this.peerSessionSeq.get(authorId) || 0;
 		const scope = this.conversationScope(replyTarget);
 		const accountId = peerAccountId(scope.key);
+		// 记录入站目标（供 qq_reply 按 msg_id 分别回复，或回退到本会话最新消息）。
+		this.replyTargets.record(scope.key, replyTarget);
 		// 占位句柄：真正接回哪条对话靠下面的 `sessionId`（会话文件），重启也认。
 		let conversationId = peerAccountId(scope.key, 0, "qqc");
-		const resumeSessionId = this.convSessionFor(scope.key, cfg);
 		const dispatchKey = `peer:${authorId}:${seq}`;
 		let bindCid = null;
 
@@ -1408,19 +1418,55 @@ export class QqBotBridge {
 			} catch {}
 		}
 
-		if ([...this.pendingRuns.values()].some((run) => run.authorId === authorId) || this.pendingRuns.has(dispatchKey)) {
-			await this.replyMessage(replyTarget, "⏳ 当前会话仍在执行，请等待完成或发送 /abort。").catch(() => {});
+		// 若该会话单元正在初始化，先等首轮建好会话再插队，避免并发消息同时新建两条会话。
+		const inflightInit = this.activeScopeInits.get(scope.key);
+		if (inflightInit) {
+			await inflightInit.catch(() => {});
+		}
+
+		const activeScopeRun = [...this.pendingRuns.values()].find((run) => run.scopeKey === scope.key);
+		if (activeScopeRun) {
+			// 会话仍在生成中：不拒绝、不丢消息，直接以插队（steer）方式喂进同一会话。
+			const resumeSessionId = this.convSessionFor(scope.key, cfg);
+			const workspace = this.resolveWorkspace(authorId, cfg);
+			const model = this.resolveModel(authorId, cfg);
+			const thinkingLevel = this.resolveThinkingLevel(authorId, cfg);
+			const planMode = this.resolvePlanMode(authorId, cfg);
+			const steerKey = `steer:${scope.key}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`;
+			this.recordRecentChat(steerKey, authorId, { userText: cleanText });
+			try {
+				const steerReq = {
+					text: cleanText,
+					accountId,
+					conversationId: activeScopeRun.canonicalId || conversationId,
+					title: scope.title,
+					agentProfile: qqAgentProfileFromConfig(cfg),
+				};
+				if (resumeSessionId) steerReq.sessionId = resumeSessionId;
+				if (attachments.length) steerReq.attachments = attachments;
+				if (workspace) steerReq.cwd = workspace;
+				if (model) steerReq.model = model;
+				if (thinkingLevel) steerReq.thinkingLevel = thinkingLevel;
+				if (planMode) steerReq.planMode = true;
+				await this.host.chat(steerReq);
+			} catch (err) {
+				this.log("warn", `QQBot steer dispatch failed: ${err?.message || err}`);
+			}
 			return;
 		}
+
+		const resumeSessionId = this.convSessionFor(scope.key, cfg);
 		const timeoutSec = Math.max(15, Number(cfg.replyTimeoutSec) || 90);
 
 		const dispatchedRun = {
 			authorId,
+			scopeKey: scope.key,
 			canonicalId: conversationId,
 			replyTarget,
 			startedAt: Date.now(),
 		};
 		this.pendingRuns.set(dispatchKey, dispatchedRun);
+		this.replyTargets.beginRun(scope.key);
 		const ownsDispatch = () =>
 			(this.peerSessionSeq.get(authorId) || 0) === seq && this.pendingRuns.get(dispatchKey) === dispatchedRun;
 
@@ -1468,9 +1514,19 @@ export class QqBotBridge {
 			if (thinkingLevel) chatReq.thinkingLevel = thinkingLevel;
 			if (planMode) chatReq.planMode = true;
 
-			const r = await this.host.chat(chatReq);
+			const chatPromise = this.host.chat(chatReq);
+			this.activeScopeInits.set(scope.key, chatPromise);
+			let r;
+			try {
+				r = await chatPromise;
+			} finally {
+				if (this.activeScopeInits.get(scope.key) === chatPromise) {
+					this.activeScopeInits.delete(scope.key);
+				}
+			}
 			if (!ownsDispatch()) return;
 			this.lastDispatch = { conversationId: r?.conversationId, runId: r?.runId };
+			if (r?.runId) this.replyTargets.attachRunId(scope.key, r.runId);
 			if (r?.conversationId) {
 				this.userActiveConvs.set(authorId, r.conversationId);
 				this.userActiveSeq.set(authorId, seq);
@@ -1993,7 +2049,16 @@ export class QqBotBridge {
 		if (payload.kind === "result") {
 			const pending = this.clearPendingByEnvelope(payload);
 			const rid = String(payload.runId || "");
+			const scopeKey = pending?.scopeKey || this.conversationScope(target || {}).key;
+			const alreadyReplied = this.replyTargets.wasReplied({ scopeKey, runId: rid });
+			this.replyTargets.finishRun({ scopeKey, runId: rid });
 			if (rid && this.suppressedResults.delete(rid)) return;
+			const failed = payload.stopReason === "error" || payload.isError === true;
+			if (alreadyReplied && !failed) {
+				// 本轮已通过 qq_reply 主动分别回复过，不再重复发送兜底全文。
+				this.host?.broadcast?.({ type: "bot_status", status: this.getStatus() });
+				return;
+			}
 			const authorId = pending?.authorId;
 			const cleanText = stripInternalMarkers(payload.text || "");
 			const finalText = this.formatRunReply(cleanText, payload);
@@ -2403,6 +2468,68 @@ export default async function activate(host) {
 				default:
 					throw new Error(`Unknown action: ${action}`);
 			}
+		},
+	});
+
+	host.registerTool?.({
+		name: "qq_reply",
+		description:
+			"Reply to a QQ message in the current QQ chat or group. In group chats, pass reply_to_msg_id (from [speaker | msg_id:xxx]) to reply to a specific user's message. You can call this multiple times in one turn to reply to different people separately, or skip calling it if no reply is needed.",
+		promptSnippet: "reply to specific QQ messages (by msg_id) in the current chat",
+		parameters: {
+			type: "object",
+			properties: {
+				text: {
+					type: "string",
+					description: "Text content to send.",
+				},
+				reply_to_msg_id: {
+					type: "string",
+					description: "Optional inbound msg_id to reply to (defaults to the latest message in the active chat).",
+				},
+				image: {
+					type: "string",
+					description: "Optional image path or http(s) URL.",
+				},
+				file: {
+					type: "string",
+					description: "Optional attachment path or http(s) URL (video/audio/document).",
+				},
+			},
+		},
+		async execute(args) {
+			const entry = botBridge.replyTargets.resolve({ msgId: args?.reply_to_msg_id });
+			if (!entry) throw new Error("No active QQ message target found to reply to.");
+			if (!localConfig.appId || !localConfig.clientSecret) {
+				throw new Error("QQBot AppID or ClientSecret is not configured.");
+			}
+			const text = String(args?.text || "").trim();
+			const mediaSpec = String(args?.image || args?.file || "").trim();
+			if (!text && !mediaSpec) throw new Error("text, image, or file is required.");
+			if (mediaSpec) {
+				const workspace = String(localConfig.workspace || host.cwd || "").trim();
+				const media = resolveMediaSpec(mediaSpec, workspace);
+				const msgSeq = botBridge.nextMsgSeq(entry.target);
+				await sendMediaToTarget({
+					cfg: localConfig,
+					target: { ...entry.target, msgSeq },
+					media,
+					content: text,
+				});
+			} else {
+				for (const chunk of chunkMarkdownText(text, 3000)) {
+					await botBridge.replyMessage(entry.target, chunk);
+				}
+			}
+			botBridge.replyTargets.markReplied(entry.scopeKey);
+			botBridge.status.messagesReplied++;
+			botBridge.status.lastReplyAt = Date.now();
+			host.broadcast?.({ type: "bot_status", status: botBridge.getStatus() });
+			return JSON.stringify({
+				ok: true,
+				repliedTo: entry.target.msgId || null,
+				scope: entry.scopeKey,
+			});
 		},
 	});
 
