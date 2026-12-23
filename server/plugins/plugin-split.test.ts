@@ -15,9 +15,10 @@ const entry = resolve(pluginsRoot, "..", "plugins.ts");
 // 2026-12-22（0.136.0）：会话投递（`ConversationDeliveryRouter`）+ 会话级智能体配置把
 // `PluginNewChatRequest/Result` 等公开类型与宿主契约字段补进插件宿主（+53 行，入口再导出被 prettier 折成 16 行）。
 // 这是真实功能扩容，不是重新堆代码；下次再要动这两个数，先拆再谈。
+// 2026-12-23（0.137.1）：系统决策模型（`host.decision`）补入插件宿主契约（+21 行），同步调整总行上限。
 const ENTRY_MAX = 16;
 const MODULE_MAX = 336;
-const TOTAL_MAX = 3080;
+const TOTAL_MAX = 3101;
 const MIN_MODULES = 19;
 
 const modules = readdirSync(pluginsRoot)
