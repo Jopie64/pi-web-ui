@@ -16,9 +16,17 @@ import {
 	insertTextAtCursor,
 	registerAttachmentRestoreSink,
 	registerAttachmentSink,
-	removeMentionFromComposer,
+	removeTokenFromComposer,
+	renameTokenInComposer,
 } from "../composer-bridge";
-import { appendDraftAttachments, fromDraftAttachments, type DraftAttachment } from "../composer-draft";
+import {
+	attachmentIdentity,
+	appendDraftAttachments,
+	fromDraftAttachments,
+	type DraftAttachment,
+} from "../composer-draft";
+import { attachmentKey } from "../composer-gate";
+import { attachmentToken } from "../composer-tokens";
 import { useT } from "../i18n";
 import { fileToProcessedImage, isRasterImage, type ProcessedImage } from "../image-paste";
 import type { ClientMessage, PromptAttachment } from "../types";
@@ -103,16 +111,35 @@ export function useChatAttachments({
 	chat,
 	send,
 	pushNotice,
+	attachments,
 	setAttachments,
 	nativeCliViewRef,
 }: {
 	chat: ChatState;
 	send: (msg: ClientMessage, context?: AppSendContext) => boolean;
 	pushNotice: (level: Notice["level"], text: string) => void;
+	attachments: PendingAttachment[];
 	setAttachments: Dispatch<SetStateAction<PendingAttachment[]>>;
 	nativeCliViewRef: MutableRefObject<boolean>;
 }) {
 	const t = useT();
+	// 事件回调里要看到最新的附件列表（同一次渲染内发出的多个 compose 靠它去重）
+	const attachmentsRef = useRef(attachments);
+	attachmentsRef.current = attachments;
+
+	/**
+	 * 附件进输入框的同一个动作里插入它的正文 token：token 与 chip 一进一出，永远成对。
+	 * Native CLI 的输入框是终端，不走这套正文，那里由 terminal_cli_paste 自己带过去。
+	 */
+	const insertAttachmentToken = useCallback(
+		(item: PendingAttachment, options?: { dedupe?: boolean }) => {
+			if (nativeCliViewRef.current) return;
+			const token = attachmentToken(item);
+			if (!token) return;
+			insertTextAtCursor(`${token} `, options);
+		},
+		[nativeCliViewRef],
+	);
 
 	const attach = (
 		path: string,
@@ -133,29 +160,15 @@ export function useChatAttachments({
 				? prev
 				: [...prev, { path, name, mode, isDir, ...(lines ? { lines } : {}) }],
 		);
-		const mention = mode === "page" || mode === "canvas" ? name : path;
-		if (!silent && mention && !nativeCliViewRef.current) {
-			insertTextAtCursor(`@${mention} `);
-		}
+		if (!silent) insertAttachmentToken({ path, name, mode });
 	};
 
-	const removeAttachment = (pathOrKey: string) => {
-		let removedName = "";
-		setAttachments((prev) =>
-			prev.filter((a) => {
-				const isHit = a.key
-					? a.key === pathOrKey
-					: a.mode === "conversation"
-						? `conv|${a.conversationId ?? ""}|${a.sessionPath ?? ""}` === pathOrKey
-						: a.path === pathOrKey;
-				if (isHit && !removedName)
-					removedName = a.mode === "page" || a.mode === "conversation" || a.mode === "canvas" ? a.name : a.path;
-				return !isHit;
-			}),
-		);
-		if (removedName) {
-			removeMentionFromComposer(`@${removedName}`);
-		}
+	const removeAttachment = (pathOrKey: string, options?: { keepToken?: boolean }) => {
+		const target = attachmentsRef.current.find((a) => attachmentKey(a) === pathOrKey);
+		setAttachments((prev) => prev.filter((a) => attachmentKey(a) !== pathOrKey));
+		if (!target || options?.keepToken) return;
+		const token = attachmentToken(target);
+		if (token) removeTokenFromComposer(token);
 	};
 
 	const chatUploadMaxMb = useAppField("chatUploadMaxMb");
@@ -210,20 +223,19 @@ export function useChatAttachments({
 				}
 			}
 			const key = `paste-${++pasteImageId.current}`;
-			setAttachments((prev) => [
-				...prev,
-				{
-					path: "",
-					key,
-					name: img.name,
-					imageData: img.data,
-					mimeType: img.mimeType,
-					size: img.size,
-				},
-			]);
+			const item: PendingAttachment = {
+				path: "",
+				key,
+				name: img.name,
+				imageData: img.data,
+				mimeType: img.mimeType,
+				size: img.size,
+			};
+			setAttachments((prev) => [...prev, item]);
+			insertAttachmentToken(item, { dedupe: false });
 			void persistAttachmentBlob(key, { data: img.data, name: img.name, mimeType: img.mimeType });
 		},
-		[chat.state?.model, persistAttachmentBlob, pushNotice, setAttachments, t],
+		[chat.state?.model, insertAttachmentToken, persistAttachmentBlob, pushNotice, setAttachments, t],
 	);
 
 	const addImageFiles = useCallback(
@@ -291,20 +303,19 @@ export function useChatAttachments({
 				});
 			}
 			const key = `upload-${++uploadId.current}`;
-			setAttachments((prev) => [
-				...prev,
-				{
-					path: "",
-					key,
-					name: f.name,
-					fileData: base64,
-					size: f.size,
-					mimeType: f.type || undefined,
-				},
-			]);
+			const item: PendingAttachment = {
+				path: "",
+				key,
+				name: f.name,
+				fileData: base64,
+				size: f.size,
+				mimeType: f.type || undefined,
+			};
+			setAttachments((prev) => [...prev, item]);
+			insertAttachmentToken(item, { dedupe: false });
 			void persistAttachmentBlob(key, { data: base64, name: f.name, mimeType: f.type || undefined });
 		},
-		[MAX_UPLOAD_BYTES, persistAttachmentBlob, pushNotice, setAttachments, t],
+		[MAX_UPLOAD_BYTES, insertAttachmentToken, persistAttachmentBlob, pushNotice, setAttachments, t],
 	);
 
 	const addLocalFiles = useCallback(
@@ -412,6 +423,16 @@ export function useChatAttachments({
 		registerAttachmentSink((items) => {
 			const incoming = items.map((item) => ({ ...item, key: item.key ?? randomUuid() }));
 			setAttachments((prev) => appendDraftAttachments(prev, incoming));
+			// 去重口径与 appendDraftAttachments 一致：被吞掉的重复引用不再多插一个 token
+			const known = new Set(attachmentsRef.current.map(attachmentIdentity));
+			for (const item of incoming) {
+				const identity = attachmentIdentity(item);
+				if (identity !== null) {
+					if (known.has(identity)) continue;
+					known.add(identity);
+				}
+				insertAttachmentToken(item, { dedupe: false });
+			}
 			for (const item of incoming) {
 				if (item.attachmentHash) continue;
 				if (item.imageData)
@@ -421,7 +442,7 @@ export function useChatAttachments({
 			}
 		});
 		return () => registerAttachmentSink(null);
-	}, [persistAttachmentBlob, setAttachments]);
+	}, [insertAttachmentToken, persistAttachmentBlob, setAttachments]);
 
 	// 切会话不再无条件清空附件：草稿（文字+附件）由 `useComposerDraft` 按会话整体恢复/清空。
 	// 这里只登记「整批替换」的口，供草稿恢复调用（与追加用的 attachmentSink 分开）。
@@ -450,6 +471,9 @@ export function useChatAttachments({
 				size: processed.size,
 			};
 			setAttachments((prev) => prev.map((item) => (item === target ? replacement : item)));
+			const from = attachmentToken(target);
+			const to = attachmentToken(replacement);
+			if (from && to && from !== to) renameTokenInComposer(from, to);
 			void persistAttachmentBlob(replacement.key!, {
 				data: processed.data,
 				name: replacement.name,

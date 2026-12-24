@@ -1,0 +1,536 @@
+/*
+ * 会话树（/tree）面板：右侧抽屉（≤720px 退化成底部 sheet）。
+ * 职责：只画 `.session-tree-*` 这一组；层级由 `useOverlayZIndex()` 给，不写死 z-index。
+ * 边界：不碰消息区 / 输入框 / 主对话样式；所有颜色与字号取自现有令牌。
+ * 视觉：Git 轨道图——左侧彩色泳道 + 曲线分叉，分支在分叉点就地展开，图例点一下只看一条分支。
+ */
+
+@import "./session-tree-row.css" layer(base);
+
+.session-tree-backdrop,
+.session-tree-backdrop * {
+	box-sizing: border-box;
+}
+
+/*
+ * 按钮底座：本仓没有全局 `button` 重置（各组件自带），漏写就会吃浏览器的默认灰底凸边。
+ * 用 `:where()` 把权重降到 0：后面同名组件的 `.session-tree-*` 规则（同权、在后）能直接盖掉它。
+ */
+.session-tree-backdrop :where(button) {
+	font: inherit;
+	color: inherit;
+	background: none;
+	border: 0;
+	padding: 0;
+	margin: 0;
+	cursor: pointer;
+	appearance: none;
+}
+
+.session-tree-backdrop {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	justify-content: flex-end;
+	background: rgba(0, 0, 0, 0.32);
+}
+
+.session-tree-drawer {
+	position: relative;
+	/* 宽度可由左缘拖拽调整（--st-width 由面板写入，默认 440）；视口更窄时仍不溢出 */
+	width: min(var(--st-width, 440px), 100%);
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	background: color-mix(in srgb, var(--bg-elev) 90%, transparent);
+	backdrop-filter: blur(24px) saturate(140%);
+	border-left: 1px solid var(--border-soft);
+	box-shadow: -24px 0 60px rgba(0, 0, 0, 0.42);
+	color: var(--text);
+}
+
+/* ── 头部 ── */
+.session-tree-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 14px 12px 8px 16px;
+	flex: none;
+}
+
+.session-tree-head-icon {
+	font-size: 15px;
+	color: var(--text-dim);
+	flex: none;
+}
+
+.session-tree-title {
+	font-size: var(--fs-13);
+	font-weight: 650;
+	letter-spacing: 0.01em;
+	color: var(--text);
+	white-space: nowrap;
+}
+
+.session-tree-meta {
+	font-size: var(--fs-11);
+	color: var(--text-faint);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	flex: 1;
+	min-width: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.session-tree-icon-btn {
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	display: grid;
+	place-items: center;
+	color: var(--text-faint);
+	flex: none;
+	transition:
+		background 0.12s,
+		color 0.12s;
+}
+
+.session-tree-icon-btn:hover {
+	background: var(--glow-05, rgba(255, 255, 255, 0.05));
+	color: var(--text);
+}
+
+/* ── 过滤条 ── */
+.session-tree-filters {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 14px 9px 16px;
+	flex: none;
+}
+
+.session-tree-seg {
+	display: inline-flex;
+	padding: 2px;
+	gap: 2px;
+	border-radius: 9px;
+	background: color-mix(in srgb, var(--bg) 70%, transparent);
+}
+
+.session-tree-seg > button {
+	height: 24px;
+	padding: 0 11px;
+	border-radius: 7px;
+	font-size: var(--fs-11-5);
+	color: var(--text-faint);
+	white-space: nowrap;
+	transition:
+		background 0.15s,
+		color 0.15s;
+}
+
+.session-tree-seg > button:hover {
+	color: var(--text-dim);
+}
+
+.session-tree-seg > button[aria-pressed="true"] {
+	background: var(--bg-elev2);
+	color: var(--text);
+	font-weight: 600;
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+.session-tree-count {
+	margin-left: auto;
+	font-size: var(--fs-11);
+	color: var(--text-faint);
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+/* ── 分支图例：色点 + 名字 + 节点数，点一下只看这条分支 ── */
+.session-tree-legend {
+	display: flex;
+	gap: 6px;
+	padding: 0 14px 10px 16px;
+	overflow-x: auto;
+	flex: none;
+	scrollbar-width: none;
+	/* 右侧渐隐：暗示还有更多分支时仍可横向滚动 */
+	mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
+	-webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
+}
+
+.session-tree-legend::-webkit-scrollbar {
+	display: none;
+}
+
+.session-tree-legend-chip {
+	height: 24px;
+	padding: 0 9px 0 7px;
+	border-radius: 8px;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: var(--fs-11);
+	color: var(--text-dim);
+	white-space: nowrap;
+	flex: none;
+	background: var(--glow-03, rgba(255, 255, 255, 0.03));
+	box-shadow: inset 0 0 0 1px var(--glow-04, rgba(255, 255, 255, 0.04));
+	transition:
+		background 0.12s,
+		color 0.12s,
+		box-shadow 0.12s;
+}
+
+.session-tree-legend-chip > i {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--st-bc);
+	flex: none;
+}
+
+.session-tree-legend-name {
+	max-width: 84px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.session-tree-legend-count {
+	font-size: var(--fs-10);
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.session-tree-legend-chip:hover {
+	color: var(--text);
+	background: var(--glow-05, rgba(255, 255, 255, 0.05));
+}
+
+.session-tree-legend-chip[aria-pressed="true"] {
+	color: var(--text);
+	background: color-mix(in srgb, var(--st-bc) 16%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st-bc) 42%, transparent);
+}
+
+/* ── 空态 / 不支持 ── */
+.session-tree-empty {
+	padding: 48px 24px;
+	text-align: center;
+	color: var(--text-faint);
+	font-size: var(--fs-12);
+	line-height: 1.7;
+}
+
+.session-tree-empty .host-icon {
+	display: block;
+	margin: 0 auto 10px;
+	font-size: 24px;
+	color: var(--border);
+}
+
+.session-tree-empty b {
+	display: block;
+	color: var(--text-dim);
+	font-weight: 600;
+	margin-bottom: 2px;
+}
+
+/* ── 底部动作区 ── */
+.session-tree-foot {
+	flex: none;
+	border-top: 1px solid var(--border-soft);
+	padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+	display: grid;
+	gap: 8px;
+}
+
+.session-tree-sel {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	font-size: var(--fs-11-5);
+	color: var(--text-dim);
+}
+
+.session-tree-sel .session-tree-kind {
+	width: 14px;
+	height: 14px;
+	font-size: 12px;
+}
+
+.session-tree-sel-text {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text);
+}
+
+.session-tree-sel-hint {
+	color: var(--text-faint);
+	white-space: nowrap;
+	flex: none;
+}
+
+.session-tree-sel .session-tree-kind[data-kind="message"][data-role="assistant"] {
+	color: var(--green);
+}
+
+.session-tree-opt {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 6px 4px;
+	border-radius: 8px;
+	cursor: pointer;
+	transition: background 0.12s;
+}
+
+.session-tree-opt:hover {
+	background: var(--glow-04, rgba(255, 255, 255, 0.04));
+}
+
+.session-tree-opt[data-disabled="true"] {
+	opacity: 0.48;
+	cursor: default;
+}
+
+.session-tree-opt input[type="checkbox"] {
+	appearance: none;
+	width: 15px;
+	height: 15px;
+	margin: 1px 0 0;
+	border-radius: 5px;
+	border: 1px solid var(--border);
+	background: var(--bg);
+	flex: none;
+	position: relative;
+	cursor: pointer;
+	transition:
+		background 0.12s,
+		border-color 0.12s;
+}
+
+.session-tree-opt input[type="checkbox"]:checked {
+	background: var(--accent);
+	border-color: var(--accent);
+}
+
+.session-tree-opt input[type="checkbox"]:checked::after {
+	content: "";
+	position: absolute;
+	left: 4px;
+	top: 1px;
+	width: 5px;
+	height: 8px;
+	border: solid var(--accent-contrast);
+	border-width: 0 2px 2px 0;
+	transform: rotate(42deg);
+}
+
+.session-tree-opt input[type="checkbox"]:disabled {
+	cursor: default;
+}
+
+.session-tree-opt-body {
+	display: grid;
+	gap: 2px;
+	min-width: 0;
+}
+
+.session-tree-opt-main {
+	font-size: var(--fs-12);
+	color: var(--text);
+	line-height: 1.35;
+}
+
+.session-tree-opt-sub {
+	font-size: var(--fs-11);
+	color: var(--text-faint);
+	line-height: 1.45;
+}
+
+.session-tree-label-input {
+	width: 100%;
+	height: 32px;
+	padding: 0 10px;
+	border-radius: 8px;
+	background: var(--bg);
+	border: 1px solid var(--border-soft);
+	color: var(--text);
+	font-size: var(--fs-12);
+	outline: none;
+	transition:
+		border-color 0.15s,
+		box-shadow 0.15s;
+}
+
+.session-tree-label-input::placeholder {
+	color: var(--text-faint);
+}
+
+.session-tree-label-input:hover:not(:disabled) {
+	border-color: var(--border);
+}
+
+.session-tree-label-input:focus {
+	border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+	box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.session-tree-label-input:disabled {
+	opacity: 0.5;
+}
+
+/* 总结提示词：缩进对齐上面那行选项的文字（复选框 15 + gap 8 + padding 4） */
+.session-tree-instructions-input {
+	margin-left: 27px;
+	width: calc(100% - 27px);
+	height: 30px;
+}
+
+.session-tree-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	justify-content: flex-end;
+}
+
+.session-tree-btn {
+	height: 32px;
+	padding: 0 14px;
+	border-radius: 9px;
+	font-size: var(--fs-12);
+	font-weight: 600;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--text-dim);
+	transition:
+		background 0.15s,
+		color 0.15s;
+}
+
+.session-tree-btn:hover {
+	background: var(--glow-05, rgba(255, 255, 255, 0.05));
+	color: var(--text);
+}
+
+.session-tree-btn.primary {
+	background: var(--accent);
+	color: var(--accent-contrast);
+}
+
+.session-tree-btn.primary:hover {
+	background: color-mix(in srgb, var(--accent) 88%, white);
+	color: var(--accent-contrast);
+}
+
+.session-tree-btn[disabled] {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+
+.session-tree-btn.primary[disabled]:hover {
+	background: var(--accent);
+}
+
+.session-tree-btn:not(.primary)[disabled]:hover {
+	background: none;
+	color: var(--text-dim);
+}
+
+.session-tree-spinner {
+	width: 13px;
+	height: 13px;
+	border-radius: 50%;
+	border: 2px solid color-mix(in srgb, var(--accent-contrast) 40%, transparent);
+	border-top-color: var(--accent-contrast);
+	animation: session-tree-spin 0.7s linear infinite;
+}
+
+@keyframes session-tree-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+/* ── 左缘拖拽调宽 ── */
+.session-tree-resizer {
+	position: absolute;
+	left: -3px;
+	top: 0;
+	bottom: 0;
+	width: 8px;
+	z-index: 2;
+	cursor: col-resize;
+	touch-action: none;
+	border-radius: 4px;
+}
+
+.session-tree-resizer::after {
+	content: "";
+	position: absolute;
+	left: 3px;
+	top: 12px;
+	bottom: 12px;
+	width: 2px;
+	border-radius: 2px;
+	background: transparent;
+	transition: background 0.15s;
+}
+
+.session-tree-resizer:hover::after,
+.session-tree-resizer:focus-visible::after,
+body.session-tree-resizing .session-tree-resizer::after {
+	background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.session-tree-resizer:focus-visible {
+	outline: none;
+}
+
+body.session-tree-resizing {
+	cursor: col-resize;
+	user-select: none;
+}
+
+/* ── 窄屏：底部 sheet ── */
+@media (max-width: 720px) {
+	.session-tree-backdrop {
+		align-items: flex-end;
+	}
+
+	.session-tree-drawer {
+		width: 100%;
+		height: 86%;
+		border-left: 0;
+		border-top: 1px solid var(--border-soft);
+		border-radius: 16px 16px 0 0;
+	}
+
+	.session-tree-head {
+		padding: 10px 10px 6px 12px;
+	}
+
+	.session-tree-filters,
+	.session-tree-legend {
+		padding-left: 12px;
+		padding-right: 10px;
+	}
+
+	.session-tree-foot {
+		padding: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+	}
+
+	/* 窄屏是底部 sheet（宽度恒 100%），没有可拖的边 */
+	.session-tree-resizer {
+		display: none;
+	}
+}

@@ -36,6 +36,8 @@ export interface SessionRecord {
 	handleId?: string;
 	/** `false` = 纯内存草稿（空白对话 / 一次性子代理），盘上没有。 */
 	persisted: boolean;
+	/** 用户显式创建的临时草稿（不落盘）；普通空白新对话不是临时对话。 */
+	ephemeral?: boolean;
 }
 
 /** 引擎适配器：只回答「盘上有哪些会话」。 */

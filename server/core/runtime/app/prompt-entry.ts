@@ -130,7 +130,16 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		ephemeral = !allowReuse,
 	): Conversation | undefined => {
 		const active = deps.registry.activeConv();
-		if (allowReuse && !botId && active && active.meta.kind === "user" && isBlank(active)) {
+		// 复用空白对话必须同时匹配「临时 / 普通」意图：否则普通新建会接手当前临时草稿，
+		// 开启对话后仍带着临时标记；临时新建也不该复用普通空白对话（老实现不复用）。
+		if (
+			allowReuse &&
+			!botId &&
+			active &&
+			active.meta.kind === "user" &&
+			Boolean(active.ephemeral) === Boolean(ephemeral) &&
+			isBlank(active)
+		) {
 			publishNewChat(true);
 			return active;
 		}

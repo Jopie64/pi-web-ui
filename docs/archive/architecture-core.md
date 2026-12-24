@@ -37,7 +37,7 @@
 
   **两个引擎走同一个闸**：引擎只产内容（`SnapshotProduct` = `light` + `messages` + 内容键），交出去的方式是 `TransportPort.publishSnapshot()`——判定在宿主。pi（`CoreEngine.publishSnapshotTo`）与通用引擎（`SnapshotSinkSet`）都用同一份 `SnapshotSinkSet`，因此 pi 也会发 `snapshot_delta`（流式期只传 `light` 里的 `streamingMessage`，不再每 60ms 重发整个消息窗口）。回归：`tests/unit/snapshot-channel.test.ts`、`tests/unit/core-domain-snapshots.test.ts`（publisher → 真闸 → 帧）、`tests/unit/snapshot-channel-single-source.test.ts`（闸外不许拼帧 / 自持基线 / 自判）。
 
-- **`get_state` 是 per-connection 的握手**：客户端可带 `rev`（`{ type: "get_state", rev }`），命中本连接基线且内容未变 → 不回包，落后则回增量，对不上才回全量（`respondWithSnapshot()`）；不带 `rev` 视为「我没有状态」→ 恒回全量。所以**不要**再在 attach / 切会话 / 回滚路径上写 `flushSnapshot(true)`：新 sink 本来就没有基线，第一帧必然是全量。
+- **`get_state` 是 per-connection 的握手**：客户端可带 `rev`（`{ type: "get_state", rev }`），命中本连接基线且内容未变 → 不回包，落后则回增量，对不上才回全量（`respondWithSnapshot()`）；不带 `rev` 视为「我没有状态」→ 恒回全量。**切会话必须由 `SnapshotPublisher.switchConversation` 标记下一次强制全量**（客户端切走期间可能只持旧缓存/漏帧，同会话“内容未变就 skip”会留陈旧画面）；新 sink 第一帧本来就是全量，不需要在 attach / 回滚路径上额外手写 `flushSnapshot(true)`。
 - **增量快照（协议 v2）**：前端 reducer 按 rev 链合并（`ui.rev === d.baseRev` 才收），缺口触发防抖 `get_state`；背压下 delta 与 snapshot 同样可丢弃，丢包靠 rev 链断裂自愈。**两个引擎都会发 `snapshot_delta`**（pi 的增量是「纯追加」——流式期 `appended` 为空、内容在 `light.streamingMessage` 里）。**测试适配**：等「动作后快照」的测试必须同时接受 snapshot_delta（参照 conv-cwd/vision-bridge 的 rev 链合并写法）；连接后的首个快照恒为全量。
 - **计算也只在生产者做一次**：`messagesOf()` 的缓存判据是「`agent.state.messages` 逐条引用未变」而不是「重算签名再比」（后者对 4000 条会话每帧全表 map + 拼几十 KB 字符串，短路发生在工作量之后）；`withHistoricalCompactions()` 用（叶指针, 条数, 数组引用）挡掉每帧一次的 `getBranch()`；`sessionStats()` 用（`getLeafId`, `getEntryCount`）做 O(1) 失效判据，**不按时间窗**猜（时间窗在「遍历多个会话」的调用形状里必然互相踢掉）。
 - **插件状态推送也不重发相同内容**：`host.broadcast()` 在宿主侧按连接记指纹，内容相同的 `plugin_data` 直接跳过（新连接没有记录，首次一定拿得到）。

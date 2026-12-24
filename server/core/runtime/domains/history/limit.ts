@@ -5,7 +5,11 @@ import { normalizePathKey } from "../../projects-schema.js";
  * 前端 `list_sessions.limit` 让服务端少扫少建摘要；`hasMore` 由帧出口据「扫到的总数 vs 返回条数」判。
  */
 export const SESSION_LIST_MIN = 20;
-export const SESSION_LIST_DEFAULT = 200;
+/**
+ * 没被前端指定过条数时的默认分页：与前端首屏 `SESSION_LIST_FIRST_PAGE` 对齐。
+ * 取 200 会让连接首推无谓地扫 200 份完整转录（含大文件），把左侧列表和导航拖成秒级。
+ */
+export const SESSION_LIST_DEFAULT = SESSION_LIST_MIN;
 export const SESSION_LIST_MAX = 5000;
 
 /**

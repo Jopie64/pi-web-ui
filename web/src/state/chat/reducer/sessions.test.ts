@@ -69,6 +69,29 @@ describe("reduceSessions · session_rows（一条会话一行）", () => {
 		expect(second.sessionRows![key].hasMore).toBeUndefined();
 	});
 
+	it("缓存乐观切换期间，迟到的旧 activeId 不会把活动对话回退", () => {
+		const cached = {
+			...stateOf(),
+			stateFromCache: true,
+			activeConversationId: "b",
+			state: { conversationId: "b" } as any,
+		};
+		const stale = reduceSessions(cached, {
+			type: "session_rows",
+			project: "/proj/a",
+			rows: [row("a"), row("b")],
+			activeId: "a",
+		})!;
+		expect(stale.activeConversationId).toBe("b");
+		const confirmed = reduceSessions(stale, {
+			type: "session_rows",
+			project: "/proj/a",
+			rows: [row("a"), row("b")],
+			activeId: "b",
+		})!;
+		expect(confirmed.activeConversationId).toBe("b");
+	});
+
 	it("乐观删会话 / 删项目同步摘掉行帧里的行，不留幽灵行", () => {
 		const withRows = reduceSessions(stateOf(), {
 			type: "session_rows",

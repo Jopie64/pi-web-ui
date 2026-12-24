@@ -14,6 +14,7 @@ import { recordModelUsage } from "../../model-usage";
 import { pushPromptHistory } from "../../prompt-history";
 import { hasActiveQuestionSubmit, submitActiveQuestionFromComposer } from "../../question-composer-bridge";
 import { expandTemplateCommand } from "../../template-commands";
+import { openSessionTree } from "../session-tree/session-tree-store";
 import type { GoalStatus } from "../../types";
 import type { ComposerAttachmentItem } from "./ComposerAttachmentChips";
 
@@ -323,6 +324,14 @@ export function useComposerSubmit({
 			clearDraftAfterConsume();
 			taRef.current?.focus();
 			void copyLastAssistant();
+			return;
+		}
+		if (trimmed === "/tree") {
+			submittedInRenderRef.current = true;
+			setText("");
+			clearDraftAfterConsume();
+			taRef.current?.focus();
+			openSessionTree(conversationId);
 			return;
 		}
 		if (botDraftMode) {

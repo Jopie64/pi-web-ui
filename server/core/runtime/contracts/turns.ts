@@ -14,6 +14,14 @@ export interface TurnEntry {
 	/** 只在 `type === "context_edit"` 上有意义：被编辑的条目 / 替换内容（`null` = 从上下文里摘掉）。 */
 	targetId?: string;
 	replacement?: unknown;
+	/** `compaction` / `branch_summary` 的摘要正文（树预览读它）。 */
+	summary?: string;
+	/** `custom_message` 的正文（顶层 `content`，不在 `message` 里）。 */
+	content?: unknown;
+	/** `label` 条目的目标文本（`undefined` = 清除）；树的节点标签从它推。 */
+	label?: string;
+	/** 条目写入时刻（epoch ms）；没有可用时间时缺省。 */
+	timestamp?: number;
 }
 
 /** 条目里的消息：够判定角色 / 工具调用 / 预览即可，不搬 SDK 的 `Message` 联合。 */
@@ -37,6 +45,21 @@ export interface TurnCustomMessage {
 	content: unknown;
 	display: boolean;
 	details?: unknown;
+}
+
+/** 会话树跳转选项（与 SDK `navigateTree` 的同名参数一一对应；只开本产品用得到的两项）。 */
+export interface TurnNavigateOptions {
+	summarize?: boolean;
+	/** 追加在默认总结提示词后的自定义要求（与 SDK `navigateTree({ customInstructions })` 同名同义）。 */
+	customInstructions?: string;
+	label?: string;
+}
+
+/** 会话树跳转结果：`cancelled` / `aborted` 都不算成功；`editorText` 只在目标要回填编辑器时出现。 */
+export interface TurnNavigateResult {
+	cancelled: boolean;
+	aborted?: boolean;
+	editorText?: string;
 }
 
 /**
@@ -64,6 +87,16 @@ export interface MessageEditSession extends Omit<TurnCapableSession, "dispose" |
 	agentMessages(): readonly TurnAgentMessage[];
 	/** 当前分支（压缩感知）的条目；已删除的条目仍在，由 `undeletedContextEntries()` 过滤。 */
 	contextEntries(): readonly TurnEntry[];
+	/**
+	 * 整份转录的**原始条目**（`SessionManager.getEntries()`，不是压缩感知的上下文）：
+	 * 会话树读它——压缩前的历史与已放弃的分支都在。缺省 = 引擎不提供条目树。
+	 */
+	allEntries?(): readonly TurnEntry[];
+	/**
+	 * 会话树跳转（`AgentSession.navigateTree()` 的直通）：在飞校验、分支总结、改叶、label、
+	 * 上下文重算全在 SDK 里；本域只负责回执与失败后的叶指针复位。
+	 */
+	navigateTree?(targetId: string, options?: TurnNavigateOptions): Promise<TurnNavigateResult>;
 	/** 根 → 叶的完整路径（丢弃分支时要看「基准之后还有哪些 toolCall」）。 */
 	branchEntries(): readonly TurnEntry[];
 	entry(id: string): TurnEntry | undefined;

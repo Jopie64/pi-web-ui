@@ -70,6 +70,7 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 			...(record.address ? { address: record.address } : {}),
 			...(record.handleId ? { handleId: record.handleId } : {}),
 			persisted: record.persisted,
+			...(record.ephemeral ? { ephemeral: true } : {}),
 			resident: input.residency.has(record.key),
 			activity,
 			...(lineage ? { lineage } : {}),

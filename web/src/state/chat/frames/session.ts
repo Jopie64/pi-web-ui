@@ -20,6 +20,7 @@ import { earlierPageNeedsResync } from "../../../history-window";
 import { isMobileRuntime } from "../../../mobile-runtime";
 import { handleNativeCliEvent } from "../../../native-cli-events";
 import { resolveNewChatResult } from "../../../new-chat-request";
+import { receiveSessionTree } from "../../../features/session-tree/session-tree-store";
 import { settleIntent } from "../../../pending-workspace";
 import { resendUnconfirmedAnswers, resetUnconfirmedAnswers } from "../../../question-answer-relay";
 import type { ClientMessage } from "../../../types";
@@ -210,6 +211,10 @@ export const sessionFrames: FrameHandlerMap = {
 	},
 	compacted_messages_result: (ctx, msg) => {
 		receiveCompactedMessages(msg);
+	},
+	// 会话树（`/tree`）：帧只进 feature store，不进主 reducer。
+	session_tree: (_ctx, msg) => {
+		receiveSessionTree(msg);
 	},
 	heartbeat: (ctx, msg) => {
 		const { dispatch } = ctx;

@@ -69,6 +69,7 @@ import type {
 	UiToolPromptOverride,
 	UpdateItemKind,
 } from "./protocol.js";
+import type { SessionTreeNavigateResult, SessionTreeView } from "./protocol-session-tree.js";
 
 export type ServerMessage =
 	| { type: "new_chat_result"; requestId: string; conversationId?: string; ok: boolean }
@@ -284,6 +285,9 @@ export type ServerMessage =
 	| { type: "commands"; commands: CommandDef[]; path: string }
 	| { type: "slash_commands"; commands: SlashCommandInfo[] }
 	| { type: "notice"; level: "info" | "warning" | "error"; text: string; textEn?: string }
+	/** 会话树（`/tree`）：`get_session_tree` 与 `navigate_session_tree` 的共用回复。
+	 *  `result` 只在回复导航时出现；`ok:true` 才代表叶指针真的动了（界面据此关面板）。 */
+	| { type: "session_tree"; view: SessionTreeView; result?: SessionTreeNavigateResult }
 	/** 压缩期间用户发的文本已进投递队列（issues/929）：客户端据此让乐观回显气泡不再
 	 *  按 TTL 过期，而是等真正的 user 消息进快照时才对账收掉。 */
 	| { type: "prompt_queued"; conversationId: string; text: string; clientId?: string }

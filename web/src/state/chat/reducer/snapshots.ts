@@ -7,6 +7,36 @@ import { pruneLiveOutputs, pruneToolStatuses } from "./helpers";
 
 const MAX_CACHED_STATES = 8;
 
+function normNav(value: string | undefined): string {
+	return (value ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
+function sameNavIdentity(target: string, candidate: string | undefined): boolean {
+	if (!target || !candidate) return false;
+	return target === candidate || candidate.includes(target) || target.includes(candidate);
+}
+
+/**
+ * 正在切会话时，只允许目标对话的快照落地：服务端队列里旧切换的完成帧可以迟到，
+ * 但它不能把用户刚选的新目标盖回去（只回填缓存，等目标帧）。
+ */
+function snapshotMatchesPendingNav(
+	transition: ChatState["transition"],
+	incoming: UiState,
+	currentId: string | undefined,
+): boolean {
+	if (!transition || (transition.kind !== "session" && transition.kind !== "conversation")) return true;
+	const incomingId = normNav(incoming.conversationId);
+	// 当前对话自己的刷新帧仍然落地（切换失败时不能把原对话冻住）；只拦其它非目标对话的旧帧。
+	if (currentId && incomingId === normNav(currentId)) return true;
+	const target = normNav(transition.target);
+	if (!target) return true;
+	if (transition.kind === "conversation") return incomingId === target;
+	return [incoming.sessionId, incoming.sessionFile, incoming.conversationId].some((value) =>
+		sameNavIdentity(target, normNav(value)),
+	);
+}
+
 function upsertCachedState(
 	prevCache: Record<string, UiState> | undefined,
 	prevOrder: string[] | undefined,
@@ -107,6 +137,10 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 		case "engines_status":
 			return { ...state, engines: action.engines };
 		case "snapshot": {
+			if (!snapshotMatchesPendingNav(state.transition, action.state, state.state?.conversationId)) {
+				const cached = upsertCachedState(state.cachedStates, state.cachedStateOrder, action.state);
+				return { ...state, ...cached };
+			}
 			const prevConvId = state.state?.conversationId;
 			const normPath = (s?: string) => (s ?? "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 			let nextTransition = state.transition;

@@ -47,7 +47,8 @@ export interface ChatInputProps {
 	modelsLoading: boolean;
 	/** 待发附件：与 chips 渲染共用同一份形状（`ComposerAttachmentItem` 是唯一事实源）。 */
 	attachments: ComposerAttachmentItem[];
-	onRemoveAttachment: (path: string) => void;
+	/** 删附件；默认连着正文里的 token 一起删，`keepToken` 用于正文已由调用方删掉的场景。 */
+	onRemoveAttachment: (path: string, options?: { keepToken?: boolean }) => void;
 	/** 进行中的上传（图片解码 / 文件读盘）：由附件行原地显示，禁另起一行（见 `ComposerAttachmentChips`）。 */
 	pendingUploads?: import("./ComposerAttachmentChips").ComposerPendingUpload[];
 	onAnnotateImage?: (attachment: ComposerAttachmentItem, dataUrl: string) => void | Promise<void>;

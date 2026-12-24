@@ -62,7 +62,8 @@ export interface DraftAttachment {
 	key?: string;
 }
 
-function attachmentIdentity(a: DraftAttachment): string | null {
+/** 附件身份：追加去重（`appendDraftAttachments`）与 token 配对计数共用同一口径。 */
+export function attachmentIdentity(a: DraftAttachment): string | null {
 	if (a.mode === "quote" && a.quote) {
 		return `quote:${JSON.stringify([a.quote.sessionId ?? "", a.quote.messageId, a.quote.role, a.quote.text])}`;
 	}

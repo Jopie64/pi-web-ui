@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ServerMessage } from "../../shared/protocol.js";
+import { normalizePathKey } from "../core/runtime/projects-schema.js";
 import { emitUniversalShadowSessionRows } from "./session-rows.js";
 import type { SessionListHost } from "./session-list.js";
 import type { UniversalConversation } from "./universal-types.js";
@@ -22,6 +23,7 @@ interface HostOptions {
 	memory?: UniversalConversation[];
 	crossProject?: UniversalConversation[];
 	streaming?: string[];
+	pending?: string[];
 	elsewhere?: Array<{ owner: string; convId?: string }>;
 	activeId?: string;
 	questions?: Array<{ conversationId: string; id: string; questions: Array<{ question?: string }> }>;
@@ -37,6 +39,7 @@ function hostOf(options: HostOptions): { host: SessionListHost; sent: ServerMess
 		conversations: () => memory,
 		questions: () => options.questions ?? [],
 		isStreaming: (c: UniversalConversation) => (options.streaming ?? []).includes(c.id),
+		isPending: (c: UniversalConversation) => (options.pending ?? []).includes(c.id),
 		lang: () => "zh",
 		sessionListLimits: () => limits,
 		listSubagentConversationsAcrossProjects: () => options.crossProject ?? [],
@@ -92,6 +95,29 @@ describe("通用引擎影子会话行（P1b-1 常发）", () => {
 		expect(parent.lineage?.childCount).toBe(1);
 	});
 
+	it("显式临时草稿带 ephemeral；普通未落盘草稿不带；pending 进 activity；内存覆盖盘上旧标题", () => {
+		const { host, sent } = hostOf({
+			disk: [conv("a", { title: "旧标题", updatedAt: 100 })],
+			memory: [
+				conv("a", { title: "新标题", updatedAt: 500, messages: [{ role: "user", content: [] } as any] }),
+				conv("normal", { messages: [] }),
+				conv("eph", { messages: [], isEphemeral: true }),
+			],
+			pending: ["a"],
+		});
+		emitUniversalShadowSessionRows(host, "codex");
+		const rows = rowsOf(sent).rows;
+		const a = rows.find((r) => r.key.id === "a")!;
+		expect(a.title).toBe("新标题");
+		expect(a.persisted).toBe(true);
+		expect(a.ephemeral).toBeUndefined();
+		expect(a.activity).toEqual({ pending: true });
+		const normal = rows.find((r) => r.key.id === "normal")!;
+		expect(normal.persisted).toBe(false);
+		expect(normal.ephemeral).toBeUndefined();
+		expect(rows.find((r) => r.key.id === "eph")?.ephemeral).toBe(true);
+	});
+
 	it("跨引擎子代理（父是 pi 会话）也带进本项目，不消失", () => {
 		const { host, sent } = hostOf({
 			disk: [conv("a")],
@@ -135,6 +161,7 @@ describe("通用引擎影子会话行（P1b-1 常发）", () => {
 			disk: [conv("a", { updatedAt: 300 }), conv("b", { updatedAt: 200 }), conv("c", { updatedAt: 100 })],
 		});
 		limits.set(PROJECT.toLowerCase(), 2);
+		limits.set(normalizePathKey(PROJECT), 2);
 		emitUniversalShadowSessionRows(host, "codex");
 		expect(rowsOf(sent).rows.map((r) => r.key.id)).toEqual(["a", "b"]);
 	});

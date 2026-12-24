@@ -11,12 +11,7 @@ import {
 } from "../composer-draft";
 import { HostIcon } from "../host-icon";
 import { SlashHelpModal } from "./SlashHelpModal";
-import {
-	registerDraftSink,
-	registerFocusSink,
-	registerInsertSink,
-	registerRemoveMentionSink,
-} from "../composer-bridge";
+import { registerDraftSink, registerFocusSink, registerInsertSink } from "../composer-bridge";
 import {
 	getActiveQuestionSubmitSnapshot,
 	subscribeActiveQuestionSubmit,
@@ -33,7 +28,6 @@ import { fromDraftAttachments, toDraftAttachments, type DraftAttachmentRef } fro
 import { restoreComposerAttachments } from "../composer-bridge";
 import { detectTouchFirstDevice } from "../touch-device";
 import { resolveEnterAction, useEffectiveSendKey } from "../composer-keys";
-import { resolveBackspaceMention } from "../chat-input-backspace";
 import { resolveProjectDisplayName } from "../title-settings";
 import { copyTextToClipboard } from "../use-copy-feedback";
 import { useImeCompositionGuard } from "../use-ime-composition-guard";
@@ -64,6 +58,7 @@ import { useComposerGhost } from "../features/composer/use-composer-ghost";
 import { ComposerTextArea } from "../features/composer/ComposerTextArea";
 import { ComposerModeChips } from "../features/composer/ComposerModeChips";
 import { useComposerMenus } from "../features/composer/use-composer-menus";
+import { useComposerAttachmentTokens } from "../features/composer/use-composer-attachment-tokens";
 import {
 	COMPOSER_H_KEY,
 	COMPOSER_MIN_H,
@@ -168,7 +163,8 @@ export const ChatInput = memo(function ChatInput({
 	const { openPicker, templates } = useTemplates();
 	const commandTemplates = availableTemplateCommands(templates, slashCommands);
 	const allSlashCommands: SlashCommandInfo[] = [
-		...slashCommands,
+		// `/tree` 是转录条目树导航：能力位不为真（通用引擎）就不进菜单，避免点了只能看到空态。
+		...slashCommands.filter((c) => c.name !== "tree" || capabilities.treeFork === true),
 		...commandTemplates.map((tpl) => ({
 			name: normalizeTemplateCommand(tpl.command ?? ""),
 			description: tpl.desc || tpl.title,
@@ -289,6 +285,16 @@ export const ChatInput = memo(function ChatInput({
 	});
 	clearMenuRef.current = () => setMenu(null);
 	refreshMenusRef.current = refreshMenus;
+	// 附件 token 的按键与 sink 接线（退格整块删、chip ✕ 删正文、标注改名）：规则在 composer-tokens
+	const { tryDeleteToken, dropAttachmentsRemovedByEdit } = useComposerAttachmentTokens({
+		attachments,
+		text,
+		setText,
+		taRef,
+		menuTextRef,
+		noteComposerEdit,
+		onRemoveAttachment,
+	});
 
 	const ghost = useComposerGhost({
 		enabled: composerCompleteEnabled && !groupDevices,
@@ -369,11 +375,15 @@ export const ChatInput = memo(function ChatInput({
 
 	const textRef = useRef("");
 	textRef.current = text;
+	// 一次粘贴多个文件时，后一个 token 的插入发生在 DOM 光标跟上之前：用待定光标续接，
+	// 否则第二个 token 会插到第一个前面，顺序反过来。
+	const pendingInsertCursorRef = useRef<{ seq: number; pos: number } | null>(null);
 	useEffect(() => {
 		if (groupDevices) return;
-		registerInsertSink((textToInsert) => {
-			// 只有 @ 提及才去重：同一条引用（浏览器标签页 / 终端选段）插第二次也是用户要的
-			if (shouldSkipInsertion(textRef.current, textToInsert)) return;
+		registerInsertSink((textToInsert, options) => {
+			// 只有 @ 提及才去重：同一条引用（浏览器标签页 / 终端选段）插第二次也是用户要的；
+			// 附件 token 自带配对计数（同名附件合法），也必须照插。
+			if (options?.dedupe !== false && shouldSkipInsertion(textRef.current, textToInsert)) return;
 			const ta = taRef.current;
 			const current = textRef.current;
 			// 正文源只有 ref：插完必须把三份镜像一起写，否则「草稿恢复」看到 textMirrorRef 还是空的，
@@ -390,54 +400,26 @@ export const ChatInput = memo(function ChatInput({
 				commitInsertion(current + (current && !current.endsWith(" ") ? " " : "") + textToInsert);
 				return;
 			}
-			const start = ta.selectionStart ?? current.length;
-			const end = ta.selectionEnd ?? current.length;
+			const pending = pendingInsertCursorRef.current;
+			const start = pending ? pending.pos : (ta.selectionStart ?? current.length);
+			const end = pending ? pending.pos : (ta.selectionEnd ?? current.length);
 			const needsPrefixSpace = start > 0 && !/[\s([{]$/.test(current.slice(0, start));
 			const prefix = needsPrefixSpace ? " " : "";
 			const insert = prefix + textToInsert;
 			const next = current.slice(0, start) + insert + current.slice(end);
 			commitInsertion(next);
 			const newCursor = start + insert.length;
+			const seq = (pending?.seq ?? 0) + 1;
+			pendingInsertCursorRef.current = { seq, pos: newCursor };
 			requestAnimationFrame(() => {
+				// 这一帧里又插了新的：光标交给最后那一次，不回头。
+				if (pendingInsertCursorRef.current?.seq !== seq) return;
+				pendingInsertCursorRef.current = null;
 				ta.focus();
 				ta.selectionStart = ta.selectionEnd = newCursor;
 			});
 		});
 		return () => registerInsertSink(null);
-	}, []);
-
-	useEffect(() => {
-		if (groupDevices) return;
-		registerRemoveMentionSink((mention) => {
-			setText((prev) => {
-				const special = new Set([
-					".",
-					"*",
-					"+",
-					"?",
-					"^",
-					"$",
-					"{",
-					"}",
-					"(",
-					")",
-					"|",
-					"[",
-					"]",
-					String.fromCharCode(92),
-				]);
-				const escaped = mention
-					.split("")
-					.map((ch) => (special.has(ch) ? String.fromCharCode(92) + ch : ch))
-					.join("");
-				const regex = new RegExp("(^|\\s)" + escaped + "(?:\\s|$)", "g");
-				let next = prev.replace(regex, (m, p) => (p === " " ? " " : ""));
-				next = next.replace(/ {2,}/g, " ").trim();
-				menuTextRef.current = next;
-				return next;
-			});
-		});
-		return () => registerRemoveMentionSink(null);
 	}, []);
 
 	useEffect(() => {
@@ -512,6 +494,8 @@ export const ChatInput = memo(function ChatInput({
 	);
 	const handleTextChange = (value: string, cursor: number | null) => {
 		historyIndexRef.current = -1;
+		// 选区删除 / 剪切会把 token 整段带走：附件必须在同一次编辑里跟上
+		dropAttachmentsRemovedByEdit(textRef.current, value);
 		setText(value);
 		refreshMenus(value, cursor);
 		noteComposerEdit(value);
@@ -727,34 +711,7 @@ export const ChatInput = memo(function ChatInput({
 				}
 			}
 		}
-		if (e.key === "Backspace" && !e.ctrlKey && !e.metaKey && !e.altKey) {
-			const ta = taRef.current;
-			if (ta && ta.selectionStart === ta.selectionEnd && ta.selectionStart > 0) {
-				const pos = ta.selectionStart;
-				const before = text.slice(0, pos);
-				const res = resolveBackspaceMention(before, pos, attachments);
-				if (res && res.tokenStart >= 0 && res.tokenStart < pos) {
-					e.preventDefault();
-					const tokenStart = res.tokenStart;
-					const nextText = text.slice(0, tokenStart) + text.slice(pos);
-					menuTextRef.current = nextText;
-					setText(nextText);
-					requestAnimationFrame(() => {
-						if (taRef.current) {
-							taRef.current.selectionStart = taRef.current.selectionEnd = tokenStart;
-						}
-					});
-					const hit = res.attachment;
-					if (hit) {
-						onRemoveAttachment(
-							hit.key ??
-								(hit.mode === "conversation" ? `conv|${hit.conversationId ?? ""}|${hit.sessionPath ?? ""}` : hit.path),
-						);
-					}
-					return;
-				}
-			}
-		}
+		if (tryDeleteToken(e)) return;
 		// Global prompt history cycling (issue #68): Up = older, Down = newer.
 		if (!groupDevices && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
 			if (e.ctrlKey || e.metaKey || e.altKey) return;

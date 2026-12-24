@@ -8,6 +8,18 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 		// 行帧同时带跨端运行列表（`elsewhere`）与活动对话 id（旧 `conversations` 帧已退场）。
 		case "session_rows": {
 			const projectKey = normalizeSessionPathKey(action.project) || action.project;
+			// 缓存切换的乐观 activeId 先站稳：切走瞬间迟到的旧行帧不能把当前对话拽回旧值，
+			// 直到服务端快照（stateFromCache=false）或目标会话的行帧确认。
+			const optimistic =
+				state.stateFromCache && state.state && state.activeConversationId === state.state.conversationId
+					? state.activeConversationId
+					: undefined;
+			const nextActive =
+				action.activeId === undefined
+					? state.activeConversationId
+					: optimistic && action.activeId !== optimistic
+						? state.activeConversationId
+						: action.activeId;
 			return {
 				...state,
 				sessionRows: {
@@ -15,7 +27,7 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 					[projectKey]: { rows: action.rows, ...(action.hasMore ? { hasMore: true } : {}) },
 				},
 				...(action.elsewhere !== undefined ? { elsewhere: action.elsewhere } : {}),
-				...(action.activeId !== undefined ? { activeConversationId: action.activeId } : {}),
+				...(action.activeId !== undefined ? { activeConversationId: nextActive } : {}),
 			};
 		}
 		case "optimistic_delete_session": {

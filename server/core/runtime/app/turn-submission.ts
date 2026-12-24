@@ -105,7 +105,11 @@ export class TurnSubmission {
 					this.interrupting.delete(conv.id);
 				}
 			}
-			recorder = createQueueDispositionRecorder(conv, kind, turn, () => this.request());
+			recorder = createQueueDispositionRecorder(conv, kind, turn, () => {
+				// 排队 / 收尾态变化也要推会话行（侧栏「运行」脉冲不能等下一次快照或点击）。
+				this.options.pushConversations();
+				this.request();
+			});
 			await this.options.turns.start(conv, opened.session, turn, {
 				deliverAs: kind,
 				onDisposition: recorder.onDisposition,
@@ -156,6 +160,7 @@ export class TurnSubmission {
 		const conv = conversationId ? this.options.registry.get(conversationId) : this.options.registry.activeConv();
 		if (!conv) throw new Error("Queue conversation is no longer available");
 		if (!conv.queues.remove(kind, { id, text, index })) return;
+		this.options.pushConversations();
 		const opened = this.options.sessions?.get(conv.id);
 		if (!opened?.session.clearQueue) {
 			this.request();

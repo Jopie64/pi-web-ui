@@ -7,7 +7,7 @@ import { useT } from "../../../i18n";
 import { openQuickAsk, type QuickAskReferenceSource } from "../../../quick-ask";
 import { buildSessionDeepLink, extractSessionIdFromPath } from "../../../session-url";
 import type { ConversationSummary, ElsewhereRunning, SessionRow, SessionSummary } from "../../../types";
-import { rowAddress, rowId, rowIsSubagent, rowIsSubagentChild, rowParentId } from "../session-row-view";
+import { rowAddress, rowId, rowIsEphemeral, rowIsSubagent, rowIsSubagentChild, rowParentId } from "../session-row-view";
 import type { UiSlotEntry } from "../../../ui-slots";
 import { UiEntryMenuAnchor } from "../../../ui-entry-menu";
 import { isEditableTarget, type SessionMenuTarget } from "../model";
@@ -136,9 +136,10 @@ export function useSessionMenu({
 				if (entry.id === "host:conv-persist") {
 					if (!scopeId) return { ...entry, hidden: true };
 					const targetConv = conversations.find((c) => rowId(c) === scopeId);
-					const canPersist = Boolean(targetConv && (rowIsSubagent(targetConv) || !targetConv.persisted));
+					const ephemeral = Boolean(targetConv && rowIsEphemeral(targetConv));
+					const canPersist = Boolean(targetConv && (rowIsSubagent(targetConv) || ephemeral));
 					if (!canPersist) return { ...entry, hidden: true };
-					return targetConv && !targetConv.persisted ? { ...entry, label: t("saveEphemeral") } : entry;
+					return ephemeral ? { ...entry, label: t("saveEphemeral") } : entry;
 				}
 				if (entry.id === "host:conv-copy-id") return takeId ? entry : { ...entry, hidden: true };
 				if (entry.id === "host:conv-copy-path") {

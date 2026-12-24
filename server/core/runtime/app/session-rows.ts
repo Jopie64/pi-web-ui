@@ -1,12 +1,9 @@
 /**
- * pi 引擎的**会话行**（P0/P1a）：用新的 `SessionIndex` / `ResidencyRegistry` / `LineageIndex` /
- * `SessionFrame` 把同一批会话投影成 `SessionRow[]`，作为 `session_rows`（`shadow: true`）并行发出。
+ * pi 引擎的会话行投影（`session_rows` 的唯一出帧口）。
  *
- * 设计稿 `design/2026-12-22-session-row-unification.md` §5：只加不改 —— 前端暂不渲染这一帧
- * （P1a 只把它存进 `sessionRows`）。与旧双帧并行发出。
- *
- * pi 的身份：**会话 uuid**（`HistoryEntry.id` = 转录文件名里的 uuid）；内存对话没有转录时退回对话 id
- * （`c-N`）。父子边来自转录里的 `keel/subagent-link`（`subagentParentSessionId` / 文件名推导）。
+ * 盘上条目给目录身份与分页，内存事实（`ConversationFrameFact`）是**同一批会话的实时真相**：
+ * 标题、条数、编辑时间、驻留句柄、临时草稿标记与运行态都以事实覆盖盘上缓存——
+ * 否则自动标题 / 首轮状态只能等下一次扫盘，侧栏会出现「不点开不更新」与未落盘就显示临时对话。
  */
 import type { TransportPort } from "../contracts/ports.js";
 import type { ElsewhereRunning } from "../../../../shared/protocol.js";
@@ -52,55 +49,58 @@ function entryParent(entry: HistoryEntry): string | undefined {
 	return entry.subagentParentSessionId ?? piSessionIdFromFile(entry.subagentParentSessionFile);
 }
 
-/** 把 pi 的一批会话投影成影子行并发出去（`shadow: true`）。 */
+/** 把 pi 的一批会话投影成行并发出去。 */
 export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 	if (input.transport.isClosed()) return;
 	const engine = "pi" as const;
 	const keyOf = (id: string): SessionKey => sessionKeyOf(engine, id);
 	const project = input.cwd;
+	const normId = (id: string): string => id.trim().toLowerCase();
 
 	// 驻留句柄：对话 id（`c-N`）→ 会话 id；命中盘上条目时把句柄挂到那一行（过渡字段，P2 删）。
 	const handleBySessionId = new Map<string, string>();
-	for (const fact of input.facts) handleBySessionId.set(piSessionIdOfFact(fact), fact.id);
+	for (const fact of input.facts) handleBySessionId.set(normId(piSessionIdOfFact(fact)), fact.id);
 
 	const factBySessionId = new Map<string, ConversationFrameFact>();
-	for (const fact of input.facts) factBySessionId.set(piSessionIdOfFact(fact), fact);
+	for (const fact of input.facts) factBySessionId.set(normId(piSessionIdOfFact(fact)), fact);
 	// 对话 id → 会话 id（父对话可能是内存里的 `c-N`，父子边要落在会话 id 上）。
 	const sessionIdByConvId = new Map<string, string>();
 	for (const fact of input.facts) sessionIdByConvId.set(fact.id, piSessionIdOfFact(fact));
 	const factParentOf = (fact: ConversationFrameFact | undefined): SessionKey | undefined =>
 		fact?.parentId ? keyOf(sessionIdByConvId.get(fact.parentId) ?? fact.parentId) : undefined;
 
+	const factBadgesOf = (fact: ConversationFrameFact | undefined) => ({
+		...(fact?.botId ? { botId: fact.botId } : {}),
+		...(fact?.botName ? { botName: fact.botName } : {}),
+		...(fact?.nativeCli ? { nativeCliLive: fact.nativeCli } : {}),
+	});
+
 	const records: SessionRecord[] = input.entries.map((entry) => {
-		const fact = factBySessionId.get(entry.id);
+		const fact = factBySessionId.get(normId(entry.id));
 		// 父指针单一源：子会话转录里的 `keel/subagent-link`；对话事实只做内存镜像。
 		const entryParentId = entryParent(entry);
 		const parent = entryParentId ? keyOf(entryParentId) : factParentOf(fact);
-		const handleId = handleBySessionId.get(entry.id);
-		const factBadges = {
-			...(fact?.botId ? { botId: fact.botId } : {}),
-			...(fact?.botName ? { botName: fact.botName } : {}),
-			...(fact?.nativeCli ? { nativeCliLive: fact.nativeCli } : {}),
+		const handleId = handleBySessionId.get(normId(entry.id));
+		const factBadges = factBadgesOf(fact);
+		const badges = {
+			...(entry.channel ? { channel: entry.channel } : {}),
+			...(entry.nativeCli ? { nativeCli: entry.nativeCli } : {}),
+			...factBadges,
 		};
-		const botBadges = Object.keys(factBadges).length > 0 ? factBadges : undefined;
+		// 事实在场就以事实为准：盘上缓存只保证身份 / 地址 / 分页，不拿旧标题与旧条数盖住内存里的实时状态。
+		const factTitle = fact?.title?.trim();
+		const edited = Math.max(entry.editedAt ?? 0, fact?.updatedAt ?? 0);
+		const messageCount = fact && (fact.sessionId || fact.messageCount > 0) ? fact.messageCount : entry.messageCount;
 		return {
 			key: keyOf(entry.id),
 			project: entry.cwd || project,
-			title: entry.title,
-			messageCount: entry.messageCount,
-			modified: entry.updatedAt,
-			...(entry.editedAt !== undefined ? { editedAt: entry.editedAt } : {}),
+			title: factTitle || entry.title,
+			messageCount,
+			modified: Math.max(entry.updatedAt, fact?.updatedAt ?? 0),
+			...(edited > 0 ? { editedAt: edited } : {}),
 			...(input.isPinned?.(entry.cwd, entry.sessionFile) ? { pinned: true } : {}),
 			...(parent ? { parent, depth: entryParentId ? (entry.subagentDepth ?? 1) : 1 } : {}),
-			...(entry.channel || entry.nativeCli || botBadges
-				? {
-						badges: {
-							...(entry.channel ? { channel: entry.channel } : {}),
-							...(entry.nativeCli ? { nativeCli: entry.nativeCli } : {}),
-							...botBadges,
-						},
-					}
-				: {}),
+			...(Object.keys(badges).length > 0 ? { badges } : {}),
 			address: entry.sessionFile,
 			...(handleId ? { handleId } : {}),
 			persisted: true,
@@ -111,40 +111,36 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 	const index = new SessionIndex({ sources: [source] });
 	const residency = new ResidencyRegistry();
 
-	const diskIds = new Set(input.entries.map((entry) => entry.id));
+	const diskIds = new Set(input.entries.map((entry) => normId(entry.id)));
 
 	for (const fact of input.facts) {
 		const id = piSessionIdOfFact(fact);
 		const key = keyOf(id);
 		residency.open(key);
-		if (!diskIds.has(id)) {
+		if (!diskIds.has(normId(id))) {
 			// 内存里有、盘上还没有（空白草稿 / 一次性子代理）→ 草稿行，`persisted: false`。
+			// `ephemeral` 只认用户显式开的临时对话，不能拿「还没落盘」代替。
 			const parent = factParentOf(fact);
+			const badges = factBadgesOf(fact);
 			index.upsertDraft({
 				key,
 				project: fact.cwd || project,
 				title: fact.title,
 				messageCount: fact.messageCount,
 				modified: fact.updatedAt ?? 0,
+				...(fact.updatedAt ? { editedAt: fact.updatedAt } : {}),
 				...(parent ? { parent, depth: 1 } : {}),
 				...(fact.sessionFile ? { address: fact.sessionFile } : {}),
-				...(fact.botId || fact.botName || fact.nativeCli
-					? {
-							badges: {
-								...(fact.botId ? { botId: fact.botId } : {}),
-								...(fact.botName ? { botName: fact.botName } : {}),
-								...(fact.nativeCli ? { nativeCliLive: fact.nativeCli } : {}),
-							},
-						}
-					: {}),
+				...(Object.keys(badges).length > 0 ? { badges } : {}),
 				handleId: fact.id,
 				persisted: false,
+				...(fact.isEphemeral ? { ephemeral: true } : {}),
 			});
 		}
 	}
 
 	const factById = new Map<string, ConversationFrameFact>();
-	for (const fact of input.facts) factById.set(piSessionIdOfFact(fact), fact);
+	for (const fact of input.facts) factById.set(normId(piSessionIdOfFact(fact)), fact);
 
 	emitSessionFrame(
 		{
@@ -161,7 +157,7 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 			...(input.elsewhere !== undefined ? { elsewhere: [...input.elsewhere] } : {}),
 			...(input.activeId !== undefined ? { activeId: input.activeId } : {}),
 			activity: (key) => {
-				const fact = factById.get(key.id);
+				const fact = factById.get(normId(key.id));
 				if (!fact) return {};
 				return {
 					...(fact.isStreaming ? { streaming: true } : {}),

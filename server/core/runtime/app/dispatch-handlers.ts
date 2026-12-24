@@ -5,7 +5,7 @@ import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 import { applyConversationApprovalPolicy, createBlankChatOp, isConvBackgroundActive } from "./dispatch-blank-chat.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
 import type { Conversation } from "../kernel/conversation/index.js";
-import type { PromptAttachment } from "../../../../shared/protocol.js";
+import type { PromptAttachment, SessionTreeFilter } from "../../../../shared/protocol.js";
 import { createProviderHandlers } from "../domains/providers/index.js";
 import { createSettingsHandlers } from "../domains/settings/index.js";
 import { createCommandHandlers } from "../domains/commands/index.js";
@@ -559,6 +559,17 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			surface.forks().forkSession(messageId, position, conversationId),
 		rollbackSession: (messageId: string, conversationId?: string) =>
 			surface.rollbacks().rollbackSession(messageId, conversationId),
+		// 会话树：读树与跳转都归 `trees()`（帧由域自己出，这里只转一手）。
+		getSessionTree: (conversationId?: string, filter?: SessionTreeFilter) =>
+			surface.trees().getSessionTree(conversationId, filter),
+		navigateSessionTree: (input: {
+			entryId: string;
+			conversationId?: string;
+			summarize?: boolean;
+			customInstructions?: string;
+			label?: string;
+			filter?: SessionTreeFilter;
+		}) => surface.trees().navigateSessionTree(input),
 		// 跨项目刷列表：钉子落在会话归属项目上，但那个项目目录只有宿主认得，这里只重扫当前项目。
 		pushSessionsForCwd: (targetCwd: string) => frames().refreshSessionsFor?.(targetCwd) ?? Promise.resolve(),
 		setModel: (modelId: string, options?: { remember?: boolean; conversationId?: string }) =>

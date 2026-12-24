@@ -47,6 +47,14 @@ export {
 export { createSessionForks, type SessionForkHandlers, type SessionForkOptions } from "./fork.js";
 export { createSessionRollbacks, type SessionRollbackHandlers, type SessionRollbackOptions } from "./rollback.js";
 export {
+	createSessionTreeHandlers,
+	type SessionTreeHandlers,
+	type SessionTreeNavigateInput,
+	type SessionTreeOptions,
+} from "./tree.js";
+export { restoreLeaf } from "./leaf.js";
+export { buildSessionTree, effectiveLeafId, entryChain, type SessionTreeModelInput } from "./session-tree-model.js";
+export {
 	createCompactedMessagesHandlers,
 	type CompactedMessagesHandlers,
 	type CompactedMessagesOptions,

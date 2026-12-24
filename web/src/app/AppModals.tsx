@@ -14,6 +14,7 @@ import { PluginFilePreview } from "../components/PluginFilePreview";
 import { PluginModal } from "../components/PluginModal";
 import { QuickAskPopover } from "../components/QuickAskPopover";
 import { RollbackDialog } from "../components/RollbackDialog";
+import { SessionTreePanel } from "../features/session-tree/SessionTreePanel";
 import { SandboxModal } from "../components/SandboxModal";
 import { ToolInfoDialog } from "../components/ToolInfoDialog";
 import { ToolInspectorModal } from "../components/ToolInspectorModal";
@@ -362,6 +363,7 @@ export function AppModals({
 			<ToolInfoDialog />
 			<ToolInspectorModal />
 			<RollbackDialog />
+			<SessionTreePanel conversationId={chat.activeConversationId} engine={chat.engine} />
 			{chat.tuiOverlay && (
 				<Suspense fallback={null}>
 					<TuiOverlayModal overlay={chat.tuiOverlay} />

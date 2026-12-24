@@ -195,6 +195,11 @@ export function ModelConfigModal({
 		onClose,
 	});
 
+	// 新建草稿撞已有 ID 会覆盖旧服务商，保存前就提示并禁用；编辑已有服务商不参与碰撞检查。
+	const pidTaken = Boolean(
+		editing && !editing.originalProviderId && providers.some((p) => p.providerId === editing.providerId.trim()),
+	);
+
 	return (
 		<div className="modal-backdrop" onClick={onClose}>
 			<div className="modal model-studio-modal" onClick={(e) => e.stopPropagation()}>
@@ -368,27 +373,27 @@ export function ModelConfigModal({
 								<div className="studio-card-head">
 									<div className="studio-card-title">
 										<span>
-											{editing.providerId
-												? t("editProviderTitle", { id: editing.providerId })
+											{editing.originalProviderId
+												? t("editProviderTitle", { id: editing.originalProviderId })
 												: t("newCustomProviderTitle")}
 										</span>
-										{editing.providerId && providers.some((p) => p.providerId === editing.providerId) && (
+										{editing.originalProviderId && (
 											<>
 												<button
 													type="button"
 													className="iconbtn sm"
 													title={t("refreshModels")}
-													disabled={refreshing[editing.providerId]}
-													onClick={() => refreshProvider(editing.providerId)}
+													disabled={refreshing[editing.originalProviderId]}
+													onClick={() => refreshProvider(editing.originalProviderId)}
 												>
-													<FiRefreshCw className={refreshing[editing.providerId] ? "spin" : ""} />
+													<FiRefreshCw className={refreshing[editing.originalProviderId] ? "spin" : ""} />
 												</button>
 												<button
 													type="button"
 													className="iconbtn danger sm"
 													title={t("deleteProviderTooltip")}
 													onClick={() => {
-														const target = providers.find((p) => p.providerId === editing.providerId);
+														const target = providers.find((p) => p.providerId === editing.originalProviderId);
 														if (target) removeProvider(target);
 													}}
 												>
@@ -418,7 +423,12 @@ export function ModelConfigModal({
 												</span>
 											)}
 										</div>
-										<button type="button" className="btn primary sm" onClick={saveCustomProvider}>
+										<button
+											type="button"
+											className="btn primary sm"
+											disabled={pidTaken || !editing.providerId.trim()}
+											onClick={saveCustomProvider}
+										>
 											{t("save")}
 										</button>
 										<button
@@ -458,10 +468,13 @@ export function ModelConfigModal({
 										<input
 											type="text"
 											value={editing.providerId}
-											disabled={providers.some((p) => p.providerId === editing.providerId)}
+											disabled={Boolean(editing.originalProviderId)}
 											onChange={(e) => setEditing({ ...editing, providerId: e.target.value })}
 											placeholder={t("providerIdPlaceholder")}
 										/>
+										{pidTaken && (
+											<span style={{ color: "var(--red)", fontSize: "var(--fs-11-5)" }}>{t("providerIdExists")}</span>
+										)}
 									</label>
 									<label className="field">
 										<span className="field-label">{t("displayName")}</span>

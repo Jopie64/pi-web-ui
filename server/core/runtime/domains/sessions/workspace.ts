@@ -142,6 +142,8 @@ export function createWorkspaceSwitcher(options: WorkspaceSwitcherOptions): Work
 					...(target.sessionCwd ? { sessionCwd: target.sessionCwd } : {}),
 					...(recent ? { sessionFile: recent } : {}),
 				});
+				// 换项目才需要重扫新项目目录；普通会话切换的目录缓存仍有效，不再每次都扫磁盘。
+				void options.frames.pushSessions?.();
 			}
 		} catch (error) {
 			options.setWorkspace(previousCwd, previousRoots);

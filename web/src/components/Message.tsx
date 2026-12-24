@@ -1,5 +1,5 @@
 import { Fragment, memo, useMemo, useRef } from "react";
-import { FiChevronUp, FiEdit3, FiImage, FiRefreshCw, FiX } from "react-icons/fi";
+import { FiChevronUp, FiEdit3, FiImage, FiX } from "react-icons/fi";
 import type { PromptAttachment, TextQuote, ToolStatus, UiMessage } from "../types";
 import { readTextQuote } from "../../../shared/text-quote.js";
 import { TextQuoteCard } from "./TextQuoteCard";
@@ -27,6 +27,7 @@ import { queuedAttIconName } from "../features/messages/list/MessageListBanners"
 import { sliceOf, type BlockRange } from "../features/messages/list/message-clustering";
 import { Block } from "../features/messages/blocks/ContentBlock";
 import { useMessageActions } from "../features/messages/use-message-actions";
+import { RetryButton } from "../features/messages/RetryButton";
 import { useMessageEdit } from "../features/messages/use-message-edit";
 import {
 	asBash,
@@ -568,11 +569,7 @@ export const Message = memo(function Message({
 									) : (
 										<span className="msg-error-text">{message.errorMessage}</span>
 									)}
-									{isLast && !streaming && onRetry && (
-										<button type="button" className="msg-retry-btn" title={t("retryLastTip")} onClick={onRetry}>
-											<FiRefreshCw /> {t("retryNow")}
-										</button>
-									)}
+									{isLast && !streaming && onRetry && <RetryButton onRetry={onRetry} />}
 								</div>
 							)
 						)}

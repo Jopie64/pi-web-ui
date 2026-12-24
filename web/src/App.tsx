@@ -502,6 +502,7 @@ export function App() {
 		chat,
 		send,
 		pushNotice,
+		attachments,
 		setAttachments,
 		nativeCliViewRef,
 	});

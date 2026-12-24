@@ -184,9 +184,8 @@ export function handleHelloHandshake(deps: HelloHandshakeDeps): void {
 				return;
 			}
 			if (!brokerNow) cs.setEngineActive?.(true);
-			const replayQueued = (): void => {
-				markAttachDoneAndDrain();
-			};
+			// 附着完成就排空握手期排队的用户命令：插件加载可能很慢，不能拿它挡住首屏交互。
+			markAttachDoneAndDrain();
 			pluginMgr
 				.ensureLoaded(() => service.get(cid)?.getLang() ?? "en")
 				.then((plugins) => {
@@ -208,14 +207,12 @@ export function handleHelloHandshake(deps: HelloHandshakeDeps): void {
 					try {
 						send({ type: "scheduler_tasks", tasks: scheduler.list() });
 					} catch {}
-					replayQueued();
 				})
 				.catch(() => {
 					if (isClosed()) return;
 					cs.flushSnapshot();
 					void cs.pushProjects();
 					void cs.refreshSessions();
-					replayQueued();
 				});
 			if (msg.locale) void service.setLocale(cid, msg.locale);
 		})

@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "./serialized-json-writer.js";
 import { stripJsonComments } from "./json-utils.js";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { getBuiltinProviders } from "@earendil-works/pi-ai/providers/all";
 import type {
 	ServerMessage,
 	UiEnrichResult,
@@ -103,6 +104,23 @@ function queueCredentialJson(path: string, data: unknown): void {
 	void atomicWriteCredentialJson(path, data).catch((error: unknown) => {
 		console.error(`[model-admin] 后台写入 ${path} 失败：`, error);
 	});
+}
+
+/**
+ * 无密钥服务商的占位 apiKey：SDK 只有能解析出非空 apiKey 才把服务商当成已配置，
+ * 否则它的模型会被 `getAvailable()` 整个过滤掉；本地端点不校验收到的值（与 llama.cpp 同口径）。
+ */
+export const KEYLESS_API_KEY = "local";
+
+/** SDK 内置目录里的服务商 ID：它们的空 apiKey 走环境变量 / auth.json，占位值会遮蔽环境变量。 */
+const SDK_BUILTIN_PROVIDER_IDS: ReadonlySet<string> = new Set(getBuiltinProviders());
+
+/** models.json 条目里实际可用的密钥：占位值不算（UI 视为未保存密钥，探测请求不带认证头）。 */
+function configuredApiKeyOf(entry: Record<string, unknown> | undefined): string | undefined {
+	const raw = entry?.apiKey;
+	if (typeof raw !== "string") return undefined;
+	const key = raw.trim();
+	return key && key !== KEYLESS_API_KEY ? key : undefined;
 }
 
 export function mergeProviderConfigEntry(
@@ -1311,7 +1329,7 @@ export class ModelAdminService {
 				name: p.name as string | undefined,
 				api: p.api as string | undefined,
 				baseUrl: p.baseUrl as string | undefined,
-				hasApiKey: typeof p.apiKey === "string" && p.apiKey.trim() !== "",
+				hasApiKey: configuredApiKeyOf(p) !== undefined,
 				authHeader: p.authHeader as boolean | undefined,
 				models,
 			};
@@ -1345,8 +1363,7 @@ export class ModelAdminService {
 	private savedProviderApiKey(providerId: string | undefined): string | undefined {
 		const pid = providerId?.trim();
 		if (!pid) return undefined;
-		const saved = this.readModelsConfig().providers[pid] as { apiKey?: unknown } | undefined;
-		return typeof saved?.apiKey === "string" && saved.apiKey.trim() ? saved.apiKey : undefined;
+		return configuredApiKeyOf(this.readModelsConfig().providers[pid]);
 	}
 
 	async fetchModelsList(
@@ -1526,7 +1543,7 @@ export class ModelAdminService {
 			}
 			const fetched = await ModelAdminService.probeModelsEndpoint(
 				baseUrl,
-				saved.apiKey,
+				configuredApiKeyOf(saved),
 				saved.authHeader === true ? true : undefined,
 				saved.api,
 				saved.headers as Record<string, string> | undefined,
@@ -1831,7 +1848,10 @@ export class ModelAdminService {
 		}
 		try {
 			const { providers } = this.readModelsConfig();
-			providers[pid] = mergeProviderConfigEntry(providers[pid], config, models);
+			const merged = mergeProviderConfigEntry(providers[pid], config, models);
+			// 留空密钥 = 无密钥本地端点：纯自定义服务商落占位密钥，否则 SDK 判它未配置、模型直接消失。
+			if (!configuredApiKeyOf(merged) && !this.hasOwnAuth(pid)) merged.apiKey = KEYLESS_API_KEY;
+			providers[pid] = merged;
 			await this.writeModelsConfigAndReload(providers, pid);
 			this.host.emit({
 				type: "notice",
@@ -1848,6 +1868,16 @@ export class ModelAdminService {
 			});
 		}
 		this.host.flushSnapshot();
+	}
+
+	/** 内置 / 扩展注册的服务商有自己的认证来源（环境变量、扩展 apiKey），占位密钥会遮住它们。 */
+	private hasOwnAuth(pid: string): boolean {
+		if (SDK_BUILTIN_PROVIDER_IDS.has(pid)) return true;
+		try {
+			return this.host.modelRuntime?.()?.getRegisteredProviderIds().includes(pid) === true;
+		} catch {
+			return false;
+		}
 	}
 
 	async deleteModelConfig(providerId: string): Promise<void> {

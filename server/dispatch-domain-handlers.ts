@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from "../shared/protocol.js";
+import type { ClientMessage, ServerMessage, SessionTreeFilter, SessionTreeView } from "../shared/protocol.js";
 import type { DispatchSession } from "./engine-service.js";
 import { SchedulerValidationError, type SchedulerStore } from "./scheduler-tasks.js";
 import { getGlobalRemoteSshService, isRemoteWorkspaceUri, type RemoteSshService } from "./remote-ssh-service.js";
@@ -8,6 +8,23 @@ import { normalizePathKey } from "./client-state.js";
 import { claimWorkspaceTarget, runWorkspaceCommand, workspaceTargetStale } from "./workspace-queue.js";
 import { prepareNativeCliPaste, type NativeCliPasteContext } from "./native-cli.js";
 import { pickSetSettingsPayload } from "./core/runtime/domains/settings/patch.js";
+
+/** 引擎没接条目树时的空视图（帧形状仍由协议单源决定，界面照常渲染空态）。 */
+function unsupportedTreeView(
+	conversationId: string | undefined,
+	filter: SessionTreeFilter | undefined,
+): SessionTreeView {
+	return {
+		conversationId: conversationId ?? "",
+		leafId: null,
+		supported: false,
+		canSummarize: false,
+		total: 0,
+		depth: 0,
+		filter: filter === "all" || filter === "user" ? filter : "default",
+		roots: [],
+	};
+}
 
 export function handleFileMessage(msg: ClientMessage, cs: DispatchSession): boolean {
 	switch (msg.type) {
@@ -731,6 +748,33 @@ export function handleSessionLifecycleMessage(
 			return true;
 		case "rollback_session":
 			void runWorkspaceCommand(cs, () => cs.rollbackSession?.(msg.messageId, msg.conversationId, msg.restoreWorkspace));
+			return true;
+		case "get_session_tree":
+			if (cs.getSessionTree) cs.getSessionTree(msg.conversationId, msg.filter);
+			// 引擎没接条目树（通用 / durable）：直接回一帧空视图，界面才不会一直转圈。
+			else send?.({ type: "session_tree", view: unsupportedTreeView(msg.conversationId, msg.filter) });
+			return true;
+		case "navigate_session_tree":
+			if (!cs.navigateSessionTree) {
+				cs.emitNotice("error", "当前引擎不支持会话树", "This engine does not support the session tree");
+				send?.({
+					type: "session_tree",
+					view: unsupportedTreeView(msg.conversationId, msg.filter),
+					result: { ok: false },
+				});
+				return true;
+			}
+			// 跳转改叶指针（会话级状态）：入工作区队列，与 switch_session 等串行。
+			void runWorkspaceCommand(cs, () =>
+				cs.navigateSessionTree?.({
+					entryId: msg.entryId,
+					...(msg.conversationId !== undefined ? { conversationId: msg.conversationId } : {}),
+					...(msg.summarize !== undefined ? { summarize: msg.summarize } : {}),
+					...(msg.customInstructions !== undefined ? { customInstructions: msg.customInstructions } : {}),
+					...(msg.label !== undefined ? { label: msg.label } : {}),
+					...(msg.filter !== undefined ? { filter: msg.filter } : {}),
+				}),
+			);
 			return true;
 		case "list_sessions":
 			if (typeof msg.limit === "number") cs.setSessionListLimit?.(msg.path ?? cs.cwd, msg.limit);

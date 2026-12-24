@@ -77,6 +77,7 @@ export abstract class EngineSeatService implements EngineService {
 	protected readonly sessions = new Map<string, UniversalSession>();
 	private readonly sharedViews: SharedSeatViews;
 	private readonly sharedCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
+	private peersRepublishing = false;
 
 	private quiesced = false;
 	private quiescedSince?: number;
@@ -149,7 +150,19 @@ export abstract class EngineSeatService implements EngineService {
 				claimStore: () => this.claimStore,
 				parallelPeersProvider: () => this.parallelPeersProvider,
 			});
-			session.observe((msg) => this.sharedViews.onOwnerSignal(clientId, msg));
+			session.observe((msg) => {
+				this.sharedViews.onOwnerSignal(clientId, msg);
+				// 同引擎其它席位（其他页 / 后台执行器）的变更也重推行帧：侧栏状态不需要点开会话才刷新。
+				if (msg?.type !== "session_rows" || this.peersRepublishing) return;
+				this.peersRepublishing = true;
+				try {
+					for (const [cid, other] of this.sessions) {
+						if (cid !== clientId) other.republishConversations();
+					}
+				} finally {
+					this.peersRepublishing = false;
+				}
+			});
 			this.sessions.set(clientId, session);
 		}
 		this.sharedViews.bindSender(clientId, sendShared ?? send);

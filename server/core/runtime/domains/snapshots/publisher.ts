@@ -66,6 +66,8 @@ export class SnapshotPublisher {
 	private lastRev = 0;
 	private cancelTimer: (() => void) | null = null;
 	private disposed = false;
+	/** 切过目标对话后，下一次出帧必须全量且不排队（60ms 合帧不能拖慢导航）。 */
+	private switchPending = false;
 
 	constructor(options: SnapshotPublisherOptions) {
 		this.transport = options.transport;
@@ -91,13 +93,22 @@ export class SnapshotPublisher {
 	switchConversation(id: ConversationId): void {
 		// 换对话本身就是一次内容变更：消耗一个版本号（老实现 `++snapRev` 也是逐次推进的），
 		// 客户端手里那个旧 rev 从此对不上——`get_state{rev}` 才会被正确地判成「该补全量」。
-		if (id !== this.targetId) this.revSeq += 1;
-		this.targetId = id;
+		if (id !== this.targetId) {
+			this.revSeq += 1;
+			this.targetId = id;
+			this.switchPending = true;
+		}
 	}
 
 	/** 有变化但不必立刻出帧：排一次合并出帧（已有排队的帧就复用，不叠加）。 */
 	request(): boolean {
-		if (this.disposed || this.cancelTimer) return false;
+		if (this.disposed || this.transport.isClosed()) return false;
+		// 刚切完对话：直接全量出帧，不能等 60ms 合帧，也不能被“内容未变就跳过”吞掉。
+		if (this.switchPending) {
+			this.flush({ forceFull: true });
+			return true;
+		}
+		if (this.cancelTimer) return false;
 		this.cancelTimer = this.clock.after(this.frameMs, () => {
 			this.cancelTimer = null;
 			this.emit({});
@@ -123,6 +134,7 @@ export class SnapshotPublisher {
 		this.targetId = "";
 		this.lastRev = 0;
 		this.revSeq = 0;
+		this.switchPending = false;
 	}
 
 	private emit(options: SnapshotEmitOptions): SnapshotPublishResult | null {
@@ -131,8 +143,14 @@ export class SnapshotPublisher {
 		this.lastRev = rev;
 		// 内容只拼一次（拼装 + 内容键都在生产者这边做一次），之后每个 sink 只做「发不发」。
 		const product = this.build.product({ conversationId: this.targetId, rev });
+		// 目标身份以内容为准（有些切换路径只更新注册表、不经过 switchConversation）：
+		// 发现换了对话就自愈 targetId 并强制全量，绝不把上一对话的基线当成本帧的。
+		const switched = Boolean(product.conversationId && product.conversationId !== this.targetId);
+		if (switched) this.targetId = product.conversationId;
+		const forceFull = options.forceFull === true || this.switchPending || switched;
+		this.switchPending = false;
 		const delivery: SnapshotDeliveryOptions = {
-			...(options.forceFull === true ? { force: true } : {}),
+			...(forceFull ? { force: true } : {}),
 			...(options.since !== undefined ? { since: options.since } : {}),
 			...(options.sink !== undefined ? { sink: options.sink } : {}),
 		};

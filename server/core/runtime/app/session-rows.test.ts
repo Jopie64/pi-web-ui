@@ -213,6 +213,50 @@ describe("pi 影子会话行（P0/P1a）", () => {
 		expect(sent).toHaveLength(0);
 	});
 
+	it("盘上缓存被内存事实实时覆盖：标题 / 条数 / 编辑时间立刻更新，不靠重扫盘", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [entry(UUID_A, { title: "旧标题", messageCount: 1, updatedAt: 100, editedAt: 100 })],
+			facts: [
+				fact("c-1", {
+					sessionId: UUID_A,
+					title: "刚发的首条提示词",
+					messageCount: 5,
+					updatedAt: 500,
+					isStreaming: true,
+					completionPending: true,
+				}),
+			],
+		});
+		const row = rowsOf(sent).rows[0];
+		expect(row.title).toBe("刚发的首条提示词");
+		expect(row.messageCount).toBe(5);
+		expect(row.modified).toBe(500);
+		expect(row.editedAt).toBe(500);
+		expect(row.persisted).toBe(true);
+		expect(row.ephemeral).toBeUndefined();
+		expect(row.activity).toEqual({ streaming: true, pending: true });
+	});
+
+	it("临时对话只认显式 ephemeral，普通未落盘草稿不显示临时标记", () => {
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [],
+			facts: [
+				fact("c-normal", { title: "新对话", messageCount: 0 }),
+				fact("c-eph", { title: "新对话", messageCount: 0, isEphemeral: true }),
+			],
+		});
+		const rows = rowsOf(sent).rows;
+		expect(rows.find((r) => r.key.id === "c-normal")?.persisted).toBe(false);
+		expect(rows.find((r) => r.key.id === "c-normal")?.ephemeral).toBeUndefined();
+		expect(rows.find((r) => r.key.id === "c-eph")?.ephemeral).toBe(true);
+	});
+
 	it("身份解析：文件名 → uuid；没有 sessionId 时从转录路径取 uuid，否则退回对话 id", () => {
 		expect(piSessionIdFromFile(`/x/2026-12-20_${UUID_A}.jsonl`)).toBe(UUID_A);
 		expect(piSessionIdFromFile("/x/events.jsonl")).toBeUndefined();

@@ -12,6 +12,7 @@ import { createSessionEditor, type EditSessionHost } from "../adapters/sdk/sessi
 import { isUnattendedClientId } from "../client-id-utils.js";
 import { createBranchFile } from "../adapters/sdk/session-opener.js";
 import type { ConversationFrameFact } from "../domains/history/frame.js";
+import type { ServerMessage } from "../../../../shared/protocol.js";
 import {
 	ConversationPinIndex,
 	createSessionEntityHandlers,
@@ -19,11 +20,13 @@ import {
 	createSessionForks,
 	createSessionPins,
 	createSessionRollbacks,
+	createSessionTreeHandlers,
 	mergePinState,
 	type SessionEntityHandlers,
 	type SessionForkHandlers,
 	type SessionPinsHandlers,
 	type SessionRollbackHandlers,
+	type SessionTreeHandlers,
 } from "../domains/sessions/index.js";
 import { displacePrevious, rebindSession, type RebindFrames } from "../domains/sessions/rebind.js";
 import { createRetainOnDisplace } from "../domains/sessions/retain.js";
@@ -84,6 +87,8 @@ export interface SessionSurfaceOptions {
 	/** 允许打开哪些转录（缺省 fail-closed）。 */
 	isAllowedPath?(path: string): boolean;
 	notice(level: "info" | "warning" | "error", text: string, textEn: string): void;
+	/** 任意服务端帧的出口（会话树回帧用；通道已关时由装配层吞掉）。 */
+	emit?(msg: ServerMessage): void;
 	/** 跨客户端会话占用查询 */
 	/** 跨客户端会话占用查询（带占用者身份：自动过户要用）。 */
 	findSessionOwner?: (
@@ -127,6 +132,8 @@ export interface SessionSurface {
 	forks(): SessionForkHandlers;
 	/** `rollbackSession`：叶指针改到某条条目 + 重载（不换会话）。 */
 	rollbacks(): SessionRollbackHandlers;
+	/** 会话树（`/tree`）：读树与跳转（叶指针在转录内可逆移动）。 */
+	trees(): SessionTreeHandlers;
 	/** 运行态事实与推帧出口（钉住 / listed 的内存态就在这里出）。 */
 	conversations(): SessionConversations;
 	/** 沙盒 7 个。 */
@@ -313,6 +320,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 	let pins: SessionPinsHandlers | undefined;
 	let forks: SessionForkHandlers | undefined;
 	let rollbacks: SessionRollbackHandlers | undefined;
+	let trees: SessionTreeHandlers | undefined;
 	let sandbox: SandboxHandlers | undefined;
 
 	const switcher = (): WorkspacePort => {
@@ -421,6 +429,17 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 				afterReload: pushConversations,
 				flushSnapshot: () => options.frames.flush(false),
 				notice: options.notice,
+			})),
+
+		trees: () =>
+			(trees ??= createSessionTreeHandlers({
+				registry,
+				...(options.sessions ? { editorOf } : {}),
+				notice: options.notice,
+				// 没接帧出口（单测 / 嵌入式）时：树域照旧工作，只是帧没人收。
+				emit: (msg) => options.emit?.(msg),
+				sessionsChanged: pushConversations,
+				flushSnapshot: () => options.frames.flush(false),
 			})),
 
 		conversations: () => ({

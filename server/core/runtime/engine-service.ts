@@ -25,6 +25,7 @@ import type {
 	PromptAttachment,
 	QueuedPromptAttachment,
 	ServerMessage,
+	SessionTreeFilter,
 	TerminalInfo,
 	ThinkingLevel,
 	UiApprovalRule,
@@ -407,6 +408,16 @@ export interface DispatchSession {
 	): Promise<import("./contracts/phone.js").PhoneCallResult>;
 	forkSession?(messageId: string, position?: "before" | "at", conversationId?: string): Promise<void>;
 	rollbackSession?(messageId: string, conversationId?: string, restoreWorkspace?: boolean): Promise<void>;
+	/** 会话树（`/tree`）：读树与跳转，帧（`session_tree`）由域自己出。 */
+	getSessionTree?(conversationId?: string, filter?: SessionTreeFilter): void;
+	navigateSessionTree?(input: {
+		entryId: string;
+		conversationId?: string;
+		summarize?: boolean;
+		customInstructions?: string;
+		label?: string;
+		filter?: SessionTreeFilter;
+	}): Promise<void>;
 	resolveToolApproval?(
 		id: string,
 		decision: "approve" | "deny" | "edit",

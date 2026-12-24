@@ -635,8 +635,8 @@ export class MultiEngineBroker {
 		if (msg.type === "list_sessions") {
 			if (msg.path) this.requestedProjectPaths.add(msg.path);
 			const activeCs = await this.ensureAttached(this.activeEngine);
-			// 旧 `sessions` 预热帧（`partial: true`）已删：答案只由各引擎真扫描后发的 `session_rows` 给出。
-			if (this.bgMountPromise) await this.bgMountPromise.catch(() => {});
+			// 不再等后台引擎全部挂载：每个引擎挂好后会按 requestedProjectPaths 自己补推行帧，
+			// 历史列表不能拿别的引擎的探测 / 开会话耗时当首屏门槛。
 			const targets = Array.from(this.attached.entries())
 				.map(([engine, entry]) => ({ engine, cs: entry.cs }))
 				.filter((target): target is { engine: EngineId; cs: DispatchSession } => Boolean(target.cs));

@@ -96,6 +96,12 @@ export const NATIVE_COMMANDS: {
 	{ name: "reload", description: "重新加载扩展、技能与模板", descriptionEn: "Reload extensions, skills & templates" },
 	{ name: "help", description: "显示全部命令", descriptionEn: "Show all commands" },
 	{ name: "copy", description: "复制上一条助手回复", descriptionEn: "Copy last assistant reply" },
+	// `/tree` 在网页端拦截（面板是客户端的事）；这里只入命令表，让它进菜单与 /help。
+	{
+		name: "tree",
+		description: "查看会话树，跳转到任意一轮",
+		descriptionEn: "Browse the session tree and jump to any turn",
+	},
 	{ name: "pi-web-ui:quit", description: "退出服务", descriptionEn: "Quit server (supervisor will restart)" },
 ];
 
@@ -489,6 +495,9 @@ export class SlashCommandsService {
 				return true;
 			}
 			case "copy":
+				return true;
+			case "tree":
+				// 网页端在提交前就拦截了它（面板在客户端）；这里接住只是不让它漏进模型。
 				return true;
 			default:
 				if (this.host.execExtensionCommand) {

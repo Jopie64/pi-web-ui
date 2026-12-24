@@ -5,6 +5,7 @@
 import type { NativeCliInheritModel } from "./engine-catalog.js";
 import type { QueuedPromptAttachment } from "./protocol-attachments.js";
 import type { SchedulerTaskInput } from "./protocol-scheduler.js";
+import type { SessionTreeFilter } from "./protocol-session-tree.js";
 import type { RemoteSshProbeParams } from "./protocol-remote.js";
 import type {
 	CanvasGraph,
@@ -246,6 +247,20 @@ export type ClientMessage =
 			messageId: string;
 			conversationId?: string;
 			restoreWorkspace?: boolean;
+	  }
+	/** 会话树（`/tree`）：读树是只读现算；回复恒为一帧 `session_tree`。 */
+	| { type: "get_session_tree"; conversationId?: string; filter?: SessionTreeFilter }
+	/** 会话树跳转：回复 `session_tree` 且带 `result`（`ok` 决定界面关不关面板）。 */
+	| {
+			type: "navigate_session_tree";
+			entryId: string;
+			conversationId?: string;
+			summarize?: boolean;
+			/** 分支总结的自定义提示词（追加在默认总结提示词后，与 pi 的 `navigateTree({ customInstructions })` 同口径）。 */
+			customInstructions?: string;
+			label?: string;
+			/** 回执里那份视图的过滤口径（不传 = `default`）；客户端不必再发一次读树。 */
+			filter?: SessionTreeFilter;
 	  }
 	/** `rev`：客户端手上那份快照的 rev。对得上就只补增量，对不上才重发全量（issue #965）。 */
 	| { type: "get_state"; rev?: number }

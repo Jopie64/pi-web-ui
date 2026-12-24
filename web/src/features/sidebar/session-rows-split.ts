@@ -27,6 +27,7 @@ export interface SplitSessionRows {
  * 判据只在 `SessionRow` 的既有事实上做（`isBlankSessionRow` 是空白行的单源），不新造字段。
  */
 function isIdleSeatBlank(row: SessionRow, activeConversationId?: string): boolean {
+	if (row.ephemeral) return false;
 	if (!isBlankSessionRow(row)) return false;
 	if (activeConversationId && rowId(row) === activeConversationId) return false;
 	if (row.lineage?.parent) return false;

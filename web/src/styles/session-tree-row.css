@@ -1,0 +1,426 @@
+/*
+ * 会话树（/tree）· 轨道行样式：树主体、分支分隔、行内容（分支芯片 / 工具胶囊 / 标签 / 时间）与轨道圆点。
+ * 职责：只画 `.session-tree-body` 以内的树内容；面板外壳（抽屉 / 头部 / 图例 / 底部）在 session-tree.css。
+ * 边界：行高固定为单行（轨道按中心落点），字号走 --fs-* 令牌；颜色只取现有 token 与 --st-bc（分支色）。
+ */
+
+/* ── 树主体 ── */
+.session-tree-body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	padding: 4px 8px 12px;
+	border-top: 1px solid var(--border-soft);
+}
+
+.session-tree-rows {
+	position: relative;
+	padding: 4px 0 6px;
+}
+
+.session-tree-rail {
+	position: absolute;
+	left: 0;
+	top: 0;
+	pointer-events: none;
+	overflow: visible;
+	z-index: 2;
+}
+
+.session-tree-rail-dot {
+	pointer-events: none;
+}
+
+.session-tree-rail-current {
+	stroke: var(--bg-elev);
+	stroke-width: 2px;
+}
+
+.session-tree-rail-hollow {
+	fill: var(--bg-elev);
+}
+
+/* 两棵根树之间的分隔行（第二棵起） */
+.session-tree-sep {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 36px;
+	padding: 2px 10px 0 12px;
+	font-size: var(--fs-10-5);
+	color: var(--text-faint);
+	user-select: none;
+}
+
+.session-tree-sep-tag {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	white-space: nowrap;
+	letter-spacing: 0.02em;
+	color: var(--text-dim);
+}
+
+.session-tree-sep-tag > i {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	flex: none;
+}
+
+.session-tree-sep-line {
+	flex: 1;
+	height: 1px;
+	background: linear-gradient(90deg, var(--border), transparent);
+}
+
+.session-tree-sep-meta {
+	white-space: nowrap;
+	color: var(--text-faint);
+}
+
+/* ── 树行：行高固定（轨道按中心点落位），内容不换行 ── */
+.session-tree-row {
+	--st-bc: var(--accent);
+	content-visibility: auto;
+	contain-intrinsic-size: auto calc(var(--fs-12-5) * 1.45 + 16px);
+	position: relative;
+	z-index: 1;
+	isolation: isolate;
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	/* 高度跟着字号令牌缩放（固定单行高，SVG 轨道按每行中心落点）；不随正文换行抖动 */
+	height: calc(var(--fs-12-5) * 1.45 + 16px);
+	padding: 0 8px 0 var(--st-gutter, 46px);
+	cursor: pointer;
+	color: var(--text-dim);
+	transition: color 0.12s;
+}
+
+.session-tree-row::before {
+	content: "";
+	position: absolute;
+	inset: 1px 4px 1px calc(var(--st-gutter, 46px) - 9px);
+	border-radius: 9px;
+	background: transparent;
+	transition: background 0.12s;
+	z-index: -1;
+}
+
+.session-tree-row:hover::before {
+	background: var(--glow-04, rgba(255, 255, 255, 0.04));
+}
+
+.session-tree-row[data-active="true"] {
+	color: var(--text);
+}
+
+.session-tree-row[data-selected="true"]::before {
+	background: var(--accent-soft);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+
+.session-tree-row[data-selected="true"] {
+	color: var(--text);
+}
+
+.session-tree-row[data-dimmed="true"] {
+	opacity: 0.2;
+}
+
+.session-tree-row[data-compact="true"] {
+	contain-intrinsic-size: auto calc(var(--fs-12) * 1.45 + 10px);
+	height: calc(var(--fs-12) * 1.45 + 10px);
+}
+
+.session-tree-row:focus-visible {
+	outline: none;
+}
+
+.session-tree-row:focus-visible::before {
+	box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+/* 折叠箭头：只有真分叉（≥2 个子节点）显示，其余占位隐藏不挤对齐 */
+.session-tree-twisty {
+	width: 14px;
+	height: 14px;
+	display: grid;
+	place-items: center;
+	flex: none;
+	border-radius: 4px;
+	color: var(--text-faint);
+	opacity: 0.55;
+	transition:
+		opacity 0.12s,
+		color 0.12s;
+}
+
+.session-tree-row:hover .session-tree-twisty,
+.session-tree-twisty:focus-visible {
+	opacity: 1;
+	color: var(--text-dim);
+}
+
+.session-tree-twisty[data-leaf="true"] {
+	visibility: hidden;
+}
+
+.session-tree-twisty .host-icon {
+	font-size: 11px;
+	transition: transform 0.12s ease;
+}
+
+.session-tree-row[data-collapsed="true"] .session-tree-twisty .host-icon {
+	transform: rotate(-90deg);
+}
+
+/* 用户消息：小头像芯片；其余类型：字形图标 */
+.session-tree-avatar {
+	width: 19px;
+	height: 19px;
+	border-radius: 50%;
+	flex: none;
+	display: grid;
+	place-items: center;
+	background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--blue)));
+	color: var(--accent-contrast);
+	font-size: 11px;
+	box-shadow: inset 0 0 0 1px var(--glow-12, rgba(255, 255, 255, 0.12));
+}
+
+.session-tree-row[data-active="false"] .session-tree-avatar {
+	background: var(--bg-elev2);
+	color: var(--text-dim);
+	box-shadow: none;
+}
+
+.session-tree-kind {
+	width: 17px;
+	height: 17px;
+	display: grid;
+	place-items: center;
+	flex: none;
+	color: var(--text-faint);
+	font-size: 13px;
+}
+
+.session-tree-kind[data-kind="message"][data-role="user"] {
+	color: var(--accent);
+}
+
+.session-tree-kind[data-kind="message"][data-role="assistant"] {
+	color: var(--green);
+}
+
+.session-tree-kind[data-kind="message"][data-role="toolResult"],
+.session-tree-kind[data-kind="custom"],
+.session-tree-kind[data-kind="other"] {
+	color: var(--text-faint);
+	font-size: 12px;
+}
+
+.session-tree-row[data-tool-call="true"] .session-tree-kind {
+	color: color-mix(in srgb, var(--blue) 72%, var(--text));
+}
+
+.session-tree-row[data-kind="compaction"] .session-tree-kind {
+	color: var(--amber);
+}
+
+.session-tree-row[data-kind="branch_summary"] .session-tree-kind {
+	color: var(--blue);
+}
+
+.session-tree-row[data-active="false"] .session-tree-kind {
+	opacity: 0.72;
+}
+
+/* 分支名芯片：贴在该分支的第一行上（颜色 = 泳道颜色） */
+.session-tree-branch-chip {
+	flex: none;
+	height: 20px;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 6px;
+	border-radius: 6px;
+	font-size: var(--fs-10-5);
+	font-weight: 600;
+	color: color-mix(in srgb, var(--st-bc) 58%, var(--text));
+	background: color-mix(in srgb, var(--st-bc) 11%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--st-bc) 26%, transparent);
+	white-space: nowrap;
+	max-width: 140px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.session-tree-branch-chip .host-icon {
+	font-size: 11px;
+}
+
+.session-tree-tool-label {
+	flex: none;
+	font-size: var(--fs-11);
+	color: var(--text-faint);
+	white-space: nowrap;
+}
+
+.session-tree-tool-chip {
+	flex: none;
+	height: 18px;
+	padding: 0 5px;
+	border-radius: 5px;
+	display: inline-flex;
+	align-items: center;
+	font-family: var(--mono);
+	font-size: var(--fs-10-5);
+	color: color-mix(in srgb, var(--blue) 72%, var(--text));
+	background: color-mix(in srgb, var(--blue) 11%, transparent);
+	box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 14%, transparent);
+}
+
+.session-tree-row[data-active="false"] .session-tree-tool-chip {
+	color: var(--text-faint);
+	background: var(--glow-04, rgba(255, 255, 255, 0.04));
+	box-shadow: none;
+}
+
+.session-tree-tag {
+	flex: none;
+	height: 18px;
+	padding: 0 6px;
+	border-radius: 5px;
+	display: inline-flex;
+	align-items: center;
+	font-size: var(--fs-10);
+	font-weight: 600;
+	letter-spacing: 0.02em;
+}
+
+.session-tree-tag[data-tone="amber"] {
+	color: var(--amber-text, var(--amber));
+	background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+
+.session-tree-tag[data-tone="sky"] {
+	color: var(--info-blue, var(--blue));
+	background: color-mix(in srgb, var(--blue) 12%, transparent);
+}
+
+.session-tree-tag[data-tone="faint"] {
+	color: var(--text-faint);
+	background: var(--glow-05, rgba(255, 255, 255, 0.05));
+	font-weight: 500;
+}
+
+.session-tree-text {
+	flex: 1;
+	min-width: 0;
+	font-size: var(--fs-12-5);
+	line-height: 1.45;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--text-dim);
+}
+
+.session-tree-row[data-active="true"] .session-tree-text {
+	color: color-mix(in srgb, var(--text) 88%, var(--text-dim));
+}
+
+.session-tree-row[data-kind="message"][data-role="user"] .session-tree-text {
+	font-weight: 600;
+	color: var(--text);
+}
+
+.session-tree-row[data-active="false"][data-kind="message"][data-role="user"] .session-tree-text {
+	color: var(--text-dim);
+}
+
+.session-tree-row[data-compact="true"] .session-tree-text {
+	font-size: var(--fs-12);
+}
+
+.session-tree-text[data-mono="true"] {
+	font-family: var(--mono);
+	font-size: var(--fs-11);
+	color: var(--text-faint);
+}
+
+.session-tree-spacer {
+	flex: 1;
+	min-width: 0;
+}
+
+.session-tree-label {
+	display: inline-flex;
+	align-items: center;
+	height: 18px;
+	padding: 0 6px;
+	border-radius: 5px;
+	background: var(--bg-elev2);
+	font-size: var(--fs-10);
+	color: var(--text-dim);
+	flex: none;
+	max-width: 96px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* 被折叠的后代：贴在行尾的极小计数（悬停看说明，点一下切到「全部」） */
+.session-tree-more-chip {
+	flex: none;
+	min-width: 18px;
+	height: 18px;
+	padding: 0 4px;
+	border-radius: 5px;
+	font-size: var(--fs-10);
+	line-height: 18px;
+	color: var(--text-faint);
+	background: var(--glow-04, rgba(255, 255, 255, 0.04));
+	font-variant-numeric: tabular-nums;
+	transition:
+		background 0.12s,
+		color 0.12s;
+}
+
+.session-tree-more-chip:hover {
+	background: color-mix(in srgb, var(--accent) 20%, transparent);
+	color: var(--text);
+}
+
+.session-tree-time {
+	font-size: var(--fs-10-5);
+	color: var(--text-faint);
+	flex: none;
+	font-variant-numeric: tabular-nums;
+	opacity: 0.82;
+}
+
+.session-tree-here {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 18px;
+	padding: 0 6px;
+	border-radius: 5px;
+	font-size: var(--fs-10);
+	font-weight: 600;
+	color: var(--info-blue, var(--blue));
+	background: color-mix(in srgb, var(--blue) 14%, transparent);
+	white-space: nowrap;
+}
+
+.session-tree-here::before {
+	content: "";
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: currentColor;
+}

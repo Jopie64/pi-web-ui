@@ -273,6 +273,8 @@ export interface DraftModel {
 
 export interface Draft {
 	providerId: string;
+	/** 已保存服务商的原 ID（新建为 ""）：身份不可改，留着区分「编辑已有」与「新建草稿」。 */
+	originalProviderId: string;
 	name: string;
 	api: string;
 	baseUrl: string;
@@ -293,6 +295,7 @@ export const emptyModel = (): DraftModel => ({
 
 export const emptyDraft = (): Draft => ({
 	providerId: "",
+	originalProviderId: "",
 	name: "",
 	api: "openai-completions",
 	baseUrl: "",
@@ -305,6 +308,7 @@ export const emptyDraft = (): Draft => ({
 export function toDraft(p: UiProviderConfig): Draft {
 	return {
 		providerId: p.providerId,
+		originalProviderId: p.providerId,
 		name: p.name ?? "",
 		api: p.api ?? "openai-completions",
 		baseUrl: p.baseUrl ?? "",
@@ -323,6 +327,16 @@ export function toDraft(p: UiProviderConfig): Draft {
 			...(m.customExtraBody ? { customExtraBody: m.customExtraBody } : {}),
 		})),
 	};
+}
+
+/** 快捷预设的 ID 被占用时自动加 `-2` / `-3` 后缀，不覆盖已有服务商；返回的 ID 可能带后缀。 */
+export function uniqueProviderId(base: string, taken: Iterable<string>): string {
+	const root = base.trim();
+	const used = new Set(taken);
+	if (!used.has(root)) return root;
+	let n = 2;
+	while (used.has(`${root}-${n}`)) n++;
+	return `${root}-${n}`;
 }
 
 export function parseEnrichHints(text: string): Record<string, string> {

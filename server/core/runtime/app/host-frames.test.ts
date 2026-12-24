@@ -180,6 +180,34 @@ describe("pi 会话行帧（旧 conversations 帧退场）", () => {
 		expect(frameOf(ctx.sent, "session_rows").rows.some((r) => r.key.id === UUID_A)).toBe(false);
 	});
 
+	it("resendSessionRows：只有事实变化也立刻带新标题 / 运行态，不等磁盘重扫", async () => {
+		const ctx = setup();
+		const file = join(ctx.sessions, `2026-12-22_${UUID_A}.jsonl`);
+		writePiTranscript(file, UUID_A, ctx.project, "旧标题");
+		await ctx.frames.refreshSessionsFor!(ctx.project);
+		ctx.sent.length = 0;
+		ctx.setFacts([
+			{
+				id: "c-1",
+				title: "刚发的首条提示词",
+				cwd: ctx.project,
+				kind: "user",
+				sessionId: UUID_A,
+				sessionFile: file,
+				messageCount: 3,
+				isStreaming: true,
+				completionPending: true,
+			},
+		]);
+		ctx.frames.resendSessionRows!();
+		const row = frameOf(ctx.sent, "session_rows").rows.find((r) => r.key.id === UUID_A)!;
+		expect(row.title).toBe("刚发的首条提示词");
+		expect(row.messageCount).toBe(3);
+		expect(row.persisted).toBe(true);
+		expect(row.ephemeral).toBeUndefined();
+		expect(row.activity).toEqual({ streaming: true, pending: true });
+	});
+
 	it("盘上会话同时在 elsewhere 里时，服务端直接合并成单行并带 activity.elsewhere（不重复出第二行）", async () => {
 		const ctx = setup();
 		const file = join(ctx.sessions, `2026-12-22_${UUID_A}.jsonl`);

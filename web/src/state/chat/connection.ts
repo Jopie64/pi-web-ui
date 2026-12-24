@@ -18,7 +18,7 @@ import { emitPluginData } from "../../plugin-loader";
 import { ingestPluginLogsData } from "../../plugin-logs";
 import { confirmQuestionAnswer, resendUnconfirmedAnswers, resetUnconfirmedAnswers } from "../../question-answer-relay";
 import { dispatchRemoteSshMessage } from "../../remote-ssh-client";
-import { isClientTerminalStream, makeTerminalBridge, setTerminalLinkState } from "../../terminal-bridge";
+import { makeTerminalBridge, setTerminalLinkState } from "../../terminal-bridge";
 import { receiveToolInfo } from "../../tool-info-state";
 import { receiveToolPrompt } from "../../tool-prompt-state";
 import { emitTuiOverlayRender, resetTuiOverlayRender } from "../../tui-overlay-bridge";
@@ -33,16 +33,6 @@ import type { Action, ChatState, PresetImportState } from "./types";
 
 export const WS_CLOSING = typeof WebSocket !== "undefined" && WebSocket.CLOSING !== undefined ? WebSocket.CLOSING : 2;
 export const WS_CLOSED = typeof WebSocket !== "undefined" && WebSocket.CLOSED !== undefined ? WebSocket.CLOSED : 3;
-
-const SESSION_STREAM_MESSAGE_TYPES = new Set([
-	"snapshot_delta",
-	"message_delta",
-	"tool_delta",
-	"earlier_messages",
-	"terminal_output",
-	"terminal_exit",
-	"terminal_list",
-]);
 
 export interface ConnectionDeps {
 	t: (key: MessageKey) => string;
@@ -104,20 +94,15 @@ export function openChatSocket(deps: ConnectionDeps): void {
 	const ws = new WebSocket(wsUrl());
 	wsRef.current = ws;
 	let helloSentAt = 0;
-	let lastReactActiveId = chatApi.current.chat.activeConversationId || chatApi.current.chat.state?.conversationId;
-	let syncActiveId = lastReactActiveId;
-	const currentActiveId = (): string | undefined => {
-		const reactActive = chatApi.current.chat.activeConversationId || chatApi.current.chat.state?.conversationId;
-		if (reactActive !== lastReactActiveId) {
-			lastReactActiveId = reactActive;
-			syncActiveId = reactActive;
-		}
-		return syncActiveId;
-	};
+	/**
+	 * 活动对话不再充当帧过滤闸：每个帧自带 `conversationId`，各域与 reducer 自己按当前对话校验。
+	 * 切对话瞬间闭包里的「上一对话 id」会吞掉新对话的首批增量（甚至让内容停住），
+	 * 所以这几个兼容字段保持空实现（frames/* 仍可安全写入）。
+	 */
+	const currentActiveId = (): string | undefined => undefined;
 
 	/**
-	 * 帧处理器的上下文：每个连接一份。连接期的闭包状态（`syncActiveId` / `lastReactActiveId`）用
-	 * 读写方法暴露，`helloSentAt` 折算成握手延迟——各域拿到的永远是这一条连接的事实。
+	 * 帧处理器的上下文：每个连接一份。`helloSentAt` 折算成握手延迟——各域拿到的永远是这一条连接的事实。
 	 */
 	const frameCtx: FrameContext = {
 		ws,
@@ -141,13 +126,9 @@ export function openChatSocket(deps: ConnectionDeps): void {
 		syncPendingQuestion,
 		reconnect: connect,
 		handshakeLatencyMs: () => (helloSentAt > 0 ? Math.max(0, Math.round(performance.now() - helloSentAt)) : null),
-		syncActiveId: () => syncActiveId,
-		setSyncActiveId: (id) => {
-			syncActiveId = id;
-		},
-		setLastReactActiveId: (id) => {
-			lastReactActiveId = id;
-		},
+		syncActiveId: () => undefined,
+		setSyncActiveId: () => {},
+		setLastReactActiveId: () => {},
 		currentActiveId,
 	};
 
@@ -179,17 +160,6 @@ export function openChatSocket(deps: ConnectionDeps): void {
 		// 全在 `navigation-ops`，这里只负责把帧递给它（以前这份判断散在本文件的 notice / transition_progress
 		// / new_chat_result 三处）。
 		ops.noteFrame(msg);
-		if (
-			"conversationId" in msg &&
-			typeof msg.conversationId === "string" &&
-			SESSION_STREAM_MESSAGE_TYPES.has(msg.type) &&
-			!isClientTerminalStream(msg)
-		) {
-			const activeId = currentActiveId();
-			if (activeId && msg.conversationId !== activeId) {
-				return;
-			}
-		}
 		// 帧派发只有这一个入口：每个域在自己的 `frames/*.ts` 里认领自己的帧类型。
 		if (!dispatchFrame(frameCtx, msg)) {
 			// 未处理的服务端消息：去抖 debug 一条，不再静默吞掉（issue #980）。

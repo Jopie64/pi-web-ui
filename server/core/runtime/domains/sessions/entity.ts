@@ -97,7 +97,6 @@ export function createSessionEntityHandlers(options: SessionEntityOptions): Sess
 		options.markPrompted?.(conversation.id);
 		options.noteSessionFile?.(target, conversation.meta.cwd);
 		options.frames.flush(true);
-		void options.frames.pushSessions?.();
 		options.frames.pushConversations?.();
 		progress?.("session", target, "done", "会话加载完成", "Session loaded");
 	};

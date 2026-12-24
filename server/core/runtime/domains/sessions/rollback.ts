@@ -2,6 +2,7 @@ import { CoreEngineNotReadyError } from "../../contracts/core-engine-errors.js";
 import type { ConversationId } from "../../contracts/ids.js";
 import type { MessageEditSession } from "../../contracts/turns.js";
 import type { Conversation, ConversationRegistry } from "../../kernel/conversation/index.js";
+import { restoreLeaf } from "./leaf.js";
 
 export interface SessionRollbackOptions {
 	registry: ConversationRegistry<Conversation>;
@@ -17,17 +18,6 @@ export interface SessionRollbackOptions {
 
 export interface SessionRollbackHandlers {
 	rollbackSession(messageId: string, conversationId?: string): Promise<void>;
-}
-
-/** 叶指针复位：只动内存游标（转录 append-only，回滚不写盘）。失败就当没救回来，不掩盖原始错误。 */
-function restoreLeaf(editor: MessageEditSession, leafId: string | null): void {
-	try {
-		if (leafId) editor.branch(leafId);
-		else editor.resetLeaf();
-	} catch {}
-	try {
-		editor.rebuildMessages();
-	} catch {}
 }
 
 /**

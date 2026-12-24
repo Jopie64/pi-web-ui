@@ -11,6 +11,7 @@ import {
 	FiRefreshCw,
 	FiSquare,
 	FiVolume2,
+	FiX,
 } from "react-icons/fi";
 import { appSend } from "../../app-globals";
 import { MessageActionButton } from "../../components/MessageActionTooltip";
@@ -35,6 +36,7 @@ import { BUILTIN_UI_ITEMS, type UiSlotEntry } from "../../ui-slots";
 import { copyTextToClipboard } from "../../use-copy-feedback";
 import { useFloatingPanel } from "../../use-floating-panel";
 import { roleLabel, slotIcon, truncateText } from "./message-helpers";
+import { useArmToFire } from "./use-arm-to-fire";
 
 export interface UseMessageActionsOptions {
 	message: UiMessage;
@@ -77,6 +79,8 @@ export function useMessageActions({
 	});
 	const [copyState, setCopyState] = useState<{ id: string; ok: boolean } | null>(null);
 	const copyTimer = useRef(0);
+	// 「重新提问」一次点按就截断历史并发起模型请求；触屏上走两段式确认。
+	const reaskArm = useArmToFire(directReask);
 	const wholeMarkdown = messageMarkdown(message.content);
 	const canCopyWhole = (message.role === "assistant" || message.role === "user") && wholeMarkdown.length > 0;
 
@@ -326,6 +330,51 @@ export function useMessageActions({
 		);
 	};
 
+	const reaskButton = (
+		key: string,
+		label: string,
+		icon: ReactNode,
+		menuProps?: { onContextMenu?: (event: MouseEvent) => void },
+	) => {
+		if (!reaskArm.armed) {
+			return (
+				<MessageActionButton
+					key={key}
+					type="button"
+					className="msg-action"
+					title={t("reaskDirectlyTip")}
+					aria-label={label}
+					onClick={reaskArm.tap}
+					{...menuProps}
+				>
+					{icon} <span className="msg-action-label">{label}</span>
+				</MessageActionButton>
+			);
+		}
+		return (
+			<span key={key} className="arm-confirm" role="group">
+				<MessageActionButton
+					type="button"
+					className="msg-action arm-yes"
+					title={t("reaskConfirm")}
+					aria-label={t("reaskConfirm")}
+					onClick={reaskArm.tap}
+				>
+					<FiRefreshCw /> <span className="msg-action-label">{t("reaskConfirm")}</span>
+				</MessageActionButton>
+				<MessageActionButton
+					type="button"
+					className="msg-action arm-no"
+					title={t("cancel")}
+					aria-label={t("cancel")}
+					onClick={reaskArm.cancel}
+				>
+					<FiX />
+				</MessageActionButton>
+			</span>
+		);
+	};
+
 	const renderActionsChildren = (): ReactNode[] | null => {
 		if (!uiMessageActions) {
 			const fallbackCopy = renderCopyDropdown("fb-copy");
@@ -335,15 +384,7 @@ export function useMessageActions({
 			if (canEdit) {
 				children.push(
 					<Fragment key="fb-reask">
-						<MessageActionButton
-							type="button"
-							className="msg-action"
-							title={t("reaskDirectlyTip")}
-							aria-label={t("reaskDirectly")}
-							onClick={directReask}
-						>
-							<FiRefreshCw /> <span className="msg-action-label">{t("reaskDirectly")}</span>
-						</MessageActionButton>
+						{reaskButton("fb-reask-btn", t("reaskDirectly"), <FiRefreshCw />)}
 						<MessageActionButton
 							type="button"
 							className="msg-action"
@@ -403,19 +444,7 @@ export function useMessageActions({
 			}
 			if (entry.id === "host:msg-reask") {
 				if (!canEdit) return;
-				nodes.push(
-					<MessageActionButton
-						key={key}
-						type="button"
-						className="msg-action"
-						title={t("reaskDirectlyTip")}
-						aria-label={label}
-						onClick={directReask}
-						{...entryMenuProps(entry)}
-					>
-						{slotIcon(entry.icon)} <span className="msg-action-label">{label}</span>
-					</MessageActionButton>,
-				);
+				nodes.push(reaskButton(key, label, slotIcon(entry.icon), entryMenuProps(entry)));
 				return;
 			}
 			if (entry.id === "host:msg-edit-reask") {

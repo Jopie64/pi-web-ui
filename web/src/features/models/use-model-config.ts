@@ -16,6 +16,7 @@ import {
 	parseEnrichHints,
 	saveCustomThinkingPresets,
 	toDraft,
+	uniqueProviderId,
 	type CustomThinkingPreset,
 	type Draft,
 	type DraftModel,
@@ -105,9 +106,9 @@ export function useModelConfig({
 		const previous = previousProviders.current;
 		previousProviders.current = providers;
 		setEditing((draft) => {
-			if (!draft) return draft;
-			const incoming = providers.find((p) => p.providerId === draft.providerId);
-			const old = previous.find((p) => p.providerId === draft.providerId);
+			if (!draft?.originalProviderId) return draft;
+			const incoming = providers.find((p) => p.providerId === draft.originalProviderId);
+			const old = previous.find((p) => p.providerId === draft.originalProviderId);
 			if (!incoming || incoming === old) return draft;
 			return {
 				...draft,
@@ -451,10 +452,22 @@ export function useModelConfig({
 
 	const applyQuickPreset = (preset: QuickProviderPreset) => {
 		setEditing((prev) => {
-			const pid = prev?.providerId.trim() || preset.id;
+			const existingId = prev?.originalProviderId ?? "";
+			const typedId = prev?.providerId.trim() ?? "";
+			// 编辑已有服务商时 ID 是身份不能改；新建草稿手写 ID 优先，留空才用预设，被占用则自动加后缀。
+			const pid =
+				existingId ||
+				typedId ||
+				uniqueProviderId(
+					preset.id,
+					providers.map((p) => p.providerId),
+				);
+			const autoUnique = !existingId && !typedId && pid !== preset.id;
+			const presetName = autoUnique ? `${preset.name} (${pid.slice(preset.id.length + 1)})` : preset.name;
 			return {
 				providerId: pid,
-				name: prev?.name.trim() || preset.name,
+				originalProviderId: existingId,
+				name: prev?.name.trim() || presetName,
 				api: preset.api,
 				baseUrl: preset.baseUrl,
 				apiKey: prev?.apiKey || (prev?.hasApiKey ? "" : preset.apiKey) || "",
@@ -471,6 +484,8 @@ export function useModelConfig({
 		if (!editing) return;
 		const providerId = editing.providerId.trim();
 		if (!providerId) return;
+		// 新建草稿撞已有 ID 会覆盖旧服务商配置：拦住；编辑已有服务商由 originalProviderId 区分。
+		if (!editing.originalProviderId && providers.some((p) => p.providerId === providerId)) return;
 		const models: UiModelConfigEntry[] = editing.models
 			.filter((m) => m.id.trim())
 			.map((m) => ({

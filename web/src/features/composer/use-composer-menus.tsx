@@ -19,6 +19,7 @@ import {
 } from "../../at-mention";
 import { getLastBrowserControlPages, pokeBrowserControl } from "../../browser-control";
 import { mapCanvasHits, searchCanvasMentions } from "../../canvas-mentions";
+import { attachmentToken } from "../../composer-tokens";
 import { groupConversationHits, type GroupBotConversation } from "../../device-group-messages";
 import type { GroupMemberReference } from "../../group-member-reference";
 import { useT } from "../../i18n";
@@ -270,7 +271,11 @@ export function useComposerMenus({
 		const ta = taRef.current;
 		const cursor = ta ? (ta.selectionStart ?? text.length) : text.length;
 		const replaceEnd = cur?.end !== undefined && cur.end >= at ? cur.end : cursor;
-		const atts = pick.attachments ?? [];
+		// 名字先补齐：token 与真正进输入框的附件必须用同一个名字，否则退格反查不到它
+		const atts = (pick.attachments ?? []).map((a) => ({
+			...a,
+			name: a.name ?? a.path.split("/").pop() ?? a.path,
+		}));
 		const conversation =
 			pick.providerId === "host:group-conversations"
 				? groupConversations.find((item) => item.id === pick.hint)
@@ -281,7 +286,14 @@ export function useComposerMenus({
 		const rawText = pick.text ?? (groupMember ? `@${groupMember.name}` : pick.title);
 		if (groupDevices && pick.providerId === "host:group-devices" && pick.hint)
 			selectedGroupDevices.current.add(pick.hint);
-		const insert = atts.length > 0 && !rawText.startsWith("@") ? `@${rawText} ` : `${rawText} `;
+		const insert =
+			atts.length > 0
+				? atts
+						.map(attachmentToken)
+						.filter((token): token is string => !!token)
+						.map((token) => `${token} `)
+						.join("") || `${rawText} `
+				: `${rawText} `;
 		const next = `${text.slice(0, at)}${insert}${text.slice(replaceEnd)}`;
 		menuTextRef.current = next;
 		setText(next);
@@ -298,7 +310,7 @@ export function useComposerMenus({
 			try {
 				onAddPathAttachment?.({
 					path: a.path,
-					name: a.name ?? a.path.split("/").pop() ?? a.path,
+					name: a.name,
 					...(a.mode ? { mode: a.mode } : { mode: "reference" as const }),
 					...(typeof a.isDir === "boolean" ? { isDir: a.isDir } : {}),
 					...(a.lines ? { lines: a.lines } : {}),

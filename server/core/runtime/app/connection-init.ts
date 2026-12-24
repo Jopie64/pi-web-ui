@@ -1,11 +1,9 @@
 import type { DispatchSession } from "../engine-service.js";
 import type { ModelAdminPort } from "../contracts/model-admin.js";
 import type { SettingsStorePort } from "../contracts/settings-store.js";
-import { existsSync } from "node:fs";
 import type { ServerMessage } from "../../../../shared/protocol.js";
-import type { Conversation } from "../kernel/conversation/index.js";
 import { DEFAULT_GOAL_PREFS, goalStatusOfPrefs } from "../domains/goals/handlers.js";
-import { normalizePathKey } from "../projects-schema.js";
+import type { Conversation } from "../kernel/conversation/index.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import { permissionFrame } from "./extra-handlers.js";
 import type { HostFaces } from "./host-faces.js";
@@ -125,19 +123,28 @@ async function openLeadingConversation(runtime: ClientRuntime, sessions: Session
 		return;
 	}
 	const conv: Conversation = runtime.createConversation(recent ? { sessionFile: recent } : undefined);
-	try {
-		await sessions.ensure(conv);
-	} catch (error) {
-		const message = error instanceof Error ? error.message : String(error);
-		if (!runtime.isDisposed() && !runtime.options.transport.isClosed()) {
-			runtime.options.transport.send({
-				type: "notice",
-				level: "error",
-				text: `打开会话失败：${message}`,
-				textEn: `Failed to open the session: ${message}`,
-			});
-		}
-	}
+	// SDK 会话打开（读转录 / 建运行时）是重活：连接期先把对话、行帧与首屏帧推出去，
+	// 打开完成后再补一帧权威快照，别让整个页面与用户第一条命令卡在磁盘上。
+	void sessions.ensure(conv).then(
+		() => {
+			if (runtime.isDisposed()) return;
+			if (runtime.registry.activeId() === conv.id) runtime.publisher.flush({ forceFull: true });
+			runtime.pushConversations();
+			runtime.optionalFrames()?.refreshSessions();
+		},
+		(error: unknown) => {
+			const message = error instanceof Error ? error.message : String(error);
+			if (!runtime.isDisposed() && !runtime.options.transport.isClosed()) {
+				runtime.options.transport.send({
+					type: "notice",
+					level: "error",
+					text: `打开会话失败：${message}`,
+					textEn: `Failed to open the session: ${message}`,
+				});
+			}
+			runtime.publisher.request();
+		},
+	);
 }
 
 export interface ConnectFrameInput {
@@ -218,53 +225,9 @@ export interface ConnectionInitInput extends ConnectFrameInput {
  * 连接期的唯一入口（`CoreEngine.attach()` 建好运行时之后调一次）。
  * 返回「重推连接期初始态」的闭包：重连复用同一个运行时时，`attach()` 直接调它。
  */
-const MAX_PINNED_PREOPEN = 12;
-
-/**
- * 预开当前工作区钉住（📌）的会话，使其在重启重连后仍出现在左侧「运行的对话」列表（#1029）。
- * 已由 `openLeadingConversation` 打开的会话跳过；单个损坏或缺失文件只跳过不阻塞连接。
- */
-async function openPinnedConversations(
-	runtime: ClientRuntime,
-	sessions: SessionRegistry,
-	stateStore: SettingsStorePort,
-): Promise<void> {
-	if (runtime.isDisposed()) return;
-	const pinnedPaths = stateStore.getPinnedSessions?.(runtime.cwd) ?? [];
-	if (pinnedPaths.length === 0) return;
-	const alreadyOpen = new Set(
-		runtime.registry
-			.list()
-			.map((c) => c.meta.sessionFile)
-			.filter((f): f is string => typeof f === "string" && f.length > 0)
-			.map(normalizePathKey),
-	);
-	for (const sessionPath of pinnedPaths) {
-		if (runtime.isDisposed() || runtime.registry.list().length >= MAX_PINNED_PREOPEN) break;
-		if (!sessionPath || !existsSync(sessionPath)) continue;
-		if (alreadyOpen.has(normalizePathKey(sessionPath))) continue;
-		// 注册表的键就是原样路径：归一化键对不上时，这里再查一次原键（#1040：同一份转录只能一个持有者）。
-		if (runtime.registry.bySessionFile(sessionPath)) continue;
-		let conv: Conversation;
-		try {
-			conv = runtime.openBackgroundConversation({ sessionFile: sessionPath });
-		} catch {
-			// 已有持有者 / 其他 refuse：单个钉住会话失败不该拖垮整条连接初始化。
-			continue;
-		}
-		alreadyOpen.add(normalizePathKey(sessionPath));
-		try {
-			await sessions.ensure(conv);
-		} catch {
-			// 单个钉住会话损坏时保留行或跳过，不阻塞整条连接初始化。
-		}
-	}
-}
-
 export async function initializeConnection(input: ConnectionInitInput): Promise<() => void> {
 	const dispatch = input.runtime.handlers();
 	await openLeadingConversation(input.runtime, input.sessions);
-	await openPinnedConversations(input.runtime, input.sessions, input.stateStore);
 	applyQuiesceGate(dispatch, { isQuiesced: input.isQuiesced, emit: input.emit });
 	const pushInitial = (): void => pushConnectFrames(input, dispatch);
 	pushInitial();

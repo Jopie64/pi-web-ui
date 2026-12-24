@@ -123,6 +123,7 @@ export async function handleActiveTurnInput(host: UniversalTurnRunHost, input: A
 	if (input.open.kind === "queue-follow-up") {
 		const entry = createQueuedEntry(text, { clientId: input.clientId, controllerId: input.controllerId, attachments });
 		turn.followUpQueue.push(entry);
+		host.emitConversations();
 		host.flushSnapshot();
 		host.emitNotice(
 			"info",
@@ -146,6 +147,7 @@ export async function handleActiveTurnInput(host: UniversalTurnRunHost, input: A
 	if (effectivePlan === "enqueue-steer") {
 		const entry = createQueuedEntry(text, { clientId: input.clientId, controllerId: input.controllerId, attachments });
 		turn.steeringQueue.push(entry);
+		host.emitConversations();
 		host.flushSnapshot();
 		host.emitNotice(
 			"info",

@@ -41,7 +41,7 @@ export interface WorkspaceOpsHost {
 	pickCompatibleFallbackModel(): string | undefined;
 	setModel(modelId: string): Promise<void>;
 	setWorktreeInfo(info: WorktreeInfo | null): void;
-	flushSnapshot(): void;
+	flushSnapshot(forceFull?: boolean): void;
 	getLang(): string;
 	emitNotice(level: "info" | "warning" | "error", text: string, textEn?: string): void;
 	isHeldElsewhere?(convId: string): boolean;
@@ -175,7 +175,7 @@ export async function setUniversalCwd(host: WorkspaceOpsHost, path: string): Pro
 		if (targetModel && targetModel !== currentModel) {
 			void host.setModel(targetModel).catch(() => {});
 		}
-		host.flushSnapshot();
+		host.flushSnapshot(true);
 	} finally {
 		host.setSwitchingProject(false);
 	}
@@ -265,7 +265,8 @@ export async function switchUniversalConversation(
 		}
 	}
 	host.emitConversations?.();
-	host.flushSnapshot();
+	// 切对话是权威内容跳变：强制一帧全量，不能依赖「内容没变就跳过」。
+	host.flushSnapshot(true);
 	void host.refreshSessions();
 	return Boolean(conv);
 }

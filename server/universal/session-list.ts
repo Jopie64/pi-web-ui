@@ -13,6 +13,7 @@ import type {
 	UiTextBlock,
 } from "../../shared/protocol.js";
 import { normalizePathKey } from "../client-state.js";
+import { SESSION_LIST_MIN } from "../core/runtime/domains/history/limit.js";
 import { lastUserMessageAt } from "../core/runtime/domains/history/edited-at.js";
 import { historyRowsPage, type HistoryRowSource, type HistoryRowsPage } from "./history-rows.js";
 import { emitUniversalShadowSessionRows } from "./session-rows.js";
@@ -24,6 +25,8 @@ export interface SessionListHost {
 	listConversations(cwd: string): UniversalConversation[];
 	listSubagentConversationsAcrossProjects?: () => UniversalConversation[];
 	isStreaming(conv: UniversalConversation): boolean;
+	/** 这一对话正在排队 / 收尾（无输出但仍有活）：行状态「运行」脉冲。 */
+	isPending?(conv: UniversalConversation): boolean;
 	activeConversationId(): string;
 	engineActive(): boolean;
 	questions(): Array<{ conversationId: string; id: string; questions: Array<{ question?: string }> }>;
@@ -89,18 +92,39 @@ export function emitUniversalConversations(host: SessionListHost): UniversalConv
 }
 
 export function refreshUniversalSessions(host: SessionListHost, engine: EngineId): void {
-	const frame = historyRowsFor(host, host.cwd(), sessionConversations(host, host.cwd()));
 	emitUniversalConversations(host);
 	// 旧 `sessions` 帧已停发：会话行（一条会话一行）是历史列表的唯一帧，
 	// 分页下界 `hasMore` 仍由历史行分页记账给出。
-	emitUniversalShadowSessionRows(host, engine, { hasMore: frame.hasMore });
+	emitUniversalSessionRowsForProject(host, engine, host.cwd());
+}
+
+/** 一次状态变更要重推全部相关项目的行帧（当前项目 + 持有会话 / 别处会话的项目）。 */
+export function emitUniversalSessionState(host: SessionListHost, engine: EngineId): UniversalConversation[] {
+	const projects = new Map<string, string>();
+	const addProject = (cwd?: string) => {
+		if (!cwd) return;
+		const key = normalizePathKey(cwd);
+		if (!projects.has(key)) projects.set(key, cwd);
+	};
+	addProject(host.cwd());
+	for (const conv of host.conversations().values()) addProject(conv.cwd ?? host.cwd());
+	for (const item of host.elsewhere()) addProject(item.cwd);
+	const allList = emitUniversalConversations(host);
+	for (const project of projects.values()) emitUniversalSessionRowsForProject(host, engine, project);
+	return allList;
+}
+
+/** 某一项目的会话行帧（含分页下界）：首屏、展开项目、运行态推送共用这一个出口。 */
+export function emitUniversalSessionRowsForProject(host: SessionListHost, engine: EngineId, targetCwd: string): void {
+	const frame = historyRowsFor(host, targetCwd, sessionConversations(host, targetCwd));
+	emitUniversalShadowSessionRows(host, engine, { project: targetCwd, hasMore: frame.hasMore });
 }
 
 export function setUniversalSessionListLimit(host: SessionListHost, cwd: string, limit?: number): number {
 	const key = normalizePathKey(cwd);
 	if (typeof limit === "number" && Number.isFinite(limit))
-		host.sessionListLimits().set(key, Math.max(20, Math.min(5000, Math.floor(limit))));
-	return host.sessionListLimits().get(key) ?? 200;
+		host.sessionListLimits().set(key, Math.max(SESSION_LIST_MIN, Math.min(5000, Math.floor(limit))));
+	return host.sessionListLimits().get(key) ?? SESSION_LIST_MIN;
 }
 
 export async function pushUniversalSessionsForCwd(
@@ -109,8 +133,7 @@ export async function pushUniversalSessionsForCwd(
 	engine: EngineId,
 ): Promise<void> {
 	try {
-		const frame = historyRowsFor(host, targetCwd, sessionConversations(host, targetCwd));
-		emitUniversalShadowSessionRows(host, engine, { project: targetCwd, hasMore: frame.hasMore });
+		emitUniversalSessionRowsForProject(host, engine, targetCwd);
 	} catch {
 		host.notice(
 			"error",

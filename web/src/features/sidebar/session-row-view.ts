@@ -2,7 +2,7 @@
  * `SessionRow` 的读取辅助（单源）：侧栏到处要的「行 id / 地址 / 父子边 / 运行态」都从这里取。
  *
  * 为什么不直接写 `row.key.id` / `row.lineage?.parent?.id`：这些读法各有**约定**（句柄 id 优先、
- * 地址缺省回落到 key.id、`persisted:false` 就是临时草稿…），散在 8 个文件里改一次就会漏一处。
+ * 地址缺省回落到 key.id、临时对话只认 `ephemeral` 而不是 `!persisted`…），散在 8 个文件里改一次就会漏一处。
  */
 import type { SessionRow } from "../../types";
 
@@ -34,9 +34,9 @@ export function rowChildCount(row: SessionRow): number {
 	return row.lineage?.childCount ?? 0;
 }
 
-/** 临时草稿（空白对话 / 一次性子代理）：盘上没有转录。 */
+/** 用户显式开的临时对话（不落盘）；普通新对话尚未落盘时不是临时对话。 */
 export function rowIsEphemeral(row: SessionRow): boolean {
-	return !row.persisted;
+	return row.ephemeral === true;
 }
 
 /** 一次性子代理（不落盘 + 有父）。 */

@@ -178,7 +178,6 @@ export async function rebindSession(ctx: RebindContext, request: RebindRequest):
 	ctx.onActivated?.(candidate.id);
 	ctx.frames.flush(true);
 	ctx.frames.pushConversations?.();
-	void ctx.frames.pushSessions?.();
 	void ctx.frames.pushProjects?.();
 	// 保留的旧对话不算被换下来（老 `displaceActive` 返回 null），调用方据此决定要不要报「旧对话已结束」。
 	return { conversation: candidate, ...(replaced && !retained ? { displaced: previous } : {}) };

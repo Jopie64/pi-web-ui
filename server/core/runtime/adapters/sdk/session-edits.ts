@@ -18,11 +18,22 @@ export type EditSessionHost = Pick<
 	| "sendCustomMessage"
 > &
 	Partial<
-		Pick<AgentSession, "messages" | "model" | "isRetrying" | "waitForIdle" | "thinkingLevel" | "setThinkingLevel">
+		Pick<
+			AgentSession,
+			"messages" | "model" | "isRetrying" | "waitForIdle" | "thinkingLevel" | "setThinkingLevel" | "navigateTree"
+		>
 	>;
 
 function toTurnEntry(entry: SessionEntry): TurnEntry {
-	const edit = entry as { targetId?: string; replacement?: unknown };
+	const raw = entry as {
+		targetId?: string;
+		replacement?: unknown;
+		summary?: unknown;
+		content?: unknown;
+		label?: unknown;
+		timestamp?: unknown;
+	};
+	const timestamp = typeof raw.timestamp === "string" ? Date.parse(raw.timestamp) : Number.NaN;
 	return {
 		id: entry.id,
 		type: entry.type,
@@ -30,8 +41,12 @@ function toTurnEntry(entry: SessionEntry): TurnEntry {
 		...(entry.type === "message" ? { message: entry.message } : {}),
 		...("customType" in entry && typeof entry.customType === "string" ? { customType: entry.customType } : {}),
 		...("display" in entry && typeof entry.display === "boolean" ? { display: entry.display } : {}),
-		...(typeof edit.targetId === "string" ? { targetId: edit.targetId } : {}),
-		...("replacement" in entry ? { replacement: edit.replacement } : {}),
+		...(typeof raw.targetId === "string" ? { targetId: raw.targetId } : {}),
+		...("replacement" in entry ? { replacement: raw.replacement } : {}),
+		...(typeof raw.summary === "string" ? { summary: raw.summary } : {}),
+		...(raw.content !== undefined ? { content: raw.content } : {}),
+		...(typeof raw.label === "string" ? { label: raw.label } : {}),
+		...(Number.isFinite(timestamp) ? { timestamp } : {}),
 	};
 }
 
@@ -62,6 +77,22 @@ export function createSessionEditor(host: EditSessionHost): MessageEditSession {
 		setThinkingLevel: (level) => host.setThinkingLevel?.(level as Parameters<AgentSession["setThinkingLevel"]>[0]),
 		agentMessages: (): readonly TurnAgentMessage[] => host.messages ?? [],
 		contextEntries: () => manager.buildContextEntries().map(toTurnEntry),
+		// 会话树要原始条目（含压缩前历史与被放弃的分支），不能拿压缩感知的 `buildContextEntries()`。
+		allEntries: () => manager.getEntries().map(toTurnEntry),
+		navigateTree: async (targetId, options) => {
+			const navigate = host.navigateTree;
+			if (!navigate) throw new Error("Session tree navigation is not available");
+			const result = await navigate.call(host, targetId, {
+				...(options?.summarize !== undefined ? { summarize: options.summarize } : {}),
+				...(options?.customInstructions !== undefined ? { customInstructions: options.customInstructions } : {}),
+				...(options?.label !== undefined ? { label: options.label } : {}),
+			});
+			return {
+				cancelled: result.cancelled,
+				...(result.aborted ? { aborted: true } : {}),
+				...(typeof result.editorText === "string" ? { editorText: result.editorText } : {}),
+			};
+		},
 		branchEntries: () => manager.getBranch().map(toTurnEntry),
 		entry: (id) => {
 			const entry = manager.getEntry(id);

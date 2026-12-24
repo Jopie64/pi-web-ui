@@ -243,6 +243,10 @@ export class ClientRuntime {
 				if (this.disposed || this.options.transport.isClosed()) return;
 				this.options.transport.send({ type: "transition_progress", kind, target, phase, progress: 100, text, textEn });
 			},
+			emit: (msg) => {
+				if (this.disposed || this.options.transport.isClosed()) return;
+				this.options.transport.send(msg);
+			},
 			isClosed: () => this.disposed || this.options.transport.isClosed(),
 		}));
 	}

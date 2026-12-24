@@ -127,7 +127,7 @@ import {
 } from "./conversation-meta.js";
 import { finalizeUniversalTurn, type TurnFinalizeHost } from "./turn-finalize.js";
 import {
-	emitUniversalConversations,
+	emitUniversalSessionState,
 	pushUniversalSessionsForCwd,
 	refreshUniversalSessions,
 	resolveUniversalSessionDisplayName,
@@ -136,7 +136,7 @@ import {
 	type SessionListHost,
 	setUniversalSessionListLimit,
 } from "./session-list.js";
-import { emitUniversalShadowSessionRows, hasUniversalHistoryRow } from "./session-rows.js";
+import { hasUniversalHistoryRow, isPendingUniversalTurn } from "./session-rows.js";
 import {
 	type CompactionOpsHost,
 	finishUniversalCompaction,
@@ -1368,6 +1368,7 @@ export class UniversalSession implements DispatchSession {
 		const next = removeQueuedEntry(queue, { id, text, index });
 		if (next.length !== queue.length) {
 			queue.splice(0, queue.length, ...next);
+			this.emitConversations();
 			this.flushSnapshot();
 		}
 	}
@@ -1650,6 +1651,7 @@ export class UniversalSession implements DispatchSession {
 			listConversations: (cwd) => this.store.listConversations(cwd),
 			listSubagentConversationsAcrossProjects: () => this.store.listSubagentConversationsAcrossProjects?.() ?? [],
 			isStreaming: (conv) => Boolean(this.activeTurns.has(conv.id) || conv.subagentStreaming),
+			isPending: (conv) => isPendingUniversalTurn(this.activeTurns.get(conv.id)),
 			activeConversationId: () => this.activeConvId,
 			engineActive: () => this.engineActive,
 			questions: () => this.askWaiter.list(),
@@ -1671,13 +1673,11 @@ export class UniversalSession implements DispatchSession {
 
 	private readonly sessionCwdById = new Map<string, string>();
 	private readonly sessionListLimits = new Map<string, number>();
-
 	private sessionConversations(targetCwd: string): UniversalConversation[] {
 		return sessionConversations(this.sessionListHost(), targetCwd);
 	}
 	private emitConversations(): UniversalConversation[] {
-		emitUniversalShadowSessionRows(this.sessionListHost(), this.engine);
-		return emitUniversalConversations(this.sessionListHost());
+		return emitUniversalSessionState(this.sessionListHost(), this.engine);
 	}
 	async refreshSessions(): Promise<void> {
 		refreshUniversalSessions(this.sessionListHost(), this.engine);
@@ -1919,7 +1919,7 @@ export class UniversalSession implements DispatchSession {
 			setWorktreeInfo: (info) => {
 				this.worktreeInfo = info;
 			},
-			flushSnapshot: () => this.flushSnapshot(),
+			flushSnapshot: (forceFull) => this.flushSnapshot(forceFull),
 			getLang: () => this.lang,
 			emitNotice: (level, text, textEn) => this.emitNotice(level, text, textEn),
 			isHeldElsewhere: (convId) => this.elseWhereCheck?.(convId) === true,

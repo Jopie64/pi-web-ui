@@ -49,8 +49,8 @@ export interface FrameContext {
 	/** 握手延迟（`ready` 记录的那一次）；没握手时为 `null`。 */
 	handshakeLatencyMs: () => number | null;
 	/**
-	 * 「已经同步给 React 的活动对话 id」：连接期闭包状态——`ready` 重置、`snapshot` / `session_rows` 写入。
-	 * 读的时候走 `currentActiveId()`：它会顺带把 React 侧的变化对齐过来。
+	 * 兼容字段：活动对话不再在连接层做帧过滤（帧自带 `conversationId`，各域与 reducer 自己校验）。
+	 * 读取恒为 `undefined`，写入为空实现；保留签名是为了不把已认领的帧域接口拉爆。
 	 */
 	syncActiveId: () => string | undefined;
 	setSyncActiveId: (id: string | undefined) => void;

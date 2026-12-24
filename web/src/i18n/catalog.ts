@@ -8,6 +8,8 @@ import canvasRuntimeZh from "./messages/canvas-runtime/zh.json";
 import canvasRuntimeEn from "./messages/canvas-runtime/en.json";
 import conversationImportZh from "./messages/conversation-import/zh.json";
 import conversationImportEn from "./messages/conversation-import/en.json";
+import sessionTreeZh from "./messages/session-tree/zh.json";
+import sessionTreeEn from "./messages/session-tree/en.json";
 import nativeCliSessionZh from "./messages/native-cli-session/zh.json";
 import nativeCliSessionEn from "./messages/native-cli-session/en.json";
 
@@ -69,6 +71,7 @@ export const { zh, en } = createCatalog([
 	{ name: "canvas", zh: canvasZh, en: canvasEn },
 	{ name: "canvas-runtime", zh: canvasRuntimeZh, en: canvasRuntimeEn },
 	{ name: "conversation-import", zh: conversationImportZh, en: conversationImportEn },
+	{ name: "session-tree", zh: sessionTreeZh, en: sessionTreeEn },
 	{ name: "desktop", zh: desktopZh, en: desktopEn },
 	{ name: "native-cli-session", zh: nativeCliSessionZh, en: nativeCliSessionEn },
 ]);

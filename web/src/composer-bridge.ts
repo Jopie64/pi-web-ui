@@ -11,7 +11,7 @@ export interface ComposerTarget {
 	compose(payload: ComposerPayload): boolean;
 	insertText(text: string): boolean;
 	focus(): boolean;
-	removeMention?(mention: string): boolean;
+	removeToken?(token: string): boolean;
 }
 
 let activeTarget: { target: ComposerTarget } | null = null;
@@ -32,33 +32,51 @@ type DraftSink = (text: string) => void;
 type AttachmentSink = (items: DraftAttachment[]) => void;
 type FocusSink = () => void;
 type AttachmentRestoreSink = (items: DraftAttachment[]) => void;
+export interface InsertOptions {
+	/** 默认 true：同一条 `@提及` 已在正文里就不再插（连点两下不会得到两遍）。附件 token 传 false。 */
+	dedupe?: boolean;
+}
+type InsertSink = (text: string, options?: InsertOptions) => void;
 
 let draftSink: DraftSink | null = null;
 let attachmentSink: AttachmentSink | null = null;
 let attachmentRestoreSink: AttachmentRestoreSink | null = null;
 let focusSink: FocusSink | null = null;
-let insertSink: ((text: string) => void) | null = null;
-let removeMentionSink: ((mention: string) => void) | null = null;
+let insertSink: InsertSink | null = null;
+let removeTokenSink: ((token: string) => void) | null = null;
+let renameTokenSink: ((from: string, to: string) => void) | null = null;
 
-export function registerInsertSink(fn: ((text: string) => void) | null): void {
+export function registerInsertSink(fn: InsertSink | null): void {
 	insertSink = fn;
 }
 
-export function registerRemoveMentionSink(fn: ((mention: string) => void) | null): void {
-	removeMentionSink = fn;
+/** 删正文里的一处附件 token（chip 的 ✕ 用）；附件本身由调用方删。 */
+export function registerRemoveTokenSink(fn: ((token: string) => void) | null): void {
+	removeTokenSink = fn;
 }
 
-export function insertTextAtCursor(text: string): boolean {
+/** 把正文里的一处附件 token 改名（标注后的图片名变了）。 */
+export function registerRenameTokenSink(fn: ((from: string, to: string) => void) | null): void {
+	renameTokenSink = fn;
+}
+
+export function insertTextAtCursor(text: string, options?: InsertOptions): boolean {
 	if (activeTarget) return activeTarget.target.insertText(text);
 	if (!insertSink) return false;
-	insertSink(text);
+	insertSink(text, options);
 	return true;
 }
 
-export function removeMentionFromComposer(mention: string): boolean {
-	if (activeTarget) return activeTarget.target.removeMention?.(mention) ?? false;
-	if (!removeMentionSink) return false;
-	removeMentionSink(mention);
+export function removeTokenFromComposer(token: string): boolean {
+	if (activeTarget) return activeTarget.target.removeToken?.(token) ?? false;
+	if (!removeTokenSink) return false;
+	removeTokenSink(token);
+	return true;
+}
+
+export function renameTokenInComposer(from: string, to: string): boolean {
+	if (!renameTokenSink) return false;
+	renameTokenSink(from, to);
 	return true;
 }
 
@@ -124,7 +142,8 @@ export function resetComposerSinks(): void {
 	attachmentRestoreSink = null;
 	focusSink = null;
 	insertSink = null;
-	removeMentionSink = null;
+	removeTokenSink = null;
+	renameTokenSink = null;
 	lastSessionSwitchInitiatedAt = 0;
 	sessionSwitchSink = null;
 }

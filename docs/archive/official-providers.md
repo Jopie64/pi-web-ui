@@ -10,6 +10,13 @@
 
 实现位于 `web/src/components/ModelConfigModal.tsx`，回归测试位于 `tests/unit/model-config-fetch.test.ts`。
 
+## 无密钥本地服务商与多个同类服务商
+
+- 本地端点（Ollama / vLLM / LM Studio 等）不需要 API Key：新建自定义服务商时留空密钥保存即可。落盘时 `models.json` 会写入占位密钥 `local`，否则 SDK（pi-ai）会把服务商判为未配置、其模型直接从下拉消失；内置 / 扩展注册的服务商留空仍走环境变量或 `auth.json`，不写占位值。
+- 之前保存过的无密钥服务商，重新点一次保存即可补上占位密钥。
+- 新建服务商时 ID 可自由填写；只有编辑已保存服务商时 ID 才锁定（它是身份）。
+- 快捷预设的 ID 已被占用时自动加 `-2` / `-3` 后缀（第二个 Magpie 即 `magpie-2`），不覆盖已有服务商；手写的 ID 不被预设覆盖。
+
 ## 新增快速配置
 
 | 供应商                            | 协议                    | 服务地址                                                 |
@@ -58,9 +65,9 @@ WorkBuddy、Qoder 的桌面订阅登录没有加入内置接入。参考 magpie 
 
 一条自定义供应商记录一次只能有一种 `api` 类型，所以有两个模板：
 
-| 通道 | 模板按钮 | `api` | `baseUrl` | 对应反代接口 |
-| --- | --- | --- | --- | --- |
-| OpenAI（推荐先配） | 填入 Antigravity（OpenAI 通道） | `openai-completions` | `http://127.0.0.1:8045/v1` | `POST /v1/chat/completions`、`GET /v1/models` |
+| 通道                       | 模板按钮                           | `api`                | `baseUrl`                             | 对应反代接口                                      |
+| -------------------------- | ---------------------------------- | -------------------- | ------------------------------------- | ------------------------------------------------- |
+| OpenAI（推荐先配）         | 填入 Antigravity（OpenAI 通道）    | `openai-completions` | `http://127.0.0.1:8045/v1`            | `POST /v1/chat/completions`、`GET /v1/models`     |
 | Anthropic（Claude 全功能） | 填入 Antigravity（Anthropic 通道） | `anthropic-messages` | `http://127.0.0.1:8045`（不带 `/v1`） | `POST /v1/messages`（Tool Use + Thinking 全支持） |
 
 两个通道可共存（供应商 ID 分别为 `antigravity` / `antigravity-anthropic`，已存在时自动加 `-2` 后缀，不覆盖）。
@@ -101,12 +108,12 @@ WorkBuddy、Qoder 的桌面订阅登录没有加入内置接入。参考 magpie 
 
 Magpie 支持协议转换，可按需要修改自定义供应商的协议和地址：
 
-| pi-web-ui 协议 | Base URL |
-| --- | --- |
+| pi-web-ui 协议                   | Base URL                   |
+| -------------------------------- | -------------------------- |
 | `openai-completions`（快捷预设） | `http://127.0.0.1:3425/v1` |
-| `openai-responses` | `http://127.0.0.1:3425/v1` |
-| `anthropic-messages` | `http://127.0.0.1:3425` |
-| `google-generative-ai` | `http://127.0.0.1:3425` |
+| `openai-responses`               | `http://127.0.0.1:3425/v1` |
+| `anthropic-messages`             | `http://127.0.0.1:3425`    |
+| `google-generative-ai`           | `http://127.0.0.1:3425`    |
 
 地址不要附加 `/chat/completions`、`/responses` 或 `/messages`。模型列表获取走现有通用接口；OpenAI 兼容入口为 `/v1/models`。
 

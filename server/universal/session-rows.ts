@@ -27,6 +27,14 @@ function firstUserText(conv: UniversalConversation): string {
 	return "";
 }
 
+/** 通用引擎对话是否还有排队输入（侧栏行的「运行」脉冲单源判据）。 */
+export function isPendingUniversalTurn(turn?: {
+	steeringQueue?: readonly unknown[];
+	followUpQueue?: readonly unknown[];
+}): boolean {
+	return Boolean(turn && ((turn.steeringQueue?.length ?? 0) > 0 || (turn.followUpQueue?.length ?? 0) > 0));
+}
+
 /** 盘上通用引擎会话是否值得进历史列表（有消息 / 置顶 / 已命名，且非一次性子代理）；空白「新对话」不落历史。 */
 export function hasUniversalHistoryRow(conv: UniversalConversation): boolean {
 	if (conv.isSubagent && conv.isEphemeral) return false;
@@ -63,6 +71,8 @@ export function universalConversationRecord(
 				}
 			: {}),
 		persisted,
+		// 临时标记只描述「用户显式开的临时草稿」，与「还没落盘」不是同一件事。
+		...(!persisted && conv.isEphemeral && !conv.isSubagent ? { ephemeral: true } : {}),
 	};
 }
 
@@ -107,11 +117,15 @@ export function emitUniversalShadowSessionRows(
 
 	// 一次扫描，两个用途（目录条目 + 血缘分母）：别为了会话行把项目目录读两遍。
 	let snapshot: UniversalConversation[] | undefined;
-	const load = (targetCwd: string): UniversalConversation[] =>
-		(normalizePathKey(targetCwd) === projectKey
-			? (snapshot ??= host.listConversations(targetCwd))
-			: host.listConversations(targetCwd)
-		).filter(hasUniversalHistoryRow);
+	const memoryConvs = host.conversations();
+	const load = (targetCwd: string): UniversalConversation[] => {
+		const raw =
+			normalizePathKey(targetCwd) === projectKey
+				? (snapshot ??= host.listConversations(targetCwd))
+				: host.listConversations(targetCwd);
+		// 内存里的对话是同一批会话的实时真相：标题 / 条数 / 编辑时间 / 临时标记不能用盘上旧副本盖住。
+		return raw.map((conv) => memoryConvs.get(conv.id) ?? conv).filter(hasUniversalHistoryRow);
+	};
 
 	const crossProjectExtras = crossProjectSubagentConversations(
 		project,
@@ -160,6 +174,7 @@ export function emitUniversalShadowSessionRows(
 			const question = questionByConversation.get(key.id);
 			return {
 				...(conv && host.isStreaming(conv) ? { streaming: true } : {}),
+				...(conv && host.isPending?.(conv) ? { pending: true } : {}),
 				...(question ? { question: question.questions[0]?.question ?? "", questionId: question.id } : {}),
 			};
 		},

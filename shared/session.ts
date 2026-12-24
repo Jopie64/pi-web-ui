@@ -87,6 +87,8 @@ export interface SessionRow {
 	address?: string;
 	/** 盘上有转录；`false` = 纯内存草稿（空白对话 / 一次性子代理）。 */
 	persisted: boolean;
+	/** 用户显式创建的临时草稿（不落盘）；与 `persisted` 正交：普通新对话未落盘也不是临时对话。 */
+	ephemeral?: boolean;
 	/** 在内存里（有驱动 / 有租约）。服务端淘汰与租约用；不下发成「打开」徽标。 */
 	resident: boolean;
 	activity: SessionActivity;
