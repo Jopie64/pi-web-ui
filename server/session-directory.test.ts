@@ -317,6 +317,37 @@ describe("SessionFrameView · 会话行（session_rows 跨引擎聚合）", () =
 		expect(view.mergedSessionRows("/repo/app")?.activeId).toBe("");
 	});
 
+	it("跨引擎子代理行按父行归属项目：父行不在本项目就丢掉，按父 id 重算子代理计数", () => {
+		const view = new SessionFrameView(["pi", "codex"]);
+		const parentKey = { engine: "pi" as const, id: "01a2-parent" };
+		const child = row("codex", "subconv-1", {
+			lineage: { parent: parentKey, depth: 1, childCount: 0 },
+		});
+		// 父行在本项目：保留子行并计入父行 childCount
+		view.recordSessionRows("pi", "/repo/app", [row("pi", "01a2-parent", { lineage: { depth: 0, childCount: 0 } })]);
+		view.recordSessionRows("codex", "/repo/app", [child]);
+		const merged = view.mergedSessionRows("/repo/app")!;
+		expect(merged.rows.map((r) => r.key.id).sort()).toEqual(["01a2-parent", "subconv-1"]);
+		expect(merged.rows.find((r) => r.key.id === "01a2-parent")?.lineage?.childCount).toBe(1);
+
+		// 同一个子代理被别的项目帧塞进来（父行不在那里）：丢掉，不抢归属
+		view.recordSessionRows("codex", "/repo/other", [child]);
+		const other = view.mergedSessionRows("/repo/other")!;
+		expect(other.rows).toEqual([]);
+	});
+
+	it("lineage.childCount 已更大时不被重算值覆盖（引擎原生子行未全在本帧）", () => {
+		const view = new SessionFrameView(["pi", "codex"]);
+		view.recordSessionRows("pi", "/repo/app", [
+			row("pi", "01a2-parent", { lineage: { depth: 0, childCount: 5 } }),
+		]);
+		view.recordSessionRows("codex", "/repo/app", [
+			row("codex", "subconv-1", { lineage: { parent: { engine: "pi", id: "01a2-parent" }, depth: 1, childCount: 0 } }),
+		]);
+		const merged = view.mergedSessionRows("/repo/app")!;
+		expect(merged.rows.find((r) => r.key.id === "01a2-parent")?.lineage?.childCount).toBe(5);
+	});
+
 	it("clear 清掉行帧缓存", () => {
 		const view = new SessionFrameView(["pi"]);
 		view.recordSessionRows("pi", "/p1", [row("pi", "p1")]);
