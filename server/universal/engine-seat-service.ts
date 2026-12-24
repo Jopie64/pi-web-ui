@@ -60,6 +60,8 @@ export interface EngineSeatServiceOptions {
 	createDriver: DriverFactory;
 	/** 还没有任何席位时 `getCapabilities()` 的答复（每个引擎自己的默认能力集）。 */
 	capabilities: AgentEngineCapabilities;
+	/** 跨引擎子代理完成通知的投递口（父对话在别的引擎时用；组合根注入）。 */
+	crossEngineDeliver?: (parentId: string, text: string) => Promise<boolean> | boolean;
 }
 
 export abstract class EngineSeatService implements EngineService {
@@ -113,6 +115,7 @@ export abstract class EngineSeatService implements EngineService {
 		this.store = new UniversalSessionStore(opts.dataDir, opts.engine);
 		this.planStore = new PlanStore({ file: join(opts.dataDir, `plans-${opts.engine}.json`) });
 		this.fallbackCapabilities = opts.capabilities;
+		this.crossEngineDeliver = opts.crossEngineDeliver;
 		this.sharedViews = new SharedSeatViews({ sessions: () => this.sessions });
 	}
 

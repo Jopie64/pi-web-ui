@@ -14,9 +14,20 @@ export const EXTERNAL_SUBAGENT_ENGINES = ["claude", "codex", "agy", "opencode", 
 
 interface ExternalSeatConv {
 	id: string;
+	title?: string;
+	cwd?: string;
+	engine?: string;
+	messages?: Array<{ role?: string; content?: unknown }>;
 	isSubagent?: boolean;
+	isEphemeral?: boolean;
 	subagentParentId?: string;
 	subagentStreaming?: boolean;
+	subagentState?: string;
+	subagentType?: string;
+	subagentPrompt?: string;
+	subagentModel?: string;
+	subagentError?: string;
+	subagentCanceled?: boolean;
 }
 
 interface ExternalSeatSession {
@@ -44,6 +55,36 @@ export interface ExternalSubagentsBridgeDeps {
 
 const seatSessionsOf = (svc: UniversalAgentService): Map<string, ExternalSeatSession> | undefined =>
 	(svc as unknown as { sessions?: Map<string, ExternalSeatSession> }).sessions;
+
+/** 未加载进内存的落盘子会话 → 快照（与 `subagentRuntime.toSnapshot` 同一形状）。 */
+const snapshotFromDiskConv = (conv: ExternalSeatConv): SubagentSnapshot => {
+	const pieces: string[] = [];
+	for (const m of conv.messages ?? []) {
+		if (!m || m.role !== "assistant") continue;
+		if (typeof m.content === "string") {
+			pieces.push(m.content);
+			continue;
+		}
+		for (const b of (m.content as Array<{ type?: string; text?: string }> | undefined) ?? []) {
+			if (b && b.type === "text" && typeof b.text === "string") pieces.push(b.text);
+		}
+	}
+	const state = conv.subagentState ?? (conv.subagentStreaming ? "running" : conv.subagentCanceled ? "canceled" : "done");
+	return {
+		convId: conv.id,
+		type: conv.subagentType ?? "general",
+		title: conv.title ?? conv.id,
+		prompt: conv.subagentPrompt ?? "",
+		state: state as SubagentSnapshot["state"],
+		streaming: Boolean(conv.subagentStreaming),
+		...(conv.subagentError ? { error: conv.subagentError } : {}),
+		messageCount: Array.isArray(conv.messages) ? conv.messages.length : 0,
+		...(conv.subagentModel ? { model: conv.subagentModel } : {}),
+		output: pieces.join("\n").trim(),
+		parentId: conv.subagentParentId,
+		persisted: !conv.isEphemeral,
+	};
+};
 
 export function createExternalSubagentsBridge(deps: ExternalSubagentsBridgeDeps) {
 	const findExternalSubagentSession = (convId: string, clientId?: string): ExternalSubagentHit | undefined => {
@@ -193,6 +234,89 @@ export function createExternalSubagentsBridge(deps: ExternalSubagentsBridgeDeps)
 						if (convs.get(conv.subagentParentId)) continue;
 						out.add(conv.subagentParentId);
 					}
+				}
+			}
+			return out;
+		},
+		/**
+		 * 续聊跨引擎子代理：按父身份校验、拒绝在跑、接回原引擎线程继续（不是重派）。
+		 * 返回 `ok:false` 的原因由调用方翻译；找不到会话返回 undefined（让上层走别的路径）。
+		 */
+		continue: async (convId: string, message: string, clientId?: string, allowedParents?: string[]) => {
+			const hit = findExternalSubagentSession(convId, clientId);
+			if (!hit) return { ok: false as const, error: "not_found" };
+			const parentId = hit.conv.subagentParentId;
+			if (allowedParents && allowedParents.length > 0) {
+				const allowed = new Set(allowedParents.filter(Boolean).map((x) => x.toLowerCase()));
+				if (!parentId || !allowed.has(parentId.toLowerCase())) return { ok: false as const, error: "parent_missing", parentId };
+			}
+			const streaming = Boolean(hit.conv.subagentStreaming || hit.session.subagentDrivers?.has?.(convId));
+			let previousState: string | undefined;
+			try {
+				previousState =
+					typeof hit.session.subagentToSnapshot === "function"
+						? hit.session.subagentToSnapshot(hit.conv).state
+						: undefined;
+			} catch {}
+			if (streaming) return { ok: false as const, error: "running", parentId, previousState };
+			// 空闲子代理的 `steerSubagent` 就是「续聊一轮」（通用引擎自己的语义：在跑 = 进消息表，
+			// 已收口 = 接回原线程继续），所以不再另造一个 continue 方法。
+			if (typeof hit.session.steerSubagent !== "function")
+				return { ok: false as const, error: "continue_unavailable", parentId, previousState };
+			try {
+				await hit.session.steerSubagent(convId, message);
+				return { ok: true as const, convId, parentId, previousState };
+			} catch (error) {
+				return {
+					ok: false as const,
+					error: error instanceof Error ? error.message : String(error),
+					parentId,
+					previousState,
+				};
+			}
+		},
+		/**
+		 * 列出已落盘的跨引擎子代理（含未加载进内存的）：重启后 / 别的项目桶里的也要能列出来。
+		 * 内存里持有的优先走 `subagentToSnapshot`；没加载的直接扫存储里的 `subconv-*.json`。
+		 */
+		listPersisted: (): SubagentSnapshot[] => {
+			const out: SubagentSnapshot[] = [];
+			const seen = new Set<string>();
+			const push = (session: ExternalSeatSession | undefined, conv: ExternalSeatConv | undefined) => {
+				if (!conv || !conv.isSubagent || !conv.subagentParentId || seen.has(conv.id)) return;
+				if (/^(uconv-|subconv-)/.test(String(conv.subagentParentId))) return;
+				seen.add(conv.id);
+				try {
+					const snap =
+						session && typeof session.subagentToSnapshot === "function"
+							? session.subagentToSnapshot(conv)
+							: snapshotFromDiskConv(conv);
+					if (snap) out.push(snap);
+				} catch {}
+			};
+			for (const [, svc] of deps.getUniversalInstances()) {
+				const seats = seatSessionsOf(svc);
+				const loaded = new Set<string>();
+				if (seats && typeof seats.values === "function") {
+					for (const session of seats.values()) {
+						const convs = session.conversations;
+						if (!convs || typeof convs.values !== "function") continue;
+						for (const conv of convs.values()) {
+							if (conv?.id) loaded.add(conv.id);
+							push(session, conv);
+						}
+					}
+				}
+				let disk: ExternalSeatConv[] = [];
+				try {
+					disk = (svc as unknown as { store?: { listSubagentConversationsAcrossProjects?: () => ExternalSeatConv[] } }).store
+						?.listSubagentConversationsAcrossProjects?.() ?? [];
+				} catch {
+					disk = [];
+				}
+				for (const conv of disk) {
+					if (!conv?.id || loaded.has(conv.id)) continue;
+					push(undefined, conv);
 				}
 			}
 			return out;

@@ -3,7 +3,8 @@
  * 状态/操作都经这里现查。跨引擎的登记表、快照适配、wait/stop/steer 桥接都收在本模块，
  * 不把运行时装配文件撑过 600 行。
  */
-import type { SubagentSnapshot, SubagentSteerReceipt } from "../subagents.js";
+import type { SubagentResumeResult, SubagentSnapshot, SubagentSteerReceipt } from "../subagents.js";
+import { sessionIdFromSessionFile } from "../subagent-link.js";
 import type { SubagentSpawnSpec } from "../domains/subagents/host.js";
 import type { SubagentRegistry } from "../domains/subagents/registry.js";
 import type { ClientRuntime } from "./client-runtime.js";
@@ -45,6 +46,13 @@ export interface ExternalSubagentBridge {
 		| "timeout"
 		| "aborted";
 	parentIds?(): Iterable<string>;
+	continue?(
+		id: string,
+		message: string,
+		clientId?: string,
+		allowedParents?: string[],
+	): Promise<{ ok: boolean; convId?: string; parentId?: string; error?: string; previousState?: string } | undefined>;
+	listPersisted?(clientId?: string): SubagentSnapshot[];
 }
 
 interface ExternalRunMeta {
@@ -61,6 +69,7 @@ export interface ExternalSubagentSupport {
 	handles(id: string): boolean;
 	stop(id: string): Promise<void>;
 	steer(id: string, message: string): Promise<SubagentSteerReceipt | undefined>;
+	resume(id: string, selfIds: string[], message: string): Promise<SubagentResumeResult | undefined>;
 	parentIds(): Set<string>;
 	wrapRegistry<T extends SubagentRegistry>(registry: T): T;
 }
@@ -120,7 +129,22 @@ export function createExternalSubagentSupport(input: {
 		for (const id of externalRuns.keys()) {
 			if (seen.has(id)) continue;
 			const snap = snapshot(id);
-			if (snap) list.push(snap);
+			if (snap) {
+				seen.add(snap.convId);
+				list.push(snap);
+			}
+		}
+		// 重启后内存登记表为空：从通用引擎的会话（含未加载的落盘会话）补回已落盘的子代理。
+		let persisted: SubagentSnapshot[] = [];
+		try {
+			persisted = bridge?.listPersisted?.(runtime.clientId) ?? [];
+		} catch {
+			persisted = [];
+		}
+		for (const snap of persisted) {
+			if (seen.has(snap.convId)) continue;
+			seen.add(snap.convId);
+			list.push(snap);
 		}
 	};
 
@@ -128,11 +152,15 @@ export function createExternalSubagentSupport(input: {
 		if (!bridge || typeof bridge.spawn !== "function")
 			throw new Error("跨引擎子代理不可用：宿主没有接上 externalSubagents 桥");
 		const parentConv = runtime.registry.get(parentId);
+		// 子会话落盘的 `subagentParentId` 必须是稳定身份（父会话的 session uuid）：进程内序号 `c-N`
+		// 重启就重新编号、还会被别人复用，落盘后重启必成孤儿行（同 subagent-link.ts「身份口径」）。
+		const parentOpened = runtime.options?.sessions?.get?.(parentId);
+		const durableParentId = parentOpened?.sessionId ?? sessionIdFromSessionFile(parentConv?.meta.sessionFile) ?? parentId;
 		const titleLine = (spec.prompt.split("\n")[0] ?? "").trim().slice(0, 40) || spec.prompt.slice(0, 40);
 		const res = await bridge.spawn({
 			engine,
 			clientId: runtime.clientId,
-			parentId,
+			parentId: durableParentId,
 			cwd: spec.cwd ?? parentConv?.meta.cwd ?? runtime.cwd,
 			prompt: spec.prompt,
 			type: spec.type,
@@ -170,6 +198,34 @@ export function createExternalSubagentSupport(input: {
 		} catch {
 			return { state: "missed" };
 		}
+	};
+
+	/**
+	 * 续聊跨引擎子代理（不在 pi 运行账本里，`resume` 的兜底）：经外部桥接回原引擎线程继续。
+	 * 找不到 / 桥没接 → undefined（上层仍走账本路径，报错口径不变）。
+	 */
+	const resume = async (id: string, selfIds: string[], message: string): Promise<SubagentResumeResult | undefined> => {
+		if (!bridge?.continue) return undefined;
+		let res: Awaited<ReturnType<NonNullable<ExternalSubagentBridge["continue"]>>>;
+		try {
+			res = await bridge.continue(id, message, runtime.clientId, selfIds);
+		} catch (error) {
+			return { ok: false, error: error instanceof Error ? error.message : String(error), runId: id };
+		}
+		if (!res) return undefined;
+		if (!res.ok) return { ok: false, error: res.error ?? "not_found", runId: id };
+		if (res.parentId && selfIds.length > 0) {
+			const wanted = new Set(selfIds.filter(Boolean).map((x) => x.toLowerCase()));
+			if (!wanted.has(res.parentId.toLowerCase())) return { ok: false, error: "parent_missing", runId: id };
+		}
+		const prev = res.previousState;
+		const previousState: SubagentResumeResult["previousState"] =
+			prev === "failed" || prev === "canceled" || prev === "blocked" || prev === "dismissed" || prev === "interrupted"
+				? prev
+				: prev === "running"
+					? "interrupted"
+					: "done";
+		return { ok: true, runId: id, convId: res.convId ?? id, mode: "continue", previousState };
 	};
 
 	const parentIds = (): Set<string> => {
@@ -212,5 +268,5 @@ export function createExternalSubagentSupport(input: {
 		return wrapped;
 	};
 
-	return { snapshot, appendSnapshots, spawnForEngine, handles, stop, steer, parentIds, wrapRegistry };
+	return { snapshot, appendSnapshots, spawnForEngine, handles, stop, steer, resume, parentIds, wrapRegistry };
 }

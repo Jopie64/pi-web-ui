@@ -1,5 +1,5 @@
 import * as fsPromises from "node:fs/promises";
-import { basename, resolve, sep } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import type { SessionInfo } from "@earendil-works/pi-coding-agent";
 import type { MessageAnchor } from "../../../shared/protocol.js";
 import { sessionLines, mapSessionsConcurrent } from "./session-scan.js";
@@ -165,6 +165,34 @@ export function isInsideSessionsDir(agentDir: string, targetPath: string): boole
 	const extra = piSessionsRoot();
 	if (extra) roots.push(fold(resolve(extra)));
 	return roots.some((root) => abs.startsWith(root + sep));
+}
+
+/**
+ * 按稳定会话 id（转录文件名里的 uuid）找 pi 转录文件：会话没加载 / 进程重启后，
+ * 只知道 session uuid 时用它定位（跨引擎子代理的完成通知要投回父会话）。
+ */
+export async function findSessionFileBySessionId(sessionId: string, agentDir: string): Promise<string | undefined> {
+	const id = String(sessionId ?? "").trim().toLowerCase();
+	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) return undefined;
+	const suffix = `_${id}.jsonl`;
+	const roots = [join(agentDir, "sessions"), join(agentDir, "bot-sessions")];
+	const extra = piSessionsRoot();
+	if (extra) roots.push(extra);
+	for (const root of roots) {
+		const entries = await fsPromises.readdir(root, { withFileTypes: true }).catch(() => []);
+		for (const entry of entries) {
+			const dirPath = join(root, String(entry.name));
+			if (entry.isFile()) {
+				if (String(entry.name).toLowerCase().endsWith(suffix)) return dirPath;
+				continue;
+			}
+			if (!entry.isDirectory()) continue;
+			const files = await fsPromises.readdir(dirPath).catch(() => []);
+			const match = files.find((name) => name.toLowerCase().endsWith(suffix));
+			if (match) return join(dirPath, match);
+		}
+	}
+	return undefined;
 }
 
 export async function readCwdFromSessionHeader(filePath: string): Promise<string | null> {

@@ -83,7 +83,7 @@ import {
 	resolveGlobalQuestion,
 } from "./engine-takeover.js";
 import { isOrphanAdoptionExcludedClientId, isUnattendedClientId } from "../client-id-utils.js";
-import { isInsideSessionsDir } from "../session-search.js";
+import { findSessionFileBySessionId, isInsideSessionsDir, readCwdFromSessionHeader } from "../session-search.js";
 import {
 	broadcastGlobalInteractions,
 	relayUnattendedInteractionFrame,
@@ -655,6 +655,30 @@ export class CoreEngine implements EngineService {
 	/** 定时任务唤醒原对话（#1046）。 */
 	wakeConversation = (id: string, text: string, opts?: Parameters<typeof wakeConversation>[3]) =>
 		wakeConversation(buildCoordination(this.coordinationHost), id, text, opts);
+	/**
+	 * 跨引擎子代理完成通知投回 pi 对话：有驻留运行时直接投递（只等受理、不等整轮）；
+	 * 会话已关闭 / 重启后未加载时按稳定 session id 找转录，再用后台唤醒恢复后投递。
+	 */
+	deliverSubagentNotice = async (parentId: string, text: string): Promise<boolean> => {
+		for (const runtime of this.runtimes.values()) {
+			if (!runtime.registry.get(parentId)) continue;
+			const receipt =
+				typeof runtime.deliverNoteWhenIdle === "function"
+					? await runtime.deliverNoteWhenIdle(parentId, text)
+					: await runtime.deliverNote(parentId, text);
+			return Boolean(receipt && receipt.ok);
+		}
+		const sessionFile = await findSessionFileBySessionId(parentId, this.options.agentDir ?? this.cwd);
+		if (!sessionFile) return false;
+		const cwd = (await readCwdFromSessionHeader(sessionFile)) ?? undefined;
+		const receipt = await this.wakeConversation(parentId, text, {
+			sessionFile,
+			...(cwd ? { cwd } : {}),
+			taskId: `subagent-notice-${String(parentId).slice(0, 8)}`,
+		});
+		if (!receipt.ok) console.warn(`[subagent-notice] wake ${parentId} failed: ${receipt.error ?? "unknown"}`);
+		return Boolean(receipt.ok);
+	};
 	getConversation = (id: string) => getConversationInfo(this.runtimes, id);
 	/** 同一个 cwd 查询，按**持久身份**（转录文件）寻址：运行时 id 只在单个 runtime 内唯一，多客户端同时开着时按 id 查会命中别人的对话。 */
 	getConversationBySessionFile = (sessionFile: string) => getConversationInfoBySessionFile(this.runtimes, sessionFile);
