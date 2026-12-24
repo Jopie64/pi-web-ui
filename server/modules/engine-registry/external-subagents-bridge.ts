@@ -69,7 +69,8 @@ const snapshotFromDiskConv = (conv: ExternalSeatConv): SubagentSnapshot => {
 			if (b && b.type === "text" && typeof b.text === "string") pieces.push(b.text);
 		}
 	}
-	const state = conv.subagentState ?? (conv.subagentStreaming ? "running" : conv.subagentCanceled ? "canceled" : "done");
+	const state =
+		conv.subagentState ?? (conv.subagentStreaming ? "running" : conv.subagentCanceled ? "canceled" : "done");
 	return {
 		convId: conv.id,
 		type: conv.subagentType ?? "general",
@@ -248,7 +249,8 @@ export function createExternalSubagentsBridge(deps: ExternalSubagentsBridgeDeps)
 			const parentId = hit.conv.subagentParentId;
 			if (allowedParents && allowedParents.length > 0) {
 				const allowed = new Set(allowedParents.filter(Boolean).map((x) => x.toLowerCase()));
-				if (!parentId || !allowed.has(parentId.toLowerCase())) return { ok: false as const, error: "parent_missing", parentId };
+				if (!parentId || !allowed.has(parentId.toLowerCase()))
+					return { ok: false as const, error: "parent_missing", parentId };
 			}
 			const streaming = Boolean(hit.conv.subagentStreaming || hit.session.subagentDrivers?.has?.(convId));
 			let previousState: string | undefined;
@@ -309,8 +311,10 @@ export function createExternalSubagentsBridge(deps: ExternalSubagentsBridgeDeps)
 				}
 				let disk: ExternalSeatConv[] = [];
 				try {
-					disk = (svc as unknown as { store?: { listSubagentConversationsAcrossProjects?: () => ExternalSeatConv[] } }).store
-						?.listSubagentConversationsAcrossProjects?.() ?? [];
+					disk =
+						(
+							svc as unknown as { store?: { listSubagentConversationsAcrossProjects?: () => ExternalSeatConv[] } }
+						).store?.listSubagentConversationsAcrossProjects?.() ?? [];
 				} catch {
 					disk = [];
 				}

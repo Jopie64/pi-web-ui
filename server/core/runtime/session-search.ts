@@ -172,7 +172,9 @@ export function isInsideSessionsDir(agentDir: string, targetPath: string): boole
  * 只知道 session uuid 时用它定位（跨引擎子代理的完成通知要投回父会话）。
  */
 export async function findSessionFileBySessionId(sessionId: string, agentDir: string): Promise<string | undefined> {
-	const id = String(sessionId ?? "").trim().toLowerCase();
+	const id = String(sessionId ?? "")
+		.trim()
+		.toLowerCase();
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) return undefined;
 	const suffix = `_${id}.jsonl`;
 	const roots = [join(agentDir, "sessions"), join(agentDir, "bot-sessions")];

@@ -685,9 +685,9 @@ const acpPool = createAcpEnginePool({
 	internalMcpUrl: getInternalMcpUrl,
 	// 跨引擎子代理完成通知：父对话在 pi 引擎时，交给 pi 服务的 deliverSubagentNotice 投递。
 	crossEngineDeliver: async (parentId, text) => {
-		const pi = piServiceInstance as unknown as
-			| { deliverSubagentNotice?: (id: string, t: string) => Promise<boolean> }
-			| null;
+		const pi = piServiceInstance as unknown as {
+			deliverSubagentNotice?: (id: string, t: string) => Promise<boolean>;
+		} | null;
 		if (!pi || typeof pi.deliverSubagentNotice !== "function") return false;
 		try {
 			return Boolean(await pi.deliverSubagentNotice(parentId, text));
