@@ -1,12 +1,11 @@
 import { existsSync } from "node:fs";
 import { sessionLines } from "./session-scan.js";
-import { scanSessionListInfo } from "./session-list-scan.js";
+import { scanSessionListInfo, type SessionListScanState } from "./session-list-scan.js";
 import * as fsPromises from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { SessionManager, type SessionInfo } from "@earendil-works/pi-coding-agent";
-import type { ProjectSummary } from "../../../shared/protocol.js";
 import { cleanTranscriptSessionName, cleanTranscriptUserText } from "./injected-prompt.js";
-import { normalizePathKey } from "./projects-schema.js";
+import { normalizePathKey, type DiscoveredProject } from "./projects-schema.js";
 import { MAX_SEARCH_TEXT_CHARS, readCwdFromSessionHeader, piSessionsRoot } from "./session-search.js";
 
 /** 近 10 分钟内确认不存在的 cwd：避免每次跨项目切换都重新 access 一遍已删目录（issue #946）。 */
@@ -36,8 +35,27 @@ async function cwdExists(cwd: string): Promise<boolean> {
 	}
 }
 
-export async function discoverRecentProjectsFromDisk(sessionRoots: string[], limit = 30): Promise<ProjectSummary[]> {
-	const projects = new Map<string, ProjectSummary>();
+const DISCOVERY_SCAN_CACHE_MAX = 256;
+const discoveryScanCache = new Map<string, SessionListScanState>();
+
+async function latestRealChatTime(filePath: string, fileMtime: number): Promise<number> {
+	const previous = discoveryScanCache.get(filePath);
+	const scanned = await scanSessionListInfo(filePath, fileMtime, previous);
+	if (scanned?.state) {
+		discoveryScanCache.delete(filePath);
+		discoveryScanCache.set(filePath, scanned.state);
+		while (discoveryScanCache.size > DISCOVERY_SCAN_CACHE_MAX) {
+			const oldest = discoveryScanCache.keys().next();
+			if (oldest.done) break;
+			discoveryScanCache.delete(oldest.value);
+		}
+	}
+	const editedAt = scanned?.info?.editedAt;
+	return typeof editedAt === "number" && Number.isFinite(editedAt) && editedAt > 0 ? editedAt : 0;
+}
+
+export async function discoverRecentProjectsFromDisk(sessionRoots: string[], limit = 30): Promise<DiscoveredProject[]> {
+	const projects = new Map<string, DiscoveredProject>();
 
 	for (const root of sessionRoots) {
 		if (projects.size >= limit) break;
@@ -69,7 +87,12 @@ export async function discoverRecentProjectsFromDisk(sessionRoots: string[], lim
 					if (cwd) {
 						const key = normalizePathKey(cwd);
 						if (!projects.has(key) && (await cwdExists(cwd))) {
-							projects.set(key, { path: cwd, lastUsed: s.mtime });
+							const editedAt = await latestRealChatTime(s.path, s.mtime);
+							projects.set(key, {
+								path: cwd,
+								lastUsed: editedAt > 0 ? editedAt : s.mtime,
+								hasRealChat: editedAt > 0,
+							});
 						}
 					}
 				}
@@ -115,18 +138,24 @@ export async function discoverRecentProjectsFromDisk(sessionRoots: string[], lim
 										}
 									}),
 								);
-								let newestFile = "";
-								let newestMtime = 0;
-								for (const item of fileStats) {
-									if (item && item.mtimeMs > newestMtime) {
-										newestMtime = item.mtimeMs;
-										newestFile = item.fp;
-									}
-								}
-								if (!newestFile) return null;
+								const sortedFiles = fileStats
+									.filter((item): item is NonNullable<typeof item> => item !== null)
+									.sort((a, b) => b.mtimeMs - a.mtimeMs);
+								if (sortedFiles.length === 0) return null;
+								const newestFile = sortedFiles[0]!.fp;
+								const newestMtime = sortedFiles[0]!.mtimeMs;
 								const cwd = await readCwdFromSessionHeader(newestFile);
 								if (!cwd) return null;
-								return { path: cwd, lastUsed: newestMtime };
+								let latestEditedAt = 0;
+								for (const candidate of sortedFiles.slice(0, 5)) {
+									const editedAt = await latestRealChatTime(candidate.fp, candidate.mtimeMs);
+									if (editedAt > latestEditedAt) latestEditedAt = editedAt;
+								}
+								return {
+									path: cwd,
+									lastUsed: latestEditedAt > 0 ? latestEditedAt : newestMtime,
+									hasRealChat: latestEditedAt > 0,
+								};
 							} catch {
 								return null;
 							}

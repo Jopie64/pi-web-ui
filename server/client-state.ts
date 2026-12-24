@@ -59,6 +59,7 @@ import {
 	RECENT_PROJECTS_MAX,
 	type ClientState,
 	type ConversationOrderState,
+	type DiscoveredProject,
 	type MarkerSettings,
 } from "./core/runtime/projects-schema.js";
 
@@ -528,11 +529,10 @@ export class ClientStateStore {
 	 * 记录扫盘发现的项目到全局设置（不碰墓碑）。
 	 *
 	 * 只负责「发现」：没登记过的项目才插入，`lastUsed` 用磁盘 mtime 当初始排序值。
-	 * 已登记项目的 `lastUsed` **绝不改写**——它是「最近真实对话」时间，只由 `remember(promote)`
-	 * （用户真的发了消息）写。磁盘 mtime 是「会话文件最后写入时间」，流式输出、打开/切换、
-	 * 持久化都会刷新它；拿它去顶 `lastUsed` 会让「切到别的项目的对话」把那个项目顶到最上面。
+	 * 已登记项目只在扫描确认存在更新的真实用户消息时才前进 `lastUsed`；空白会话、流式输出、
+	 * 打开/切换与持久化刷新的磁盘 mtime 都不能改写它，避免被动浏览把项目顶到最上面。
 	 */
-	mergeDiscoveredProjects(projects: { path: string; lastUsed: number }[]): void {
+	mergeDiscoveredProjects(projects: DiscoveredProject[]): void {
 		if (!projects.length) return;
 		const all = this.load();
 		const globalState = (all[ClientStateStore.GLOBAL_SETTINGS_KEY] ??= { projects: [] });
@@ -545,8 +545,16 @@ export class ClientStateStore {
 		let changed = false;
 		for (const p of projects) {
 			const key = normalizePathKey(p.path);
-			if (removedKeys.has(key) || map.has(key)) continue;
-			map.set(key, p);
+			if (removedKeys.has(key)) continue;
+			const existing = map.get(key);
+			if (existing) {
+				if (p.hasRealChat === true && p.lastUsed > (existing.lastUsed ?? 0)) {
+					map.set(key, { ...existing, lastUsed: p.lastUsed });
+					changed = true;
+				}
+				continue;
+			}
+			map.set(key, { path: p.path, lastUsed: p.lastUsed });
 			changed = true;
 		}
 		if (changed) {

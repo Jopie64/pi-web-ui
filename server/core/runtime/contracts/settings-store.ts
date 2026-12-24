@@ -1,4 +1,4 @@
-import type { ClientState } from "../projects-schema.js";
+import type { ClientState, DiscoveredProject } from "../projects-schema.js";
 import type { ClientSettings, SharedSettingsChange } from "../settings-schema.js";
 
 /**
@@ -42,8 +42,10 @@ export interface SettingsStorePort {
 	getGoalPrefs(clientId: string): ClientState["goalPrefs"];
 	saveGoalPrefs(clientId: string, prefs: ClientState["goalPrefs"]): void;
 
+	/** Real conversation activity promotes a project; passive workspace registration does not. */
+	remember?(clientId: string, cwd: string, opts?: { promote?: boolean; clearTombstone?: boolean }): void;
 	/** 项目最近列表的写回（扫盘发现的项目灌进 store，墓碑与排序规则在 store 里）。 */
-	mergeDiscoveredProjects(projects: { path: string; lastUsed: number }[]): void;
+	mergeDiscoveredProjects(projects: DiscoveredProject[]): void;
 	getRecentProjects(clientId: string): Promise<{ path: string; lastUsed: number; name?: string }[]>;
 	/** 用户明确移除过的路径（墓碑）。 */
 	getRemovedProjects(clientId: string): string[];

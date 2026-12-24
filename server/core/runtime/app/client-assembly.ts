@@ -351,7 +351,25 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 			onStreamingChanged: (conversationId, streaming) => {
 				// 开跑 = 「中断后接上的一段」：被掐断（stopped）的子代理 run 重新挂回在跑，
 				// 否则一次「插话」就会让父对话先收到一条「已完成」的假回执，而它实际上还在干。
-				if (streaming) subagents?.reopen(conversationId, "continuation");
+				if (streaming) {
+					subagents?.reopen(conversationId, "continuation");
+					const conv = runtime.registry.get(conversationId);
+					if (conv?.meta.cwd && conv.meta.kind !== "subagent" && typeof stateStore.remember === "function") {
+						try {
+							stateStore.remember(runtime.clientId, conv.meta.cwd);
+						} catch {
+							// Best effort: a state-storage failure must not interrupt the turn.
+						}
+						for (const peer of ctx.runtimes.values()) {
+							void peer
+								.optionalFrames()
+								?.pushProjects()
+								.catch(() => {
+									// Best effort: connected clients refresh on their next project frame.
+								});
+						}
+					}
+				}
 				runtime.pushConversations();
 				ctx.notifyExternalRunning(runtime.clientId);
 			},

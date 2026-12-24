@@ -30,7 +30,8 @@ interface StoredFileBody {
 	entries: Record<string, { mtime: number; size: number; state: SessionListScanState }>;
 }
 
-const INDEX_VERSION = 1;
+// Version 2 invalidates scans that missed lastUserMessageTime on the long-message fast path.
+const INDEX_VERSION = 2;
 /** 落盘节流：一轮扫完之后攒一下再写，避免每轮对话都写一次。 */
 const SAVE_DEBOUNCE_MS = 500;
 /** 每个项目最多记多少条；超出按 mtime 只留最新的这些（列表也只会用到最新的）。 */
