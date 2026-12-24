@@ -61,6 +61,8 @@ export interface SubagentHostInput {
 	now: () => number;
 	/** 宿主所绑定的对话：派发缺省父级、`getActiveConversationId` 都只认它。 */
 	selfId?: () => string | undefined;
+	/** 对话的其它身份（进程内 id ↔ session uuid）：父子归属比较时互认。 */
+	aliasesOf?: (id: string) => string[];
 	/**
 	 * 完成登记（证据对账 + 结算 + 父通知）。**不给就整条成员不存在**：
 	 * 叶子工具的守卫写的是 `if (!host.completeSubagent) throw …`，
@@ -111,6 +113,17 @@ export function createSubagentToolHost(input: SubagentHostInput): SubagentToolHo
 	/** 命令面按对话 id 说话（老树 `subagentCurrentId` 同口径）：工具传下来的是执行身份，先归一。 */
 	const convIdOf = (id: string): string => input.snapshots.get(id)?.convId ?? id;
 
+	/** 身份互认：相等，或一方是另一方的别名（进程内 id ↔ session uuid）。 */
+	const sameId = (a: string | undefined, b: string | undefined): boolean => {
+		if (a === b) return true;
+		if (!a || !b || typeof input.aliasesOf !== "function") return false;
+		try {
+			return input.aliasesOf(a).includes(b) || input.aliasesOf(b).includes(a);
+		} catch {
+			return false;
+		}
+	};
+
 	const belongsTo = (forSelfId: string): ((snapshot: SubagentSnapshot) => boolean) => {
 		const index = new Map<string, SubagentSnapshot>();
 		for (const snapshot of input.snapshots.list()) {
@@ -121,10 +134,10 @@ export function createSubagentToolHost(input: SubagentHostInput): SubagentToolHo
 			const seen = new Set<string>([snapshot.convId]);
 			let parentId = parentIdOf(snapshot);
 			while (parentId) {
-				if (parentId === forSelfId) return true;
+				if (sameId(parentId, forSelfId)) return true;
 				const parent = index.get(parentId);
 				if (!parent) return false;
-				if (parent.convId === forSelfId || parent.executionId === forSelfId) return true;
+				if (sameId(parent.convId, forSelfId) || sameId(parent.executionId, forSelfId)) return true;
 				if (seen.has(parent.convId)) return false;
 				seen.add(parent.convId);
 				parentId = parentIdOf(parent);

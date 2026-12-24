@@ -355,6 +355,20 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 		snapshots,
 		now: options.now,
 		spawn: spawnChild,
+		// 对话的两种身份互认：进程内 id（c-N / sa-x / session uuid）↔ 它的 session uuid。
+		aliasesOf: (id) => {
+			if (typeof id !== "string" || !id) return [];
+			const out: string[] = [];
+			const self = runtime.registry.get(id);
+			if (self) {
+				const sid = sessionIdFromSessionFile(self.meta?.sessionFile);
+				if (sid && sid !== id) out.push(sid);
+			}
+			for (const c of runtime.registry.list()) {
+				if (c.id !== id && sessionIdFromSessionFile(c.meta?.sessionFile) === id) out.push(c.id);
+			}
+			return out;
+		},
 		stop: async (id) => {
 			if (external.handles(id)) return external.stop(id);
 			endSubagent(id, { state: "stopped" });
@@ -480,7 +494,23 @@ export function createSubagentRuntime(options: SubagentRuntimeOptions): Subagent
 					.map((r) => ({ runId: r.runId, requestId: r.requestId, questions: r.questions }));
 			},
 		},
-		resume: (selfId, runId, message) => managed.resumeRun(selfId, runId, message),
+		resume: async (selfId, runId, message) => {
+			// 跨引擎子代理不在 pi 运行账本里（跨引擎分支跳过 ledger）：先让外部桥按磁盘上的
+			// universal-sessions 载回并接回原引擎线程继续；账本里有的本地子代理仍走原路径。
+			const ledger = ledgerFor(runtime);
+			if (!ledger?.read(runId)) {
+				const selfConv = runtime.registry.get(selfId);
+				const sid = sessionIdFromSessionFile(selfConv?.meta?.sessionFile);
+				const selfIds = sid && sid !== selfId ? [selfId, sid] : [selfId];
+				const text =
+					typeof message === "string" && message.trim()
+						? message.trim()
+						: "（续跑）接上你上一轮的上下文，继续完成剩下的工作；如果已全部完成，简要复述最终结论即可。";
+				const externalResult = await external.resume(runId, selfIds, text);
+				if (externalResult) return externalResult;
+			}
+			return managed.resumeRun(selfId, runId, message);
+		},
 		/**
 		 * 移出一行已结束的子代理：结算账本 → 关会话 → 退役并**从注册表摘掉**（侧栏行随之消失）。
 		 * 能不能移（在跑 / 持久化 / 正在看）由工具侧先判，这里只做动作。

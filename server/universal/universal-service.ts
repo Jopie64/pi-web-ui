@@ -24,6 +24,7 @@ export class UniversalAgentService extends EngineSeatService {
 		engine?: ToolBridgeEngineId;
 		backgroundTasks?: BackgroundTaskService;
 		internalMcpUrl?: () => string | null;
+		crossEngineDeliver?: (parentId: string, text: string) => Promise<boolean> | boolean;
 	}) {
 		super({
 			cwd: opts.cwd,
@@ -32,6 +33,7 @@ export class UniversalAgentService extends EngineSeatService {
 			stateStore: opts.stateStore,
 			backgroundTasks: opts.backgroundTasks,
 			internalMcpUrl: opts.internalMcpUrl,
+			...(opts.crossEngineDeliver ? { crossEngineDeliver: opts.crossEngineDeliver } : {}),
 			engine: opts.engine ?? "claude",
 			createDriver: opts.driverFactory ?? ((cwd: string) => new MockAgentDriver(cwd)),
 			capabilities: DEFAULT_UNIVERSAL_CAPABILITIES,

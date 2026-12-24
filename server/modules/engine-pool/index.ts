@@ -29,6 +29,8 @@ export function createAcpEnginePool(deps: {
 	stateStore: () => UniversalOptions["stateStore"];
 	backgroundTasks: () => UniversalOptions["backgroundTasks"];
 	internalMcpUrl: UniversalOptions["internalMcpUrl"];
+	/** 跨引擎子代理完成通知：父对话在别的引擎（pi）时交给宿主投递（组合根注入）。 */
+	crossEngineDeliver?: UniversalOptions["crossEngineDeliver"];
 	socketCount: () => number;
 	quiesced: () => boolean;
 	wireHooks: (service: EngineService) => void;
@@ -59,6 +61,7 @@ export function createAcpEnginePool(deps: {
 						engine,
 						backgroundTasks: deps.backgroundTasks(),
 						internalMcpUrl: deps.internalMcpUrl,
+						...(deps.crossEngineDeliver ? { crossEngineDeliver: deps.crossEngineDeliver } : {}),
 						driverFactory,
 					}),
 			),
