@@ -528,12 +528,13 @@ export class SessionFrameView {
 	}
 
 	/** 改名：按项目路径改各引擎缓存里的名称（空 = 去掉名称回退路径展示）。 */
-	renameProject(cwdKey: string, name: string): void {
+	renameProject(cwd: string, name: string): void {
+		const key = normalizePathKey(cwd);
 		for (const [eng, list] of this.projectsByEngine) {
 			this.projectsByEngine.set(
 				eng,
 				list.map((p) => {
-					if (normalizePathKey(p.path) !== cwdKey) return p;
+					if (normalizePathKey(p.path) !== key) return p;
 					if (name) return { ...p, name };
 					const { name: _removed, ...rest } = p;
 					return rest;
@@ -542,11 +543,12 @@ export class SessionFrameView {
 		}
 	}
 
-	removeProject(cwdKey: string): void {
+	removeProject(cwd: string): void {
+		const key = normalizePathKey(cwd);
 		for (const [eng, list] of this.projectsByEngine) {
 			this.projectsByEngine.set(
 				eng,
-				list.filter((p) => normalizePathKey(p.path) !== cwdKey),
+				list.filter((p) => normalizePathKey(p.path) !== key),
 			);
 		}
 	}
@@ -593,15 +595,19 @@ export class SessionFrameView {
 		}
 		const merged = Array.from(byId.values());
 		// 子代理行只归父行所在项目：通用引擎席位给每个项目出帧时会把跨引擎子代理全量塞进来
-		// （父在 pi 会话里），不校验父行就落到别的项目下面。父行不在本项目合并结果里就丢掉。
+		// （父在 pi 会话里）。行自带归属工作目录时按它是否属于本项目判断（跨项目子代理的 cwd 是子目录/别的项目），
+		// 不因父行暂不在本页（hasMore / 未驻留）而误杀本项目自己的子代理。
 		const present = new Set<string>();
+		const requestedKey = normalizePathKey(project);
 		for (const r of merged) {
 			present.add(r.key.id.trim().toLowerCase());
 			if (r.handleId) present.add(r.handleId.trim().toLowerCase());
 		}
 		const kept = merged.filter((r) => {
 			const pid = r.lineage?.parent?.id;
-			return !pid || present.has(pid.trim().toLowerCase());
+			if (!pid || present.has(pid.trim().toLowerCase())) return true;
+			if (r.project) return normalizePathKey(r.project) === requestedKey;
+			return true;
 		});
 		// 跨引擎子代理计数：各引擎自己的 lineage 只数本引擎子行，这里按父 id 重算（取较大值）。
 		const childCounts = new Map<string, number>();
@@ -613,7 +619,10 @@ export class SessionFrameView {
 		}
 		const rows = kept
 			.map((r) => {
-				const extra = childCounts.get(r.key.id.trim().toLowerCase()) ?? 0;
+				const extra = Math.max(
+					childCounts.get(r.key.id.trim().toLowerCase()) ?? 0,
+					...(r.handleId ? [childCounts.get(r.handleId.trim().toLowerCase()) ?? 0] : []),
+				);
 				const have = r.lineage?.childCount ?? 0;
 				if (extra <= have) return r;
 				return { ...r, lineage: { ...(r.lineage ?? { depth: 0, childCount: 0 }), childCount: extra } };

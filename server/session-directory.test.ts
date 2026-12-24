@@ -9,6 +9,7 @@ import {
 	type HistoryRootResolver,
 } from "./session-directory.js";
 import type { ProjectSummary, SessionRow, SessionSearchResult } from "../shared/protocol.js";
+import { normalizePathKey } from "./core/runtime/projects-schema.js";
 import { UniversalSessionStore } from "./universal/session-store.js";
 import type { UniversalConversation } from "./universal/universal-types.js";
 
@@ -275,7 +276,7 @@ describe("SessionFrameView · 会话行（session_rows 跨引擎聚合）", () =
 		const view = new SessionFrameView(["pi", "claude"]);
 		view.recordSessionRows("pi", "/repo/app", [row("pi", "p1")]);
 		view.recordSessionRows("codex", "/repo/other", [row("codex", "c1")]);
-		expect(view.projectKeys().sort()).toEqual(["/repo/app", "/repo/other"]);
+		expect(view.projectKeys().sort()).toEqual([normalizePathKey("/repo/app"), normalizePathKey("/repo/other")].sort());
 	});
 
 	it("pruneSessionRows 按转录地址 / 会话 id 摘行并返回受影响项目；clearProjectSessionRows 清空", () => {
@@ -286,9 +287,9 @@ describe("SessionFrameView · 会话行（session_rows 跨引擎聚合）", () =
 		]);
 		view.recordSessionRows("codex", "/p2", [row("codex", "conv-9")]);
 
-		expect(view.pruneSessionRows("/s/a.jsonl", "pi")).toEqual(["/p1"]);
+		expect(view.pruneSessionRows("/s/a.jsonl", "pi")).toEqual([normalizePathKey("/p1")]);
 		expect(view.mergedSessionRows("/p1")?.rows.map((r) => r.key.id)).toEqual(["p2"]);
-		expect(view.pruneSessionRows("conv-9", "codex")).toEqual(["/p2"]);
+		expect(view.pruneSessionRows("conv-9", "codex")).toEqual([normalizePathKey("/p2")]);
 		expect(view.mergedSessionRows("/p2")?.rows).toEqual([]);
 
 		view.clearProjectSessionRows("/p1");
@@ -330,17 +331,20 @@ describe("SessionFrameView · 会话行（session_rows 跨引擎聚合）", () =
 		expect(merged.rows.map((r) => r.key.id).sort()).toEqual(["01a2-parent", "subconv-1"]);
 		expect(merged.rows.find((r) => r.key.id === "01a2-parent")?.lineage?.childCount).toBe(1);
 
-		// 同一个子代理被别的项目帧塞进来（父行不在那里）：丢掉，不抢归属
+		// 同一个子代理被别的项目帧塞进来（cwd 不属于那里、父行不在那里）：丢掉，不抢归属
 		view.recordSessionRows("codex", "/repo/other", [child]);
 		const other = view.mergedSessionRows("/repo/other")!;
 		expect(other.rows).toEqual([]);
+
+		// 分页只给了子代理行（父行尚未入本页帧）：cwd 属于本项目时不误杀
+		const view2 = new SessionFrameView(["pi", "codex"]);
+		view2.recordSessionRows("codex", "/repo/app", [child]);
+		expect(view2.mergedSessionRows("/repo/app")?.rows.map((r) => r.key.id)).toEqual(["subconv-1"]);
 	});
 
 	it("lineage.childCount 已更大时不被重算值覆盖（引擎原生子行未全在本帧）", () => {
 		const view = new SessionFrameView(["pi", "codex"]);
-		view.recordSessionRows("pi", "/repo/app", [
-			row("pi", "01a2-parent", { lineage: { depth: 0, childCount: 5 } }),
-		]);
+		view.recordSessionRows("pi", "/repo/app", [row("pi", "01a2-parent", { lineage: { depth: 0, childCount: 5 } })]);
 		view.recordSessionRows("codex", "/repo/app", [
 			row("codex", "subconv-1", { lineage: { parent: { engine: "pi", id: "01a2-parent" }, depth: 1, childCount: 0 } }),
 		]);

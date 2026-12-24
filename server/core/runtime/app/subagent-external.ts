@@ -96,9 +96,26 @@ export function createExternalSubagentSupport(input: {
 			return undefined;
 		}
 		if (!meta) {
-			// 重启后 externalRuns 清空：宿主桥还能查到子代理快照（已落盘的跨引擎子会话）就照常认它。
-			if (!snap) return undefined;
-			meta = { parentId: snap.parentId ?? "", type: snap.type, title: snap.title, prompt: snap.prompt };
+			// 重启后 externalRuns 清空：宿主桥还能查到子代理快照（已落盘的跨引擎子会话）就照常认它；
+			// 会话尚未加载进内存时回查已落盘列表，保证 list 列出的条目 get 也能命中。
+			let persistedSnap: SubagentSnapshot | undefined;
+			if (!snap) {
+				try {
+					persistedSnap = bridge?.listPersisted?.().find((item) => item.convId === id);
+				} catch {
+					persistedSnap = undefined;
+				}
+			}
+			const known = snap ?? persistedSnap;
+			if (!known) return undefined;
+			meta = {
+				parentId: known.parentId ?? "",
+				type: known.type,
+				title: known.title,
+				prompt: known.prompt,
+			};
+			externalRuns.set(id, meta);
+			if (persistedSnap && !snap) return persistedSnap;
 		}
 		if (snap) return { ...snap, parentId: snap.parentId ?? meta.parentId };
 		return {
@@ -155,7 +172,8 @@ export function createExternalSubagentSupport(input: {
 		// 子会话落盘的 `subagentParentId` 必须是稳定身份（父会话的 session uuid）：进程内序号 `c-N`
 		// 重启就重新编号、还会被别人复用，落盘后重启必成孤儿行（同 subagent-link.ts「身份口径」）。
 		const parentOpened = runtime.options?.sessions?.get?.(parentId);
-		const durableParentId = parentOpened?.sessionId ?? sessionIdFromSessionFile(parentConv?.meta.sessionFile) ?? parentId;
+		const durableParentId =
+			parentOpened?.sessionId ?? sessionIdFromSessionFile(parentConv?.meta.sessionFile) ?? parentId;
 		const titleLine = (spec.prompt.split("\n")[0] ?? "").trim().slice(0, 40) || spec.prompt.slice(0, 40);
 		const res = await bridge.spawn({
 			engine,

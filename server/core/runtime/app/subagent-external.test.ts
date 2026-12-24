@@ -41,7 +41,10 @@ describe("domains/subagents · 父身份别名互认", () => {
 
 describe("core/runtime/app · 跨引擎子代理支撑", () => {
 	function supportOf(bridge: Partial<ExternalSubagentBridge>, parentOver: Record<string, unknown> = {}) {
-		const parent = { id: "c-1", meta: { sessionFile: "/s/2026-12-24T00-00-00_11111111-2222-3333-4444-555555555555.jsonl" } };
+		const parent = {
+			id: "c-1",
+			meta: { sessionFile: "/s/2026-12-24T00-00-00_11111111-2222-3333-4444-555555555555.jsonl" },
+		};
 		const runtime = {
 			clientId: "client-a",
 			cwd: "/repo/app",
@@ -70,11 +73,22 @@ describe("core/runtime/app · 跨引擎子代理支撑", () => {
 		const support = supportOf({ continue: cont });
 		const res = await support.resume("subconv-1", ["c-1", "uuid-parent"], "接着干");
 		expect(cont).toHaveBeenCalledWith("subconv-1", "接着干", "client-a", ["c-1", "uuid-parent"]);
-		expect(res).toMatchObject({ ok: true, runId: "subconv-1", convId: "subconv-1", mode: "continue", previousState: "done" });
+		expect(res).toMatchObject({
+			ok: true,
+			runId: "subconv-1",
+			convId: "subconv-1",
+			mode: "continue",
+			previousState: "done",
+		});
 	});
 
 	it("resume 遇到别的父对话 → parent_missing；桥没接 → undefined", async () => {
-		const cont = vi.fn(async () => ({ ok: true, convId: "subconv-1", parentId: "other-parent", previousState: "done" }));
+		const cont = vi.fn(async () => ({
+			ok: true,
+			convId: "subconv-1",
+			parentId: "other-parent",
+			previousState: "done",
+		}));
 		const support = supportOf({ continue: cont });
 		expect(await support.resume("subconv-1", ["c-1"], "x")).toMatchObject({ ok: false, error: "parent_missing" });
 		const noBridge = supportOf({});
@@ -90,5 +104,7 @@ describe("core/runtime/app · 跨引擎子代理支撑", () => {
 		// 已在列表里的不重复追加
 		support.appendSnapshots(list);
 		expect(list).toHaveLength(1);
+		// 会话尚未加载进内存（bridge.get 查不到）时，snapshot 也能从落盘列表认回并缓存
+		expect(support.snapshot("subconv-disk")?.title).toBe("subconv-disk");
 	});
 });
