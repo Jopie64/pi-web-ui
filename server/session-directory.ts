@@ -591,13 +591,40 @@ export class SessionFrameView {
 			if (stored.project) resolvedProject = stored.project;
 			for (const row of stored.rows) byId.set(sessionKeyId(row.key), row);
 		}
-		const rows = Array.from(byId.values()).sort((a, b) => {
-			if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-			const ta = a.editedAt ?? a.modified;
-			const tb = b.editedAt ?? b.modified;
-			if (ta !== tb) return tb - ta;
-			return sessionKeyId(a.key).localeCompare(sessionKeyId(b.key));
+		const merged = Array.from(byId.values());
+		// 子代理行只归父行所在项目：通用引擎席位给每个项目出帧时会把跨引擎子代理全量塞进来
+		// （父在 pi 会话里），不校验父行就落到别的项目下面。父行不在本项目合并结果里就丢掉。
+		const present = new Set<string>();
+		for (const r of merged) {
+			present.add(r.key.id.trim().toLowerCase());
+			if (r.handleId) present.add(r.handleId.trim().toLowerCase());
+		}
+		const kept = merged.filter((r) => {
+			const pid = r.lineage?.parent?.id;
+			return !pid || present.has(pid.trim().toLowerCase());
 		});
+		// 跨引擎子代理计数：各引擎自己的 lineage 只数本引擎子行，这里按父 id 重算（取较大值）。
+		const childCounts = new Map<string, number>();
+		for (const r of kept) {
+			const pid = r.lineage?.parent?.id;
+			if (!pid) continue;
+			const k = pid.trim().toLowerCase();
+			childCounts.set(k, (childCounts.get(k) ?? 0) + 1);
+		}
+		const rows = kept
+			.map((r) => {
+				const extra = childCounts.get(r.key.id.trim().toLowerCase()) ?? 0;
+				const have = r.lineage?.childCount ?? 0;
+				if (extra <= have) return r;
+				return { ...r, lineage: { ...(r.lineage ?? { depth: 0, childCount: 0 }), childCount: extra } };
+			})
+			.sort((a, b) => {
+				if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+				const ta = a.editedAt ?? a.modified;
+				const tb = b.editedAt ?? b.modified;
+				if (ta !== tb) return tb - ta;
+				return sessionKeyId(a.key).localeCompare(sessionKeyId(b.key));
+			});
 		const elsewhere: ElsewhereRunning[] = [];
 		for (const engine of this.allEngines) {
 			const list = this.sessionElsewhereByEngine.get(engine);
