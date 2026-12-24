@@ -125,7 +125,9 @@ export function buildConversationRows(convs: SessionRow[], collapsedParentIds: S
 		seen.add(id);
 
 		const myKids = kids.get(id) ?? [];
-		const hasKids = myKids.length > 0;
+		// 子行可能不在当前行集里（历史子行没驻留，或跨引擎子行），此时 `lineage.childCount` 是唯一事实。
+		const lineageKids = c.lineage?.childCount ?? 0;
+		const hasKids = myKids.length > 0 || lineageKids > 0;
 		const isCollapsed = hasKids && collapsedParentIds.has(id);
 
 		let descendantCount = 0;
@@ -152,7 +154,7 @@ export function buildConversationRows(convs: SessionRow[], collapsedParentIds: S
 			depth,
 			hasKids,
 			isCollapsed,
-			descendantCount,
+			descendantCount: Math.max(descendantCount, lineageKids),
 			hasStreaming,
 			hasError,
 			hasQuestion,
