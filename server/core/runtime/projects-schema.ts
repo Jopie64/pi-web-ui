@@ -5,6 +5,13 @@ import type { ClientSettings, SettingsPreset } from "./settings-schema.js";
 /** 一次扫盘最多记多少个最近项目（老实现 `ensureProjectsCache` 的上限）。 */
 export const RECENT_PROJECTS_MAX = 100;
 
+/** Internal disk-discovery metadata; `hasRealChat` is never persisted or sent over the wire. */
+export interface DiscoveredProject {
+	path: string;
+	lastUsed: number;
+	hasRealChat?: boolean;
+}
+
 export interface MarkerSettings {
 	/** 已关闭的标记名。全局状态由此派生：任意一个标记开着 = 全局启用，全部关闭 = 全局关闭。 */
 	disabledMarkers: string[];

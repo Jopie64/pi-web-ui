@@ -524,7 +524,22 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 		getCwd: () => runtime.registry.activeConv()?.meta.cwd ?? runtime.cwd,
 		getLang: () => langOf(),
 	});
-	const workspaceHost = deps.workspaceHost?.({ getCwd: () => runtime.cwd });
+	const rawWorkspaceHost = deps.workspaceHost?.({ getCwd: () => runtime.cwd });
+	const workspaceHost = rawWorkspaceHost
+		? {
+				...rawWorkspaceHost,
+				onChanged: async (nextCwd: string, roots: readonly string[]) => {
+					if (nextCwd && typeof stateStore.remember === "function") {
+						try {
+							stateStore.remember(runtime.clientId, nextCwd, { promote: false });
+						} catch {
+							// Best effort: a state-storage failure must not block workspace switching.
+						}
+					}
+					return await rawWorkspaceHost.onChanged?.(nextCwd, roots);
+				},
+			}
+		: undefined;
 	// 工具信息面：覆盖表来自这个客户端的设置快照（`SettingsService.current.toolPromptOverrides` 同一份）。
 	const toolInfo = deps.toolInfo?.({
 		toolPromptOverrides: () => stateStore.getSettingsSnapshot(clientId).toolPromptOverrides,

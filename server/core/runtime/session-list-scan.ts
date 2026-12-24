@@ -65,6 +65,7 @@ const SUBAGENT_LINK_KEY = Buffer.from(SUBAGENT_LINK_CUSTOM_TYPE);
 const SUBAGENT_UNLINK_KEY = Buffer.from(SUBAGENT_UNLINK_CUSTOM_TYPE);
 const SUBAGENT_CHILD_KEY = Buffer.from(SUBAGENT_CHILD_CUSTOM_TYPE);
 const MESSAGE_TYPE_RE = /"type"\s*:\s*"message"/;
+const USER_ROLE_RE = /"role"\s*:\s*"user"/;
 
 function isWs(b: number): boolean {
 	return b === 0x20 || b === 0x09 || b === 0x0d || b === 0x0a;
@@ -119,11 +120,14 @@ function applyLine(line: Buffer, st: Fields): void {
 		line.indexOf(SUBAGENT_UNLINK_KEY) < 0 &&
 		line.indexOf(SUBAGENT_CHILD_KEY) < 0
 	) {
-		const head = line.toString("utf8", 0, 140);
+		const head = line.toString("utf8", 0, 180);
 		if (MESSAGE_TYPE_RE.test(head)) {
 			st.messageCount++;
 			const ts = firstNumericTimestamp(line);
-			if (ts !== null && ts > st.lastActivityTime) st.lastActivityTime = ts;
+			if (ts !== null) {
+				if (ts > st.lastActivityTime) st.lastActivityTime = ts;
+				if (USER_ROLE_RE.test(head) && ts > (st.lastUserMessageTime ?? 0)) st.lastUserMessageTime = ts;
+			}
 		}
 		return;
 	}
