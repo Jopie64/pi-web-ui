@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { Meta } from "typebox/schema";
 import { Value } from "typebox/value";
 import { evaluateDecision, evaluateDecisionBatch, makeDecideTool } from "./decision-service.js";
+import { normalizeToolSchemaDialect } from "./core/runtime/adapters/sdk/tool-schema-dialect.js";
 
-/** 供应商校验工具 schema 用的就是它：draft-07 元组形态（`items: [...]`）在这里当场报错。 */
+/** 部分 OpenAI 兼容供应商按 2020-12 meta-schema 拒收 draft-07 元组。 */
 const SCHEMA_2020_12 = Meta["https://json-schema.org/draft/2020-12/schema"];
 
 describe("decision-service", () => {
@@ -121,27 +122,26 @@ describe("decision-service", () => {
 		expect((toolRes.details as any).results).toHaveLength(2);
 	});
 
-	it("decide 的 range 是方言中立的定长数对：单条与批量共用同一份 schema，长度与类型照旧卡死", () => {
+	it("decide 的 range 本地按元组校验，出站归一后满足严格供应商的 2020-12 方言", () => {
 		const parameters = makeDecideTool({} as any).parameters as any;
-		// 整份 schema（含 questions 与 items[].questions）必须是 2020-12 接受的形态：
-		// 只要里面还带 draft-07 元组，DeepSeek 就会因为一个没被调用的工具而 400 整轮。
-		expect(Value.Errors(SCHEMA_2020_12 as any, parameters)).toEqual([]);
-
 		const question = parameters.properties.questions.patternProperties["^.*$"];
 		const batchQuestion = parameters.properties.items.items.properties.questions.patternProperties["^.*$"];
-		expect(question.properties.range).toEqual({
-			type: "array",
-			items: { type: "number" },
-			minItems: 2,
-			maxItems: 2,
-		});
-		expect(batchQuestion.properties.range).toEqual(question.properties.range);
-		expect(question.required).not.toContain("range");
 
+		// 本地声明保持元组语义，长度与类型照旧卡死（两个入口共用同一 range 字段）。
 		const range = question.properties.range;
+		expect(batchQuestion.properties.range).toEqual(range);
+		expect(question.required).not.toContain("range");
 		expect(Value.Errors(range, [0, 10])).toHaveLength(0);
 		expect(Value.Errors(range, [0]).length).toBeGreaterThan(0);
 		expect(Value.Errors(range, [0, 1, 2]).length).toBeGreaterThan(0);
 		expect(Value.Errors(range, [0, "10"]).length).toBeGreaterThan(0);
+
+		// 发往 provider 前的统一归一：整份 schema 过 2020-12 meta-schema，且保住定长约束。
+		const normalized = normalizeToolSchemaDialect(parameters) as typeof parameters;
+		expect(Value.Errors(SCHEMA_2020_12 as any, normalized)).toEqual([]);
+		const wireRange = (normalized.properties as any).questions.patternProperties["^.*$"].properties.range;
+		expect(Array.isArray(wireRange.items)).toBe(false);
+		expect(wireRange.minItems).toBe(2);
+		expect(wireRange.maxItems).toBe(2);
 	});
 });

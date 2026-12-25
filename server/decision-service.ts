@@ -413,10 +413,9 @@ const DecisionQuestionSchema = Type.Object({
 	type: Type.Union([Type.Literal("noul"), Type.Literal("choice"), Type.Literal("score")]),
 	prompt: Type.String(),
 	options: Type.Optional(Type.Array(Type.String())),
-	// 定长数对 `[下限, 上限]`：不能用 `Type.Tuple`——TypeBox 1.x 只产出 draft-07 的
-	// `items: [...]` + `additionalItems`，按 2020-12 校验的供应商（DeepSeek）会因此 400 整轮（#1232）。
-	// `minItems/maxItems` 是元组语义的等价物，也是这两个数的唯一校验点（handler 不重复判长度）。
-	range: Type.Optional(Type.Array(Type.Number(), { minItems: 2, maxItems: 2 })),
+	// 定长数对 `[下限, 上限]`：本地按元组语义校验，发往 provider 前的方言降级由
+	// tool-schema-dialect.ts 统一收口（兼容拒收 `items: [...]` 的供应商，#1232）。
+	range: Type.Optional(Type.Tuple([Type.Number(), Type.Number()])),
 });
 
 const DecideParamsSchema = Type.Object({
