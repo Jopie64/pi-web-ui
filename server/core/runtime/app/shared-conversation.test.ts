@@ -177,7 +177,7 @@ describe("dispatchSharedConversationMessage：观众输入路由回宿主对话"
 		expect(h.viewerFrames.at(-1)).toMatchObject({ type: "notice", level: "warning" });
 	});
 
-	it("共享视图里的斜杠命令不进模型，提示回原持有端执行", () => {
+	it("共享视图里的斜杠命令同样交给持有方会话执行（过户只作表面提示）", () => {
 		const h = makeHarness();
 		h.openViewer("browser-1");
 		h.viewerFrames.length = 0;
@@ -185,8 +185,8 @@ describe("dispatchSharedConversationMessage：观众输入路由回宿主对话"
 			type: "prompt",
 			text: "/help",
 		});
-		expect(h.handlers.submitPromptToConversation).not.toHaveBeenCalled();
-		expect(h.viewerFrames.at(-1)).toMatchObject({ type: "notice", level: "warning" });
+		expect(h.handlers.submitPromptToConversation).toHaveBeenCalledTimes(1);
+		expect(h.viewerFrames.some((frame) => frame.type === "notice")).toBe(false);
 	});
 
 	it("set_model / set_thinking 改成目标对话级（不写宿主项目记忆）", () => {

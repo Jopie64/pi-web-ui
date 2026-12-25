@@ -92,6 +92,8 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 
 	const seenKeys = new Set<string>();
 	const synthetic: SessionRow[] = [];
+	const rowByElsewhere = new Map<ElsewhereRunning, SessionRow>();
+	const childParentRef = new Map<SessionRow, { owner?: string; parentId: string }>();
 
 	for (const w of input.elsewhere) {
 		if (!w.cwd || normalizePathKey(w.cwd) !== targetProjectKey) continue;
@@ -107,9 +109,7 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 			(!w.sessionFile && w.independent !== false ? byTitle.get(w.title) : undefined);
 
 		if (matched) {
-			// 已在本端驻留：不再标「别处」，也不重复出第二行。
-			if (matched.resident) continue;
-			if (w.convId && !matched.handleId) matched.handleId = w.convId;
+			// 本端已有对应行时不另造重复行；但仍如实标出「另一处」持有关系，且不写对方的局部 convId（如 c-1）到 handleId。
 			matched.activity = {
 				...matched.activity,
 				...(w.isStreaming ? { streaming: true } : {}),
@@ -120,6 +120,7 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 			if (w.channel && !matched.badges?.channel) {
 				matched.badges = { ...matched.badges, channel: w.channel };
 			}
+			rowByElsewhere.set(w, matched);
 			continue;
 		}
 
@@ -131,17 +132,14 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 		if (seenKeys.has(dedupKey)) continue;
 		seenKeys.add(dedupKey);
 
-		const rowKey =
-			w.convId && w.owner
-				? `elsewhere:${w.owner}:${w.convId}`
-				: fileKey
-					? `elsewhere:${w.owner}:${targetProjectKey}:${fileKey}`
-					: `elsewhere:${targetProjectKey}:${w.title}${w.owner ? `:${w.owner}` : ""}`;
-		const parentRowKey = w.isSubagent && w.parentId ? w.parentId : undefined;
+		const stableId =
+			w.sessionId ||
+			(fileKey ? fileKey : undefined) ||
+			(w.owner && w.convId ? `elsewhere:${w.owner}:${w.convId}` : `elsewhere:${targetProjectKey}:${w.title}`);
 
-		synthetic.push({
-			key: { engine: wEngine, id: rowKey },
-			handleId: w.convId ?? rowKey,
+		const row: SessionRow = {
+			key: { engine: wEngine, id: stableId },
+			handleId: stableId,
 			project: w.cwd,
 			title: w.title,
 			displayName: w.title.trim() || DEFAULT_DISPLAY_NAME,
@@ -159,17 +157,48 @@ export function buildSessionRows(input: SessionFrameInput): SessionRow[] {
 			},
 			...(w.sessionFile ? { address: w.sessionFile } : {}),
 			...(w.channel ? { badges: { channel: w.channel } } : {}),
-			...(parentRowKey ? { lineage: { parent: { engine: wEngine, id: parentRowKey }, depth: 1, childCount: 0 } } : {}),
-		});
+		};
+		synthetic.push(row);
+		rowByElsewhere.set(w, row);
+		if (w.isSubagent && w.parentId) childParentRef.set(row, { owner: w.owner, parentId: w.parentId });
+	}
+
+	// w.parentId 是持有方局部 convId（c-N），而 lineage.parent.id 必须是父行 key.id：跨端行 handleId 用稳定 id 后两者不再相等。
+	const scopedConvKey = new Map<string, string>();
+	const globalKey = new Map<string, string>();
+	for (const [w, row] of rowByElsewhere) {
+		if (w.convId && w.owner) scopedConvKey.set(`${w.owner}\0${w.convId}`, row.key.id);
+		for (const alias of [row.key.id, row.handleId, row.address, w.sessionId, w.sessionFile]) {
+			if (alias && !globalKey.has(alias)) globalKey.set(alias, row.key.id);
+		}
+	}
+	for (const [row, ref] of childParentRef) {
+		const parentKey =
+			(ref.owner ? scopedConvKey.get(`${ref.owner}\0${ref.parentId}`) : undefined) ?? globalKey.get(ref.parentId);
+		if (parentKey && parentKey !== row.key.id) {
+			row.lineage = {
+				parent: { engine: row.key.engine, id: parentKey },
+				depth: 1 + (rows.find((p) => p.key.id === parentKey)?.lineage?.depth ?? 0),
+				childCount: 0,
+			};
+		}
 	}
 
 	if (synthetic.length === 0) return rows;
-	const presentIds = new Set<string>(rows.map((r) => r.handleId ?? r.key.id));
-	for (const r of synthetic) presentIds.add(r.handleId ?? r.key.id);
-	const kept = synthetic.filter((r) => {
-		if (r.persisted || !r.lineage?.parent) return true;
-		return presentIds.has(r.lineage.parent.id);
-	});
+	const presentKeys = new Set<string>(rows.map((r) => r.key.id));
+	for (const r of synthetic) presentKeys.add(r.key.id);
+	const kept = synthetic.filter((r) => !r.lineage?.parent || presentKeys.has(r.lineage.parent.id));
+	const childCounts = new Map<string, number>();
+	for (const r of kept) {
+		const pid = r.lineage?.parent?.id;
+		if (pid) childCounts.set(pid, (childCounts.get(pid) ?? 0) + 1);
+	}
+	for (const r of [...rows, ...kept]) {
+		const extra = childCounts.get(r.key.id) ?? 0;
+		if (extra > (r.lineage?.childCount ?? 0)) {
+			r.lineage = { ...(r.lineage ?? { depth: 0 }), childCount: extra };
+		}
+	}
 	return [...rows, ...kept];
 }
 

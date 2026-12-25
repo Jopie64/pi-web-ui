@@ -34,7 +34,7 @@ export interface LeftPanelProps {
 			| { type: "new_cli_chat"; config: NativeCliConfig; cwd?: string }
 			| { type: "list_sessions"; path?: string; limit?: number }
 			| { type: "list_projects" }
-			| { type: "switch_session"; path: string; engine?: EngineId }
+			| { type: "switch_session"; path: string; engine?: EngineId; sessionId?: string }
 			| { type: "switch_conversation"; id: string; engine?: EngineId }
 			| { type: "handoff_conversation"; id: string; engine: string; detailed?: boolean }
 			| { type: "set_cwd"; path: string; name?: string }
@@ -126,7 +126,8 @@ export function categorizeTitle(
 		return { cleanTitle: m[2]?.trim() || rawTitle, categoryTag: { key: "wechat", label: channelBadgeLabel(m[1]!, t) } };
 	}
 	if (flags.fork) return { cleanTitle: rawTitle, categoryTag: { key: "fork", label: t("lpBadgeFork") } };
-	if (flags.scheduler) return { cleanTitle: rawTitle, categoryTag: { key: "scheduler", label: t("lpBadgeScheduler") } };
+	// 定时任务徽标由行尾 scheduledTaskBadge 单处展示，不再叠加一个「调度」分类标签造成双标签拥挤。
+	if (flags.scheduler) return { cleanTitle: rawTitle, categoryTag: null };
 	if (flags.tui) return { cleanTitle: rawTitle, categoryTag: { key: "tui", label: "TUI" } };
 	return { cleanTitle: rawTitle, categoryTag: null };
 }

@@ -39,6 +39,7 @@ export interface ConversationRowProps {
 	panelSend: (
 		msg:
 			| { type: "switch_conversation"; id: string; engine?: EngineId }
+			| { type: "switch_session"; path: string; sessionId?: string }
 			| { type: "open_shared_conversation"; owner: string; id: string; readOnly?: boolean }
 			| { type: "open_scheduled_conversation"; taskId: string; conversationId?: string; sessionFile?: string }
 			| { type: "take_over_conversation"; owner: string; id: string }
@@ -142,7 +143,11 @@ export function ConversationRow({
 		const subagentParentId = isSubagentRow ? (rowParentId(c) ?? undefined) : undefined;
 		const sharedConvId = (subagentParentId ?? elseConvId) as string | undefined;
 		// 任何端都可以附着到别处托管的对话上（共享视图：可直接看、可直接继续聊，不迁移所有权）。
-		const canClick = Boolean(elseOwner && (isScheduler ? elseConvId : sharedConvId));
+		// 统一可点击：只要有转录文件路径、稳定会话 id 或可共享定位的持有方 id，就允许直接打开（不再按「主设备/只读」锁死）。
+		const rowFile = v.address || "";
+		const rowStableSessionId = v.sessionId && !v.sessionId.startsWith("elsewhere:") ? v.sessionId : "";
+		// 统一可点击：只要有转录路径、稳定会话 id 或可共享定位的持有方 id，就允许打开（不再按「主设备」锁死）。
+		const canClick = Boolean(rowFile || rowStableSessionId || (elseOwner && (isScheduler ? elseConvId : sharedConvId)));
 		const active = sharedConversationOwner === elseOwner && activeConversationId === elseConvId;
 		// 事实先采集，优先级由 `row-status` 单源裁定（这一族与运行/历史行共用同一张表）。
 		const elseFacts: RowActivityFacts = {
@@ -213,12 +218,20 @@ export function ConversationRow({
 					onClick={
 						canClick
 							? () => {
+									if (rowFile) {
+										panelSend({
+											type: "switch_session",
+											path: rowFile,
+											...(rowStableSessionId || elseConvId ? { sessionId: rowStableSessionId || elseConvId } : {}),
+										});
+										return;
+									}
 									if (isScheduler) {
-										// 定时任务的对话进面板那套「查看对话」。
 										panelSend({
 											type: "open_scheduled_conversation",
 											taskId: (elseOwner as string).replace(/^scheduler:(?:wake-)?/, ""),
 											conversationId: elseConvId as string,
+											...(rowFile ? { sessionFile: rowFile } : {}),
 										});
 										return;
 									}
@@ -374,7 +387,7 @@ export function ConversationRow({
 		);
 	}
 
-	const active = !sharedConversationOwner && activeConversationId === v.id;
+	const active = activeConversationId === v.id || activeConversationId === v.sessionId;
 	const isCli = Boolean(v.nativeCli);
 	const cliPhase = v.nativeCli?.status?.phase;
 	const cliState = isCli ? nativeCliRowState(v.nativeCli, v.error) : undefined;

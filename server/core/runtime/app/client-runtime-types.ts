@@ -68,6 +68,7 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	/** 宿主侧的会话级权限条目读写（`server/core-preset-adapter.ts`）；缺省 = `setPermissionPreset` 同步抛。 */
 	presetTranscript?: () => PresetTranscriptPort | undefined;
 	/** 删会话文件前的路径谓词（缺省 fail-closed：一律拒绝）。 */ isAllowedPath?(path: string): boolean;
+	/** pi agent 目录（按 sessionId 查转录）。 */ agentDir?: string;
 	/** 把归一后的标题追加进对话转录（缺省只改内存）；返回 SDK 最终落盘的标题。 */
 	persistSessionTitle?(sessionFile: string, title: string): Promise<SessionTitleResult> | SessionTitleResult;
 	/** 终端管理器来源（缺省 = 终端能力未接）。 */ terminalManagerFor?(conversationId: string): unknown;

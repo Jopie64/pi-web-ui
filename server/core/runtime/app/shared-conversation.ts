@@ -55,14 +55,21 @@ export class SharedViewerRegistry {
 		options?: { readOnly?: boolean },
 	): boolean {
 		const ownerRt = runtimes.get(ownerId);
-		const conv = ownerRt?.registry.get(convId);
+		// 兼容客户端传稳定 sessionId（UUID）而非持有方局部 convId（如 c-2）：先在持有方已打开会话里按 UUID 定位。
+		const conv =
+			ownerRt?.registry.get(convId) ??
+			(ownerRt && !/^c-\d+$/.test(convId)
+				? ownerRt.registry.list().find((item) => item.meta.sessionFile?.includes(convId))
+				: undefined);
 		if (!ownerRt || !conv) return false;
-		const readOnly = options?.readOnly !== false;
+		// 默认可写共享：只有显式要求 readOnly:true（如专门预览）才锁输入。
+		const readOnly = options?.readOnly === true;
+		const resolvedConvId = conv.id;
 		const prev = this.viewers.get(viewerId);
 		if (prev && prev.send !== send) this.channels.delete(prev.send);
 		const entry: SharedViewerEntry = {
 			ownerId,
-			conversationId: convId,
+			conversationId: resolvedConvId,
 			readOnly,
 			send,
 			rev: prev && prev.ownerId === ownerId && prev.conversationId === convId ? prev.rev : 0,

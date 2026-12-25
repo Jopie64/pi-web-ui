@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sessionKeyOf } from "../../shared/session";
 import type { SessionRow } from "../../shared/protocol";
-import { buildConversationRows } from "./conv-groups";
+import { buildConversationRows, groupConversations } from "./conv-groups";
 
 function row(id: string, over: Partial<SessionRow> = {}): SessionRow {
 	return {
@@ -62,5 +62,26 @@ describe("buildConversationRows（子代理徽标）", () => {
 		const rows = buildConversationRows([row("solo")]);
 		expect(rows[0].hasKids).toBe(false);
 		expect(rows[0].descendantCount).toBe(0);
+	});
+
+	it("驻留父行有 handleId（c-N）时仍按 key.id 父子边嵌套、同组归项目并按句柄折叠", () => {
+		const PU = "aaaaaaaa-1111-4111-8111-111111111111";
+		const parent = row(PU, { handleId: "c-1", lineage: { depth: 0, childCount: 1 } });
+		const child = row("sa-child", {
+			handleId: "sa-child",
+			project: "/proj/alpha-worktree",
+			persisted: false,
+			lineage: { parent: sessionKeyOf("pi", PU), depth: 1, childCount: 0 },
+		});
+		const groups = groupConversations([parent, child], "/proj/alpha", "c-1");
+		expect(groups).toHaveLength(1);
+		expect(groups[0].cwd).toBe("/proj/alpha");
+		const open = buildConversationRows(groups[0].convs, new Set());
+		expect(open.map((r) => [r.c.key.id, r.depth])).toEqual([
+			[PU, 0],
+			["sa-child", 1],
+		]);
+		const collapsed = buildConversationRows(groups[0].convs, new Set(["c-1"]));
+		expect(collapsed.map((r) => r.c.key.id)).toEqual([PU]);
 	});
 });

@@ -234,7 +234,8 @@ describe("通用引擎会话行 · 目标项目 / hasMore（旧 sessions 帧退�
 		emitUniversalShadowSessionRows(host, "codex");
 		const frame = rowsOf(sent);
 		expect(frame.rows).toHaveLength(1);
-		expect(frame.rows[0]?.handleId).toBe("a");
+		// 匹配本地行时不把 elsewhere 的句柄写进 handleId（有效 id 回退 key.id），绝不串成持有方局部 convId。
+		expect(frame.rows[0]?.handleId ?? frame.rows[0]?.key.id).toBe("a");
 		expect(frame.rows[0]?.activity.elsewhere).toBe("other-client");
 		expect(frame.rows[0]?.activity.streaming).toBe(true);
 	});

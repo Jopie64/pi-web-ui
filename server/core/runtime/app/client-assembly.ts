@@ -489,6 +489,7 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		},
 		terminalManagerFor: (conversationId) => terminalHost.managerFor(conversationId, cwd),
 		isAllowedPath: (target) => isInsideSessionsDir(options.agentDir ?? cwd, target),
+		agentDir: options.agentDir ?? cwd,
 		hasQuestionOf: (cid) => askWaiter.pendingForSnapshot(cid).length > 0,
 		elsewhere: () => ctx.listExternalRunning(runtime.clientId),
 		getQueuedQuestions: () => collectQueuedQuestions(ctx.runtimes, ctx.askWaiters, runtime.clientId),

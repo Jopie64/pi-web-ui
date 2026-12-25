@@ -389,6 +389,19 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 							// 终端接管 bash：宿主工厂返回实现就替换内置 bash（见 `terminal-bash-wiring.ts`）。
 							...terminalBashOption(deps, conv, resolveWorkspaceSessionDir(deps.stateStore.dataDir, conv.meta.cwd)),
 						}),
+						// 带 `soft` 参数的 `edit` 覆盖（定义归宿主叶子 `edit-tool.ts`）：同名后写覆盖上面的 guarded `edit`，
+						// 与内置 `edit` 一样不额外进 modeGated 重包装，门控口径不变。
+						...(deps.hostTools?.editTool
+							? [
+									deps.hostTools.editTool(
+										hostToolMountContext({
+											conv,
+											lang: () => deps.langOf(deps.clientId),
+											askApproval: askApprovalFor(conv),
+										}),
+									),
+								]
+							: []),
 						makeBgTaskTool({ background: () => deps.getFaces().background, conversation: () => conv.id }),
 						/**
 						 * `patch` 是宿主工具（SDK 没内置它）：不注册就永远不能在活跃集里出现，

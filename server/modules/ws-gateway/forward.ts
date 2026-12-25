@@ -244,6 +244,33 @@ export function createForwarder(
 						send({ type: "tool_prompt", name: msg.name, found: false, unsupported: true });
 					}
 					break;
+				case "open_scheduled_conversation": {
+					// 侧栏「定时任务」行点击：空闲调度宿主先放手，再在本端直接打开该会话（自动跟随工作区）；
+					// 若调度任务正在跑，则附着到它的可写共享视图，避免点击无响应。
+					service.closeSharedConversation?.(cid);
+					const ownerId = msg.taskId.startsWith("scheduler:") ? msg.taskId : `scheduler:${msg.taskId}`;
+					const file =
+						msg.sessionFile ||
+						(msg.conversationId ? service.scheduledConversationFile?.(ownerId, msg.conversationId) : undefined);
+					if (!file) {
+						send({
+							type: "notice",
+							level: "warning",
+							text: "找不到该定时任务的会话记录（可能尚未产生输出或已清理）",
+							textEn: "Session file for this scheduled task was not found.",
+						});
+						break;
+					}
+					const release = service.releaseScheduledConversation?.(file);
+					if (release?.status === "running" && release.ownerId && release.conversationId) {
+						void Promise.resolve(
+							service.openSharedConversation?.(cid, release.ownerId, release.conversationId, send, { readOnly: false }),
+						);
+					} else {
+						void cs.switchSession(file);
+					}
+					break;
+				}
 				case "open_shared_conversation": {
 					// 多端共享：附着到持有方托管的对话上看实时快照，可写视图还能直接发送（同一把活跃运行 / 输入锁）。
 					// 不迁移对话所有权；引擎未实现共享视图时退回旧的接手机制。

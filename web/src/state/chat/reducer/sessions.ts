@@ -14,8 +14,10 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 				state.stateFromCache && state.state && state.activeConversationId === state.state.conversationId
 					? state.activeConversationId
 					: undefined;
+			// 共享视图下侧栏行帧里的 activeId 是本地未切换席位的句柄，不能把高亮从共享会话拉回本地空白草稿。
+			const sharedActive = Boolean(state.state?.sharedConversation);
 			const nextActive =
-				action.activeId === undefined
+				action.activeId === undefined || sharedActive
 					? state.activeConversationId
 					: optimistic && action.activeId !== optimistic
 						? state.activeConversationId

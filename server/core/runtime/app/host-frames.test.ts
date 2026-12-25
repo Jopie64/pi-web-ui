@@ -231,7 +231,8 @@ describe("pi 会话行帧（旧 conversations 帧退场）", () => {
 		expect(frame.rows).toHaveLength(1);
 		expect(frame.rows[0]?.key.id).toBe(UUID_A);
 		expect(frame.rows[0]?.pinned).toBe(true);
-		expect(frame.rows[0]?.handleId).toBe("c-9");
+		// 不写对方席位的局部句柄（c-9）到 handleId，避免跨端 c-1 串号。
+		expect(frame.rows[0]?.handleId ?? frame.rows[0]?.key.id).toBe(UUID_A);
 		expect(frame.rows[0]?.activity.elsewhere).toBe("desktop-1");
 		expect(frame.rows[0]?.activity.question).toBe("请选择方案");
 	});

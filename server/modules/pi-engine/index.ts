@@ -39,6 +39,7 @@ import {
 	hasRunningBackgroundTask,
 } from "../../wait-subscription-scan.js";
 import { getLiveLspDiagnostics, makeLspTool } from "../../lsp-tool.js";
+import { makeEditToolDefinition } from "../../edit-tool.js";
 import { makeScheduleTool } from "../../schedule-agent-tool.js";
 import { makePresentFilesTool } from "../../present-files-tool.js";
 import { makeSkillTool } from "../../skill-tool.js";
@@ -298,6 +299,8 @@ export function createPiEngine(deps: PiEngineDeps): EngineService {
 		},
 		// 定义归宿主的工具（内核只决定「挂给哪个对话」）：实现在宿主叶子里。
 		hostTools: {
+			// 带 `soft` 参数的 `edit` 覆盖（`edit-tool.ts` 在宿主叶子）：内核不反向 import 宿主，走 `hostTools` 端口进 `customTools`。
+			editTool: ({ cwd, lang }) => makeEditToolDefinition(cwd, () => lang() as ServerLang),
 			// 定时任务：调度存储 / cron 解析 / 投递策略全在宿主叶子。
 			// `scheduler` 在模块末尾才构造（统一由 backgroundExecutors boot），所以这里只能延迟读：
 			// 工具执行期它一定已经在了（建会话 / 跑工具都晚于模块初始化）。

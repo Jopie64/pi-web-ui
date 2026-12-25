@@ -122,6 +122,33 @@ async function openLeadingConversation(runtime: ClientRuntime, sessions: Session
 		runtime.publisher.switchConversation(opened.id);
 		return;
 	}
+	// 最近会话已被另一席位（另一台设备 / 另一个窗口）打开时，直接附着可写共享视图，不抢同一份转录锁、
+	// 也不落空白「新对话」占位行（避免每个新窗口都顶出 c-1 空行并报 session file is already held）。
+	const holder = recent ? runtime.options.findSessionOwner?.(recent) : undefined;
+	if (recent && holder && runtime.options.attachSharedConversation && holder.clientId !== runtime.options.clientId) {
+		void Promise.resolve(runtime.options.attachSharedConversation(holder)).then(
+			(ok) => {
+				if (runtime.isDisposed()) return;
+				if (ok) {
+					runtime.publisher.flush({ forceFull: true });
+					runtime.pushConversations();
+					runtime.optionalFrames()?.refreshSessions();
+					return;
+				}
+				// 附着失败才落一份全新的空白草稿供输入（不绑定最近转录文件，避免双写与占位行）。
+				runtime.createConversation();
+				runtime.publisher.flush({ forceFull: true });
+				runtime.pushConversations();
+			},
+			() => {
+				if (!runtime.isDisposed()) {
+					runtime.createConversation();
+					runtime.publisher.flush({ forceFull: true });
+				}
+			},
+		);
+		return;
+	}
 	const conv: Conversation = runtime.createConversation(recent ? { sessionFile: recent } : undefined);
 	// SDK 会话打开（读转录 / 建运行时）是重活：连接期先把对话、行帧与首屏帧推出去，
 	// 打开完成后再补一帧权威快照，别让整个页面与用户第一条命令卡在磁盘上。
@@ -133,7 +160,25 @@ async function openLeadingConversation(runtime: ClientRuntime, sessions: Session
 			runtime.optionalFrames()?.refreshSessions();
 		},
 		(error: unknown) => {
+			const code = (error as { code?: string })?.code;
 			const message = error instanceof Error ? error.message : String(error);
+			if (code === "session_held" || message.includes("already held by another client")) {
+				// 竞态兜底：ensure 期间被别人开走了——不报错吓用户，尝试共享附着；失败则另建独立空白草稿供输入。
+				const owner = runtime.options.findSessionOwner?.(recent ?? "");
+				if (owner && runtime.options.attachSharedConversation) {
+					void Promise.resolve(runtime.options.attachSharedConversation(owner)).then((ok) => {
+						if (runtime.isDisposed()) return;
+						if (!ok) runtime.createConversation();
+						runtime.publisher.flush({ forceFull: true });
+						runtime.pushConversations();
+						runtime.optionalFrames()?.refreshSessions();
+					});
+					return;
+				}
+				runtime.publisher.flush({ forceFull: true });
+				runtime.publisher.request();
+				return;
+			}
 			if (!runtime.isDisposed() && !runtime.options.transport.isClosed()) {
 				runtime.options.transport.send({
 					type: "notice",

@@ -7,4 +7,5 @@
 // 77：删旧 sessions 帧（历史列表只剩 session_rows 帧）。
 // 78：删旧 conversations 帧（运行态 / elsewhere / activeId 全由 session_rows 承载）与空处理器 session_patched。
 // 79：新增会话树导航协议（`SessionTreeView` / `SessionTreeEntry`，`/tree` 只读投影与导航回执）。
-export const PROTOCOL_VERSION = 79;
+// 80：`ElsewhereRunning` 增加可选 `sessionId`（别处运行会话的稳定 UUID，跨端行身份不再借持有方局部 convId）。
+export const PROTOCOL_VERSION = 80;

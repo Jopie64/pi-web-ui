@@ -1,6 +1,6 @@
 import { normalizeSessionPathKey } from "./path-key";
 import type { SessionRow } from "./types";
-import { rowId, rowParentId } from "./features/sidebar/session-row-view";
+import { rowId, rowLookupByIds, rowParentId } from "./features/sidebar/session-row-view";
 
 interface ConvGroup {
 	cwd: string;
@@ -9,7 +9,7 @@ interface ConvGroup {
 }
 
 export function groupConversations(list: SessionRow[], currentCwd: string, activeConversationId: string): ConvGroup[] {
-	const byId = new Map(list.map((c) => [rowId(c), c]));
+	const byId = rowLookupByIds(list);
 	const resolvedCwds = new Map<string, string>();
 	const groupCwdOf = (c: SessionRow): string => {
 		const path: SessionRow[] = [];
@@ -85,16 +85,18 @@ export interface ConvRowItem {
 }
 
 export function buildConversationRows(convs: SessionRow[], collapsedParentIds: Set<string> = new Set()): ConvRowItem[] {
-	const byId = new Map(convs.map((x) => [rowId(x), x]));
+	const byId = rowLookupByIds(convs);
 	const kids = new Map<string, SessionRow[]>();
 	const roots: SessionRow[] = [];
 
 	for (const x of convs) {
 		const pid = rowParentId(x);
-		if (pid && byId.has(pid)) {
-			const arr = kids.get(pid) ?? [];
+		const parent = pid ? byId.get(pid) : undefined;
+		if (parent && rowId(parent) !== rowId(x)) {
+			const pk = rowId(parent);
+			const arr = kids.get(pk) ?? [];
 			arr.push(x);
-			kids.set(pid, arr);
+			kids.set(pk, arr);
 		} else {
 			roots.push(x);
 		}

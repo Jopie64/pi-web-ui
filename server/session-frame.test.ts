@@ -101,6 +101,85 @@ describe("SessionFrame（合成 SessionRow）", () => {
 	});
 });
 
+describe("SessionFrame · 跨端 elsewhere 子代理血缘", () => {
+	const PU = "aaaaaaaa-1111-4111-8111-111111111111";
+	const parentFile = `/sessions/2026-12-25_${PU}.jsonl`;
+
+	it("w.parentId 是持有方局部 convId 时也解析到父行 key.id（子在前父在后同样保留并挂父）", () => {
+		const rows = buildSessionRows({
+			project: PROJECT,
+			engine: "pi",
+			index: indexOf([]),
+			residency: new ResidencyRegistry(),
+			elsewhere: [
+				{
+					engine: "pi",
+					title: "子任务",
+					cwd: PROJECT,
+					isStreaming: true,
+					owner: "owner-1",
+					convId: "sa-child1",
+					sessionId: "sa-child1",
+					isSubagent: true,
+					parentId: "c-1",
+				},
+				{
+					engine: "pi",
+					title: "父对话",
+					cwd: PROJECT,
+					isStreaming: false,
+					owner: "owner-1",
+					convId: "c-1",
+					sessionId: PU,
+					sessionFile: parentFile,
+				},
+			],
+		});
+		const parent = rows.find((r) => r.title === "父对话")!;
+		const child = rows.find((r) => r.title === "子任务")!;
+		expect(child).toBeDefined();
+		expect(child.persisted).toBe(false);
+		expect(child.lineage?.parent).toEqual({ engine: "pi", id: parent.key.id });
+		expect(parent.lineage?.childCount).toBe(1);
+	});
+
+	it("父行已在本端行集里（合并 elsewhere）时子行挂到本端父行 key.id，不造重复父行", () => {
+		const localKey = sessionKeyOf("pi", PU);
+		const rows = buildSessionRows({
+			project: PROJECT,
+			engine: "pi",
+			index: indexOf([rec(PU, { key: localKey, title: "父对话", address: parentFile })]),
+			residency: new ResidencyRegistry(),
+			elsewhere: [
+				{
+					engine: "pi",
+					title: "子任务",
+					cwd: PROJECT,
+					isStreaming: true,
+					owner: "owner-1",
+					convId: "sa-child1",
+					isSubagent: true,
+					parentId: "c-1",
+				},
+				{
+					engine: "pi",
+					title: "父对话",
+					cwd: PROJECT,
+					isStreaming: true,
+					owner: "owner-1",
+					convId: "c-1",
+					sessionId: PU,
+					sessionFile: parentFile,
+				},
+			],
+		});
+		const parent = rows.find((r) => r.key.id === PU)!;
+		expect(parent.activity.elsewhere).toBe("owner-1");
+		const child = rows.find((r) => r.title === "子任务")!;
+		expect(child.lineage?.parent?.id).toBe(parent.key.id);
+	});
+});
+
 describe("SessionFrame · hasMore", () => {
 	it("emitSessionFrame 把 hasMore 带进 session_rows 帧（缺省不带）", () => {
 		const sent: ServerMessage[] = [];

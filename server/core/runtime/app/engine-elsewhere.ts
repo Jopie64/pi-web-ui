@@ -101,6 +101,7 @@ export function listExternalRunning(
 				isStreaming: streaming,
 				owner: clientId,
 				convId: conv.id,
+				sessionId: conv.meta.sessionFile?.match(/([0-9a-fA-F-]{36})\.jsonl$/)?.[1] ?? conv.id,
 				independent: true,
 				...(isSubagent ? { isSubagent: true, parentId: conv.meta.parentId } : {}),
 				...(normFile ? { sessionFile: normFile } : {}),

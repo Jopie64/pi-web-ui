@@ -6,7 +6,14 @@ import { SessionIdentityIndex, sessionLookupKeys } from "../../session-identity"
 import type { ProjectSummary, SessionRow } from "../../types";
 import { normalizeSessionPathKey } from "../../use-chat";
 import { SESSION_ROWS_DEFAULT } from "./model";
-import { rowAddress, rowId, rowIsSubagent, rowParentId, rowProbeOf as rowProbe } from "./session-row-view";
+import {
+	rowAddress,
+	rowId,
+	rowIsSubagent,
+	rowLookupByIds,
+	rowParentId,
+	rowProbeOf as rowProbe,
+} from "./session-row-view";
 
 export type RowConv = SessionRow;
 
@@ -64,11 +71,11 @@ function isSubagentInScope(
 	for (;;) {
 		const pid = rowParentId(cur);
 		if (!pid) return false;
-		if (pid === scopeId) return true;
-		if (seen.has(pid)) return false;
-		seen.add(pid);
-		cur = byId.get(pid);
-		if (!cur) return false;
+		const parent = byId.get(pid);
+		if (pid === scopeId || (parent && rowId(parent) === scopeId)) return true;
+		if (!parent || seen.has(rowId(parent))) return false;
+		seen.add(rowId(parent));
+		cur = parent;
 	}
 }
 
@@ -76,7 +83,7 @@ export function finishedSubagentCountFor(list: SessionRow[], activeConversationI
 	if (!scopeId) {
 		return list.filter((c) => rowIsSubagent(c) && !c.activity.streaming && rowId(c) !== activeConversationId).length;
 	}
-	const byId = new Map(list.map((c) => [rowId(c), c]));
+	const byId = rowLookupByIds(list);
 	return list.filter(
 		(c) =>
 			rowIsSubagent(c) &&
@@ -88,13 +95,13 @@ export function finishedSubagentCountFor(list: SessionRow[], activeConversationI
 
 export function countScopeSubagents(list: SessionRow[], scopeId?: string): number {
 	if (!scopeId) return list.filter((c) => rowIsSubagent(c)).length;
-	const byId = new Map(list.map((c) => [rowId(c), c]));
+	const byId = rowLookupByIds(list);
 	return list.filter((c) => rowIsSubagent(c) && isSubagentInScope(byId, c, scopeId, true)).length;
 }
 
 export function countRunningSubagentDescendants(list: SessionRow[], scopeId?: string): number {
 	if (!scopeId) return 0;
-	const byId = new Map(list.map((c) => [rowId(c), c]));
+	const byId = rowLookupByIds(list);
 	return list.filter(
 		(c) => rowIsSubagent(c) && c.activity.streaming === true && isSubagentInScope(byId, c, scopeId, false),
 	).length;

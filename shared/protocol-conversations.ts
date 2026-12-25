@@ -81,6 +81,8 @@ export interface ElsewhereRunning {
 	sessionFile?: string;
 	owner?: string;
 	convId?: string;
+	/** 稳定会话 UUID（区别于持有方内部的局部 convId），用于跨端稳定定位同一行。 */
+	sessionId?: string;
 	hasQuestion?: boolean;
 	questionTitle?: string;
 	pseudo?: boolean;

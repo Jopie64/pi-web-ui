@@ -5,7 +5,6 @@
  * 全部发生在宿主运行时的同一条对话状态机上（同一时刻只有一个活跃运行）。
  */
 import type { ClientMessage } from "../../../../shared/protocol.js";
-import { parseSlash } from "../../../slash-commands.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { SharedViewerRegistry } from "./shared-conversation.js";
 
@@ -57,16 +56,7 @@ export function dispatchSharedConversationMessage(
 			if (viewer.readOnly) return rejectReadOnly();
 			const text = String(msg.text ?? "");
 			if (!text.trim() && !(msg.attachments && msg.attachments.length > 0)) return true;
-			if (parseSlash(text)) {
-				notice(
-					deps,
-					viewerId,
-					"warning",
-					"共享视图暂不支持斜杠命令——请在原持有端执行",
-					"Slash commands are not supported in a shared view yet — run them on the original endpoint.",
-				);
-				return true;
-			}
+			// 过户只在表面提示，不锁死命令：斜杠命令同样交给持有方会话执行。
 			const handlers = owner.handlers();
 			const submit = handlers.submitPromptToConversation;
 			if (!submit) {

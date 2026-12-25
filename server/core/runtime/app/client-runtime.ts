@@ -228,6 +228,7 @@ export class ClientRuntime {
 					}
 				: {}),
 			...(this.options.isAllowedPath ? { isAllowedPath: this.options.isAllowedPath } : {}),
+			...(this.options.agentDir ? { agentDir: this.options.agentDir } : {}),
 			...(this.options.hasQuestionOf ? { hasQuestionOf: this.options.hasQuestionOf } : {}),
 			hasExternalSubagentChild: this.options.hasExternalSubagentChild,
 			...(this.options.findSessionOwner ? { findSessionOwner: this.options.findSessionOwner } : {}),

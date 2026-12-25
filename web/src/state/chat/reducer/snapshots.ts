@@ -257,7 +257,10 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				optimisticQueue: reconciled.tracker,
 				approval: merged.pendingApproval !== undefined ? (merged.pendingApproval ?? null) : state.approval,
 				approvals: merged.pendingApprovals ?? state.approvals,
-				activeConversationId: merged.conversationId,
+				// 共享视图下侧栏行以稳定 sessionId（key.id）标识，激活态对齐到当前正在看的会话，避免高亮丢在本地空白草稿上。
+				activeConversationId: merged.sharedConversation
+					? merged.sessionId || merged.conversationId
+					: merged.conversationId,
 				liveOutputs: pruneLiveOutputs(state.liveOutputs, merged),
 				toolStatuses: pruneToolStatuses(state.toolStatuses, merged),
 			};

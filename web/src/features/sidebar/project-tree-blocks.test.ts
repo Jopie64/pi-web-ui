@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { SessionRow } from "../../types";
 import { sessionKeyOf } from "../../../../shared/session";
-import { buildProjectBlocks, filterProjectTreeViews } from "./project-tree";
+import { buildProjectBlocks, buildProjectTreeModel, filterProjectTreeViews } from "./project-tree";
+import { splitSessionRows } from "./session-rows-split";
 import type { ConvRowItem } from "../../conv-groups";
 
 const SCOPE = "all:/proj/alpha";
@@ -116,5 +117,55 @@ describe("buildProjectBlocks（一条会话一行）", () => {
 			displayName: (s) => s.displayName,
 		});
 		expect(views[0]?.orderedBlocks.map((b) => b.target.key.id)).toEqual(["h1", "h2", "h3", "h4", "h5"]);
+	});
+
+	it("行帧 → split → 项目树全链路：驻留父行（key.id=UUID, handleId=c-1）下的一次性子代理可见且挂在父块内", () => {
+		const P = "/proj/alpha";
+		const PU = "aaaaaaaa-1111-4111-8111-111111111111";
+		const parent = row(PU, {
+			handleId: "c-1",
+			resident: true,
+			address: `/s/${PU}.jsonl`,
+			lineage: { depth: 0, childCount: 1 },
+		});
+		const child = row("bbbbbbbb-2222-4222-8222-222222222222", {
+			handleId: "sa-1",
+			resident: true,
+			persisted: false,
+			activity: { streaming: true },
+			lineage: { parent: sessionKeyOf("pi", PU), depth: 1, childCount: 0 },
+		});
+		const frame = { project: P, rows: [parent, child] } as any;
+		const split = splitSessionRows({ [P]: frame }, (p) => p, "c-1");
+		const model = buildProjectTreeModel({
+			effectiveProjects: [{ path: P, name: "alpha" } as any],
+			currentCwd: P,
+			runningAll: split.running,
+			expandedProjects: new Set([P]),
+			projectSessions: { [P]: split.idle[P] ?? [] },
+			sessions: [],
+			loadingProjects: new Set(),
+			activeConversationId: "c-1",
+			collapsedSubagents: new Set(),
+			checkUnread: () => false,
+			projectVisibleCounts: {},
+			ready: true,
+		});
+		const views = filterProjectTreeViews({
+			projectTreeModel: model,
+			envFilter: "all",
+			filterText: "",
+			parseProjectEnv: () => ({ isRemote: false, label: "" }),
+			projectDisplayName: () => "alpha",
+			renameOverrides: {},
+			displayName: (s) => s.displayName,
+		});
+		const visibleTitles = views[0]!.orderedBlocks.flatMap((b) =>
+			b.kind === "conversation" ? b.rows.map((r) => [r.c.title, r.depth]) : [[b.target.title, 0]],
+		);
+		expect(visibleTitles).toEqual([
+			[parent.title, 0],
+			[child.title, 1],
+		]);
 	});
 });

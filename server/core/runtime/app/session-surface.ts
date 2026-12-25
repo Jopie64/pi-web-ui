@@ -33,6 +33,7 @@ import { createRetainOnDisplace } from "../domains/sessions/retain.js";
 import { createWorkspaceSwitcher } from "../domains/sessions/workspace.js";
 import { findMostRecentSessionFileFast } from "../session-parser.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
+import { findSessionFileBySessionId, isInsideSessionsDir } from "../session-search.js";
 import { findTurnBaseEntryId, resolveEntry, undeletedContextEntries } from "../domains/turns/entries.js";
 import { createSandboxHandlers, type SandboxHandlers } from "../domains/sandbox/index.js";
 import type { SessionRegistry } from "./session-registry.js";
@@ -86,6 +87,8 @@ export interface SessionSurfaceOptions {
 	restoreNativeCli?(conversation: Conversation, sessionFile: string): Promise<boolean>;
 	/** 允许打开哪些转录（缺省 fail-closed）。 */
 	isAllowedPath?(path: string): boolean;
+	/** pi agent 目录（深链按 sessionId 定位转录 + isAllowedPath 校验）；缺省用 cwd。 */
+	agentDir?: string;
 	notice(level: "info" | "warning" | "error", text: string, textEn: string): void;
 	/** 任意服务端帧的出口（会话树回帧用；通道已关时由装配层吞掉）。 */
 	emit?(msg: ServerMessage): void;
@@ -371,6 +374,13 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			(entity ??= createSessionEntityHandlers({
 				registry,
 				rebind,
+				followActiveProject: () => {
+					const conv = registry.activeConv();
+					const targetCwd = conv?.meta.cwd;
+					if (targetCwd && targetCwd !== options.cwd() && workspace) {
+						void workspace.setCwd(targetCwd);
+					}
+				},
 				markPrompted,
 				displace: (conversation) =>
 					void displacePrevious(
@@ -386,11 +396,23 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 				frames: options.frames,
 				cwd: () => registry.activeConv()?.meta.cwd ?? options.cwd(),
 				...(options.isAllowedPath ? { isAllowedPath: options.isAllowedPath } : {}),
+				resolveSessionPathById: async (sessionId) => {
+					const agentDir = options.agentDir || options.cwd();
+					const file = await findSessionFileBySessionId(sessionId, agentDir);
+					if (!file || !isInsideSessionsDir(agentDir, file)) return undefined;
+					if (options.isAllowedPath && !options.isAllowedPath(file)) return undefined;
+					return file;
+				},
 				openSessionIdOf: (conversationId) => options.sessions?.get(conversationId)?.sessionId,
 				...(options.noteSessionFile ? { noteSessionFile: options.noteSessionFile } : {}),
 				notice: options.notice,
 				...(options.findSessionOwner ? { findSessionOwner: options.findSessionOwner } : {}),
 				...(options.attachSharedConversation ? { attachSharedConversation: options.attachSharedConversation } : {}),
+				syncWorkspaceTo: (targetCwd: string) => {
+					if (targetCwd && targetCwd !== options.cwd() && workspace) {
+						void workspace.setCwd(targetCwd).catch(() => undefined);
+					}
+				},
 				...(options.progress ? { progress: options.progress } : {}),
 			})),
 

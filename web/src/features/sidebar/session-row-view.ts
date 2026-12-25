@@ -21,9 +21,20 @@ export function rowProbeOf(row: SessionRow): { id?: string; sessionId?: string; 
 	return { id: rowId(row), sessionId: row.key.id, sessionFile: rowAddress(row), path: rowAddress(row) };
 }
 
-/** 父行的会话 id（`lineage.parent`）；没有父子边就是 `undefined`。 */
+/** 父行的会话 key.id（`lineage.parent`）；没有父子边就是 `undefined`。 */
 export function rowParentId(row: SessionRow): string | undefined {
 	return row.lineage?.parent?.id;
+}
+
+/** 同时索引 key.id / 句柄 id / 地址：lineage.parent 用 key.id，跨端与旧命令可能带句柄或地址。 */
+export function rowLookupByIds(rows: readonly SessionRow[]): Map<string, SessionRow> {
+	const map = new Map<string, SessionRow>();
+	for (const row of rows) {
+		for (const id of [row.key.id, rowId(row), row.address]) {
+			if (id && !map.has(id)) map.set(id, row);
+		}
+	}
+	return map;
 }
 
 export function rowDepth(row: SessionRow): number {

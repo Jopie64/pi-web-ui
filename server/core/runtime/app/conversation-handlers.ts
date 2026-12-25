@@ -150,6 +150,10 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 	return {
 		// 切对话：只改注册表的活动指针（会话实体归 registry，不在这里重开）。
 		async switchConversation(id: string): Promise<void> {
+			if (!options.registry.has(id) && id && !/^c-\d+$/.test(id)) {
+				const match = options.registry.list().find((conv) => conv.meta.sessionFile?.includes(id));
+				if (match) id = match.id;
+			}
 			if (!options.registry.has(id)) {
 				notice("warning", "该对话不存在或已关闭", "This conversation does not exist or is already closed");
 				transitionError(id, "该对话不存在或已关闭", "This conversation does not exist or is already closed");

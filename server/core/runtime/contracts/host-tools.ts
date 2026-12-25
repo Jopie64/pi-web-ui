@@ -105,6 +105,11 @@ export interface HostToolPorts {
 	 * （宿主叶子 `server/obs-recall-tool.ts`）：objects 目录在 agentDir 下，内核不碰文件系统。
 	 */
 	obsRecall?(ctx: HostToolMountContext): unknown;
+	/**
+	 * 带 `soft` 参数的内置 `edit` 覆盖（宿主叶子 `server/edit-tool.ts`）：与内置同名，在 `customTools`
+	 * 合并时后写覆盖内核 `createGuardedBuiltinTools` 里的 SDK `edit`。
+	 */
+	editTool?(ctx: HostToolMountContext): unknown;
 	/** 画布流水线编辑（宿主叶子 `server/canvas/canvas-agent-tool.ts`；只读 dataDir + cwd）。 */
 	canvas?(ctx: HostToolMountContext): unknown;
 	/** 全局持久化记忆（宿主叶子 `server/memory/tools.ts`；子代理以 `readOnly: true` 挂载）。 */

@@ -55,6 +55,21 @@ describe("reduceSessions · session_rows（一条会话一行）", () => {
 		expect(next.sessionRows![key].hasMore).toBe(true);
 	});
 
+	it("共享视图期间 session_rows 的本地 activeId 不覆盖当前共享会话高亮", () => {
+		const viewing = {
+			...stateOf(),
+			activeConversationId: "uuid-alpha",
+			state: { sharedConversation: { owner: "o1", conversationId: "c-2", readOnly: false } } as any,
+		};
+		const next = reduceSessions(viewing, {
+			type: "session_rows",
+			project: "/proj/a",
+			rows: [row("uuid-alpha")],
+			activeId: "local-blank",
+		})!;
+		expect(next.activeConversationId).toBe("uuid-alpha");
+	});
+
 	it("新项目帧不覆盖别的项目", () => {
 		const first = reduceSessions(stateOf(), { type: "session_rows", project: "/proj/a", rows: [row("a")] })!;
 		const second = reduceSessions(first, { type: "session_rows", project: "/proj/b", rows: [row("b")] })!;
